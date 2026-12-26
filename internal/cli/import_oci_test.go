@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"scuro/internal/app"
+	"scuro/internal/arch"
 	"scuro/internal/policy"
 )
 
@@ -408,5 +409,15 @@ func TestOCIImportWithoutSourceTreeUsesInstalledAgent(t *testing.T) {
 	err = runImportOCIWith(append(rest, "-root", t.TempDir()), strings.NewReader(""), &out, &errs, ops)
 	if err == nil || !strings.Contains(err.Error(), "not a Scuro source or release tree") {
 		t.Fatalf("explicit -root: %v", err)
+	}
+}
+
+// KVM cannot run the programs of another architecture.
+func TestOCIImportOfAnotherArchitecture(t *testing.T) {
+	args, _ := ociFixture(t, true, "/")
+	t.Cleanup(arch.SetHost("arm64"))
+	_, err := runOCIForTest(t, args, func(ociBuild) error { t.Error("the image was built"); return nil })
+	if err == nil || err.Error() != "the image is for linux/amd64, and VMs on this host run linux/arm64. Save the image for that platform" {
+		t.Errorf("%v", err)
 	}
 }

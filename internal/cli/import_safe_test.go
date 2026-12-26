@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"scuro/internal/arch"
 )
 
 func TestMain(m *testing.M) {
@@ -15,6 +17,7 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "--import-tool" {
 		os.Exit(runImportTool(os.Args[2:]))
 	}
+	arch.SetHost("amd64") // the images in these tests are for x86-64
 	rc := m.Run()
 	os.Exit(rc)
 }

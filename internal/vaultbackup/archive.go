@@ -13,6 +13,7 @@ import (
 	"io"
 	"strings"
 
+	"scuro/internal/arch"
 	"scuro/internal/policy"
 	"scuro/internal/strictjson"
 	"scuro/internal/vaultformat"
@@ -32,6 +33,23 @@ type Boot struct {
 	Image          string `json:"image"`
 	ManifestDigest string `json:"manifest_digest"`
 	Cmdline        string `json:"cmdline"`
+	// Architecture is that of the host: see package arch.
+	Architecture string `json:"architecture,omitempty"`
+}
+
+// NewBoot describes a boot on this host.
+func NewBoot(image, manifestDigest, cmdline string) *Boot {
+	return &Boot{Image: image, ManifestDigest: manifestDigest, Cmdline: cmdline, Architecture: arch.Field()}
+}
+
+// CheckHost refuses a backup from a host of another architecture. Nothing on
+// this host can open its vault.
+func (m *Manifest) CheckHost() error {
+	var from string
+	if m.Boot != nil {
+		from = m.Boot.Architecture
+	}
+	return arch.Check("the backup of the vault "+m.Name, from)
 }
 
 // Parts reads the hash of the kernel and the name of the GPU driver volume from

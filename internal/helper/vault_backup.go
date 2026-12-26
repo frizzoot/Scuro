@@ -315,6 +315,9 @@ func (s *Server) restoreVault(r io.Reader, name string, owner int, identity []by
 		err = errors.New("vault: restore must use the backup's original vault name")
 	}
 	if err == nil {
+		err = m.CheckHost()
+	}
+	if err == nil {
 		err = disk.Truncate(int64(m.MiB) << 20)
 	}
 	if err == nil {

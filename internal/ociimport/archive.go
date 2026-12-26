@@ -176,17 +176,21 @@ func ociLayout(index []byte, get func(name string) ([]byte, error)) (cfg string,
 		return "", nil, err
 	}
 	if mdata == nil {
-		return "", nil, fmt.Errorf("manifest %s is missing or too large (a multi-platform index is not supported. Save one platform)", mname)
+		return "", nil, fmt.Errorf("manifest %s is missing or too large", mname)
 	}
 	if err := checkDigest(idx.Manifests[0].Digest, mdata); err != nil {
 		return "", nil, err
 	}
 	var m struct {
-		Config struct{ Digest string }   `json:"config"`
-		Layers []struct{ Digest string } `json:"layers"`
+		Config    struct{ Digest string }   `json:"config"`
+		Layers    []struct{ Digest string } `json:"layers"`
+		Manifests []json.RawMessage         `json:"manifests"`
 	}
 	if err := json.Unmarshal(mdata, &m); err != nil {
 		return "", nil, fmt.Errorf("image manifest: %w", err)
+	}
+	if len(m.Manifests) > 0 {
+		return "", nil, errors.New("the archive holds an image for several platforms. Save it for one platform")
 	}
 	if cfg, err = blobName(m.Config.Digest); err != nil {
 		return "", nil, err

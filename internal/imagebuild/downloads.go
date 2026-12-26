@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"scuro/internal/arch"
 	"scuro/internal/systemlist"
 )
 
@@ -28,6 +29,7 @@ const parallelDownloads = 4
 
 // systemSource is the archive a system image is built from.
 type systemSource struct {
+	arch     string // of the packages, as Debian and Go name it
 	release  string
 	snapshot string // empty: the live archive
 	pinned   bool
@@ -41,7 +43,7 @@ func (b *Builder) systemSource(s *Spec) (*systemSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	src := &systemSource{release: confValue(string(confB), "Release"), snapshot: confValue(string(confB), "Snapshot")}
+	src := &systemSource{arch: arch.Host(), release: confValue(string(confB), "Release"), snapshot: confValue(string(confB), "Snapshot")}
 	if s.Release != "" {
 		src.release = s.Release
 	}
@@ -60,7 +62,7 @@ func (b *Builder) systemSource(s *Spec) (*systemSource, error) {
 // hold the archive's index already.
 func (src *systemSource) debootstrapArgs(s *Spec, target string) []string {
 	include := append([]string{"ca-certificates"}, s.System.Packages...)
-	return []string{"--keep-debootstrap-dir", "--variant=" + systemBaseVariant, "--arch=" + systemArch,
+	return []string{"--keep-debootstrap-dir", "--variant=" + systemBaseVariant, "--arch=" + src.arch,
 		"--include=" + strings.Join(include, ","), src.release, target, src.mirror}
 }
 

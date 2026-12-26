@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"scuro/internal/arch"
 	"scuro/internal/packageinventory"
 	"scuro/internal/systemlist"
 )
@@ -37,8 +38,17 @@ const (
 	debianSnapshot = "https://snapshot.debian.org/archive/debian/"
 )
 
-// systemArch is the only architecture images are built for so far.
-const systemArch = "amd64"
+// debianLayout is where Debian's packages of one architecture keep the shared
+// libraries and the dynamic loader.
+type debianLayout struct {
+	libs   string // folder below lib and usr/lib
+	loader string // folder of the loader, which every program names
+}
+
+var debianLayouts = map[string]debianLayout{
+	"amd64": {"x86_64-linux-gnu", "usr/lib64"},
+	"arm64": {"aarch64-linux-gnu", "usr/lib"},
+}
 
 // systemBaseVariant is the debootstrap variant: the smallest system apt runs on.
 const systemBaseVariant = "minbase"
@@ -66,9 +76,9 @@ type SystemList struct {
 }
 
 // ReadSystemTarball reads debootstrap --make-tarball output into a system
-// list. sources are the software sources machines will use; keep names the
+// list. debArch is the architecture of its packages, sources are the software sources machines will use; keep names the
 // packages whose files the build needs (nil: all of them).
-func ReadSystemTarball(r io.Reader, sources []string, suite string, keep map[string]bool) (*SystemList, error) {
+func ReadSystemTarball(r io.Reader, debArch string, sources []string, suite string, keep map[string]bool) (*SystemList, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, fmt.Errorf("debootstrap tarball: %w", err)
@@ -81,7 +91,7 @@ func ReadSystemTarball(r io.Reader, sources []string, suite string, keep map[str
 		index  []byte
 		debs   = map[string][]byte{}
 		epoch  = time.Unix(0, 0).UTC()
-		suffix = "_dists_" + suite + "_main_binary-" + systemArch + "_Packages"
+		suffix = "_dists_" + suite + "_main_binary-" + debArch + "_Packages"
 	)
 	for {
 		h, err := tr.Next()
@@ -173,7 +183,7 @@ func ReadSystemTarball(r io.Reader, sources []string, suite string, keep map[str
 		return nil, err
 	}
 	l := &SystemList{
-		Config:   systemlist.Config{Suite: suite, Variant: systemBaseVariant, Arch: systemArch, Sources: sources, Lists: lists},
+		Config:   systemlist.Config{Suite: suite, Variant: systemBaseVariant, Arch: debArch, Sources: sources, Lists: lists},
 		Packages: pkgs, Seed: seed.Bytes(), Plan: plan, Index: full, Debs: debs,
 	}
 	return l, l.Config.Validate()
@@ -225,7 +235,7 @@ func (b *Builder) systemDeb(list *SystemList, mirrors []string, name string) ([]
 // stageMkfs copies mke2fs, its settings and the shared libraries it runs
 // with from the unpacked packages in dir into the installer. Nothing else of
 // those packages goes in.
-func stageMkfs(dir, stage string) error {
+func stageMkfs(dir, stage string, layout debianLayout) error {
 	var mke2fs string
 	for _, p := range []string{"usr/sbin/mke2fs", "sbin/mke2fs"} {
 		if st, err := os.Stat(filepath.Join(dir, p)); err == nil && st.Mode().IsRegular() {
@@ -248,17 +258,14 @@ func stageMkfs(dir, stage string) error {
 	if err := copyFile(filepath.Join(dir, "etc/mke2fs.conf"), filepath.Join(stage, "etc/mke2fs.conf"), 0o644); err != nil {
 		return err
 	}
-	const multiarch = "x86_64-linux-gnu"
 	found := false
-	for _, src := range []string{"lib/" + multiarch, "usr/lib/" + multiarch, "lib64", "usr/lib64"} {
-		ents, err := os.ReadDir(filepath.Join(dir, src))
+	libs := "usr/lib/" + layout.libs
+	for _, src := range [][2]string{{"lib/" + layout.libs, libs}, {libs, libs}, {strings.TrimPrefix(layout.loader, "usr/"), layout.loader}, {layout.loader, layout.loader}} {
+		ents, err := os.ReadDir(filepath.Join(dir, src[0]))
 		if err != nil {
 			continue
 		}
-		dst := filepath.Join(stage, "usr/lib/"+multiarch)
-		if strings.HasSuffix(src, "lib64") {
-			dst = filepath.Join(stage, "usr/lib64")
-		}
+		dst := filepath.Join(stage, src[1])
 		if err := os.MkdirAll(dst, 0o755); err != nil {
 			return err
 		}
@@ -266,7 +273,7 @@ func stageMkfs(dir, stage string) error {
 			if !strings.Contains(e.Name(), ".so") {
 				continue
 			}
-			from, to := filepath.Join(dir, src, e.Name()), filepath.Join(dst, e.Name())
+			from, to := filepath.Join(dir, src[0], e.Name()), filepath.Join(dst, e.Name())
 			switch {
 			case e.Type()&os.ModeSymlink != 0:
 				t, err := os.Readlink(from)
@@ -344,6 +351,10 @@ func (b *Builder) extractDeb(deb []byte, dir string) error {
 func (b *Builder) buildSystem(r *Resolved) error {
 	s := &r.Spec
 	root := b.Root
+	layout, ok := debianLayouts[arch.Host()]
+	if !ok {
+		return fmt.Errorf("Scuro has no Debian image for %s", arch.Host())
+	}
 
 	if err := b.PreparePrograms(); err != nil {
 		return err
@@ -406,7 +417,7 @@ func (b *Builder) buildSystem(r *Resolved) error {
 	if err != nil {
 		return err
 	}
-	list, err := ReadSystemTarball(tf, src.archives, src.release, nil)
+	list, err := ReadSystemTarball(tf, src.arch, src.archives, src.release, nil)
 	tf.Close()
 	if err != nil {
 		return err
@@ -421,13 +432,16 @@ func (b *Builder) buildSystem(r *Resolved) error {
 	stage := filepath.Join(work, "rootfs")
 	// PID 1 attaches policy volumes while the installer is still the root.
 	// Their mountpoints must already exist in this read-only image.
-	for _, d := range []string{"usr/bin", "usr/sbin", "usr/lib/scuro", "usr/lib64", "usr/share", "etc/ssl/certs", "root",
+	for _, d := range []string{"usr/bin", "usr/sbin", "usr/lib/scuro", layout.loader, "usr/share", "etc/ssl/certs", "root",
 		"proc", "sys", "dev", "run", "tmp", "scratch", "vault", "data", "models", "driver"} {
 		if err := os.MkdirAll(filepath.Join(stage, d), 0o755); err != nil {
 			return err
 		}
 	}
 	for _, l := range [][2]string{{"bin", "usr/bin"}, {"sbin", "usr/sbin"}, {"lib", "usr/lib"}, {"lib64", "usr/lib64"}} {
+		if l[0] == "lib64" && layout.loader != l[1] {
+			continue // only x86-64 has it
+		}
 		if err := os.Symlink(l[1], filepath.Join(stage, l[0])); err != nil {
 			return err
 		}
@@ -450,7 +464,7 @@ func (b *Builder) buildSystem(r *Resolved) error {
 			return fmt.Errorf("unpacking %s: %w", name, err)
 		}
 	}
-	if err := stageMkfs(filepath.Join(work, "mkfs"), stage); err != nil {
+	if err := stageMkfs(filepath.Join(work, "mkfs"), stage, layout); err != nil {
 		return err
 	}
 	if err := b.stageBusybox(filepath.Join(work, "busybox-static"), stage); err != nil {
@@ -555,8 +569,8 @@ func (b *Builder) stageBusybox(dir, stage string) error {
 	if err := copyFile(bin, filepath.Join(stage, "usr/bin/busybox"), 0o755); err != nil {
 		return err
 	}
-	// The static amd64 program runs on the (amd64) build host to say which
-	// applets it has.
+	// The static program runs on the build host, which has the architecture of
+	// the image, to say which applets it has.
 	var out bytes.Buffer
 	if err := b.Run.Run(Cmd{Argv: []string{bin, "--list-full"}, Stdout: &out, Quiet: true}); err != nil {
 		return fmt.Errorf("busybox --list-full: %w", err)

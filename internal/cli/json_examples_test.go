@@ -393,6 +393,7 @@ func (x *examples) checkSeen(t *testing.T) {
 			case ok || (tag == "" && !f.Anonymous) || tag == "-":
 			case typ == reflect.TypeFor[helperipc.Response](): // no command writes a whole reply
 			case typ == reflect.TypeFor[policy.Resources]() && f.Name == "MaxPIDs": // policies cannot set it yet
+			case typ == reflect.TypeFor[vaultbackup.Boot]() && f.Name == "Architecture": // only on ARM, where Desktop does not run
 			default:
 				t.Errorf("no example sets %s.%s. Give it a value in json_examples_test.go", typ, f.Name)
 			}

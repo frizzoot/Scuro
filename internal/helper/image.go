@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"scuro/internal/arch"
 	"scuro/internal/digest"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
@@ -64,6 +65,8 @@ type Manifest struct {
 	// Needs says what the image's workload cannot run without, so a start
 	// whose policy lacks it is refused before boot with a clear reason.
 	Needs *ImageNeeds `json:"needs,omitempty"`
+	// Architecture says which computers run the image: see package arch.
+	Architecture string `json:"architecture,omitempty"`
 }
 
 // ImageNeeds are the resources an image's workload cannot run without.
@@ -151,6 +154,9 @@ func loadImageDir(dir, name string, requireRoot bool, keys []imagesig.PublicKey)
 	case m.Version == ManifestVersionNoRelease && m.Release == 0:
 	default:
 		return nil, fmt.Errorf("image %s: manifest version %d unsupported", name, m.Version)
+	}
+	if err := arch.Check("the image "+name, m.Architecture); err != nil {
+		return nil, err
 	}
 	switch m.Tier {
 	case policy.TierNative, policy.TierOCI, policy.TierFullVM:

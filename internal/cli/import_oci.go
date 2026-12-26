@@ -12,6 +12,7 @@ import (
 
 	"scuro/internal/agent"
 	"scuro/internal/app"
+	"scuro/internal/arch"
 	"scuro/internal/helper"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagebuild"
@@ -192,8 +193,8 @@ func runImportOCIWith(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		}
 		return err
 	}
-	if img.Config.OS != "linux" || img.Config.Architecture != "amd64" {
-		return fmt.Errorf("the image is for %s/%s. Scuro runs linux/amd64 images", img.Config.OS, img.Config.Architecture)
+	if img.Config.OS != "linux" || img.Config.Architecture != arch.Host() {
+		return fmt.Errorf("the image is for %s/%s, and VMs on this host run linux/%s. Save the image for that platform", img.Config.OS, img.Config.Architecture, arch.Host())
 	}
 	imgName := *name
 	if imgName == "" && len(img.Tags) > 0 {
