@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"scuro/internal/app"
-	"scuro/internal/buildinfo"
 	"scuro/internal/gpu"
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
@@ -174,7 +173,7 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	case "completion":
 		return completionScript(args[1:], stdout, stderr)
 	case "version":
-		if err := buildinfo.VersionCommand(stdout, "scuro", args[1:]); err != nil {
+		if err := versionCmd(args[1:], stdout); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}

@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -148,6 +149,72 @@ func TestNoHereDocuments(t *testing.T) {
 				t.Errorf("%s:%d: a here-document; write the file with printf instead", f, i+1)
 			}
 		}
+	}
+}
+
+// newestRelease is the tag of the newest release: the first heading of the
+// changelog that is not in development. VERSION must agree with the changelog.
+func newestRelease(t *testing.T) string {
+	t.Helper()
+	read := func(name string) string {
+		data, err := os.ReadFile(filepath.Join("..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	var headings []string
+	for line := range strings.Lines(read("CHANGELOG.md")) {
+		if h, ok := strings.CutPrefix(line, "## "); ok {
+			headings = append(headings, strings.TrimSpace(h))
+		}
+	}
+	version := strings.TrimSpace(read("VERSION"))
+	want := version
+	if next, ok := strings.CutSuffix(version, "-dev"); ok {
+		want = next + " (in development)"
+	}
+	if len(headings) == 0 || headings[0] != want {
+		t.Fatalf("CHANGELOG.md starts with %q, but VERSION is %s. Start it with the heading %q", headings[:min(1, len(headings))], version, want)
+	}
+	if want != version {
+		headings = headings[1:]
+	}
+	if len(headings) == 0 {
+		t.Fatal("CHANGELOG.md has no release")
+	}
+	return headings[0]
+}
+
+// TestCommandsUseTheRelease: main has unfinished work, so a command that gets
+// the source names the tag of the newest release. The recipe for a package
+// install asks the installed program for its tag.
+func TestCommandsUseTheRelease(t *testing.T) {
+	release := newestRelease(t)
+	named := regexp.MustCompile(`(?:--branch |\btag=|Scuro/tree/)(v[0-9][\w.-]*)`)
+	files, _ := filepath.Glob("*.md")
+	files = append(files, "../README.md", "../skills/scuro/SKILL.md")
+	found := false
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, "git clone ") && strings.Contains(line, "/Scuro.git") &&
+				!strings.Contains(line, "--branch ") && !strings.Contains(line, "--no-checkout ") {
+				t.Errorf("%s:%d: this clones main; name the release with --branch %s", f, i+1, release)
+			}
+			for _, m := range named.FindAllStringSubmatch(line, -1) {
+				found = true
+				if m[1] != release {
+					t.Errorf("%s:%d: names %s, but the newest release is %s", f, i+1, m[1], release)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Error("no guide names the release")
 	}
 }
 
