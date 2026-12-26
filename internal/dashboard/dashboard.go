@@ -971,10 +971,12 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		m.sayResult(r.act.Done+" "+app.HomeShort(r.resp.Log), false)
 		return &app.DashAction{Req: helperipc.Request{Op: opPolicyScan}, Local: true}
 	case opForwards:
+		m.fwds, m.fwdErr = r.fwds, ""
 		if r.err != nil {
-			m.fwds, m.fwdErr = nil, term.Clean(r.err.Error())
-		} else {
-			m.fwds, m.fwdErr = r.fwds, ""
+			m.fwdErr = term.Clean(r.err.Error())
+		}
+		if r.err != nil && !app.OnlyAddressesMissing(r.err) {
+			m.fwds = nil
 		}
 		return nil
 	case helperipc.OpList:

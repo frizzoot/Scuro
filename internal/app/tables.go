@@ -500,8 +500,24 @@ func ListForwardUnits(ctx context.Context) ([]ForwardRow, error) {
 // forwardListLimit is how long the user's systemd may take to list the forwards.
 const forwardListLimit = 5 * time.Second
 
+// ErrForwardAddresses comes with a complete list of forwards when systemd did
+// not say how they were started: where they listen and which key they ask for.
+type ErrForwardAddresses struct{ Err error }
+
+func (e ErrForwardAddresses) Error() string {
+	return "the addresses and keys of the forwards could not be read: " + e.Err.Error()
+}
+func (e ErrForwardAddresses) Unwrap() error { return e.Err }
+
+// OnlyAddressesMissing reports whether the list that came with err is complete
+// apart from the addresses and keys.
+func OnlyAddressesMissing(err error) bool {
+	var partial ErrForwardAddresses
+	return errors.As(err, &partial)
+}
+
 // ListForwards returns the background forwards of the current user, with the
-// address each listens on.
+// address each listens on. The list is also valid with ErrForwardAddresses.
 func ListForwards() ([]ForwardRow, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), forwardListLimit)
 	defer cancel()
@@ -515,7 +531,7 @@ func ListForwards() ([]ForwardRow, error) {
 	}
 	out, err := userSystemctl(ctx, argv...)
 	if err != nil {
-		return rows, nil // the list without the addresses
+		return rows, ErrForwardAddresses{err}
 	}
 	start := parseShow(out)
 	for i := range rows {

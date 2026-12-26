@@ -220,7 +220,9 @@ var listForwards = app.ListForwards
 // forwardList is `scuro forward ls`.
 func forwardList(asJSON bool, stdout, stderr io.Writer) int {
 	rows, err := listForwards()
-	if err != nil {
+	if app.OnlyAddressesMissing(err) {
+		term.UIWarn(stderr, "%s", term.ErrText(err))
+	} else if err != nil {
 		hint := "Check the user session: systemctl --user status"
 		if errors.Is(err, app.ErrNoUserSession) {
 			hint = "Log in directly, not with su or sudo"

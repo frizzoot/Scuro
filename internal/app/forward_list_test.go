@@ -61,9 +61,10 @@ func TestForwardListWaitsNotTooLong(t *testing.T) {
 }
 
 func TestForwardListKeepsRowsWithoutTheirAddresses(t *testing.T) {
-	fakeSystemctl(t, `[ "$2" = list-units ] || exit 1
+	fakeSystemctl(t, `[ "$2" = list-units ] || { echo "Failed to get properties: Access denied" >&2; exit 1; }
 echo "scuro-forward-web-80.service loaded active running Scuro forward"`)
-	if rows, err := ListForwards(); err != nil || len(rows) != 1 || rows[0].Name != "web" || rows[0].Listen != "-" {
+	const want = "the addresses and keys of the forwards could not be read: Failed to get properties: Access denied"
+	if rows, err := ListForwards(); !OnlyAddressesMissing(err) || err.Error() != want || len(rows) != 1 || rows[0].Name != "web" || rows[0].Listen != "-" {
 		t.Errorf("%+v, %v", rows, err)
 	}
 }

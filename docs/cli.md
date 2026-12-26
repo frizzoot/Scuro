@@ -152,7 +152,7 @@ Lists and checks take `-json` (or `--json`):
 | `scuro image prune -dry-run -json` | `images` that a prune removes, each with `name`, `manifest` and `reason`. Exit status 1 and no output when no image can start, because then the keys are the problem |
 | `scuro vault ls -json` | `vaults` |
 | `scuro disk ls -json` | `disks`, each with `id` for `scuro disk rm -id`. |
-| `scuro forward ls -json` | `forwards` |
+| `scuro forward ls -json` | `forwards`. `listen` and `key_file` are `-` when systemd did not say how the forward was started. A warning gives the reason |
 | `scuro forward check -json NAME PORT` | `name`, `port`, `code`. Reports `ok`, `denied`, `connect_failed` (guest transport), `service_unavailable` (guest socket), `unconfirmed` (guest did not report a result), or `rate_limited`. Exit status 0 on `ok` and 1 on other outcomes. |
 | `scuro firewall ls -json` | `host_ports`, `internal_ranges` |
 | `scuro doctor -json` | `os`, `kernel`, `ok`, `findings` (each with `level`: `ok`, `warning` or `error`, `group`: `required`, `image-builds` or `optional`, a `message`, and sometimes a `hint`) |

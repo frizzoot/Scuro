@@ -235,6 +235,12 @@ func TestForwardsPanel(t *testing.T) {
 	if strings.Count(out, "\n")+1 != m.h {
 		t.Errorf("screen height changed: %d lines", strings.Count(out, "\n")+1)
 	}
+	m.result(dashResult{act: app.DashAction{Req: helperipc.Request{Op: opForwards}}, err: app.ErrForwardAddresses{Err: errTest},
+		fwds: []app.ForwardRow{{Name: "web", Port: "8080", State: "active/running", Listen: "-"}}})
+	out = m.render()
+	if !strings.Contains(out, "web") || !strings.Contains(out, "The addresses and keys of the forwards") || strings.Contains(out, "Cannot list") || strings.Count(out, "\n")+1 != m.h {
+		t.Errorf("a list without the addresses:\n%s", out)
+	}
 	m.result(dashResult{act: app.DashAction{Req: helperipc.Request{Op: opForwards}}, err: errTest})
 	if !strings.Contains(m.render(), "Cannot list forwards") {
 		t.Error("error should show on the screen")

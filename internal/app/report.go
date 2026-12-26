@@ -136,7 +136,9 @@ func ReadReport(d ReportDeps) (*ReportData, error) {
 	}
 	r.Net = get("Routes and host access", helperipc.Request{Op: helperipc.OpNetwork}, "Routes", "Host Access").Net
 	r.Secrets = get("Secrets", helperipc.Request{Op: helperipc.OpSecretListTyped}, "Secrets").TypedSecrets
-	if r.Forwards, err = d.Forwards(); err != nil {
+	if r.Forwards, err = d.Forwards(); OnlyAddressesMissing(err) {
+		r.Missing = append(r.Missing, "Forward addresses not included: "+term.ErrText(errors.Unwrap(err)))
+	} else if err != nil {
 		r.Missing = append(r.Missing, "Forwards not included: "+term.ErrText(err))
 		r.unread(term.ErrText(err), "Forwards")
 	}
