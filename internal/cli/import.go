@@ -24,10 +24,14 @@ import (
 	"scuro/internal/policy"
 	"scuro/internal/term"
 	"scuro/internal/textsafe"
+	"scuro/internal/vm"
 )
 
 func importCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	err := runImport(args, stdin, stdout, stderr)
+	err := vm.NoDisk()
+	if err == nil {
+		err = runImport(args, stdin, stdout, stderr)
+	}
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		return 2

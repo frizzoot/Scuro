@@ -10,6 +10,24 @@
 SCURO_VM_UID_BASE=64000
 SCURO_VM_UID_LAST=64015
 
+# qemu_program: the QEMU program that runs VMs on this host. KVM cannot run a
+# guest of another architecture. Must match machines in internal/vm.
+qemu_program() {
+  case "$(uname -m)" in
+    aarch64) echo qemu-system-aarch64 ;;
+    *) echo qemu-system-x86_64 ;;
+  esac
+}
+
+# missing_controllers [FILE]: the cgroup controllers that Scuro limits VMs with
+# and this host does not offer. Must match Controllers in internal/helperipc.
+missing_controllers() {
+  awk '{ for (i=1; i<=NF; i++) have[$i]=1 }
+    END { n = split("memory cpu pids", want, " ")
+      for (i=1; i<=n; i++) if (!(want[i] in have)) printf "%s%s", (sep++ ? " " : ""), want[i] }' \
+    "${1:-/sys/fs/cgroup/cgroup.controllers}"
+}
+
 # trusted_tool NAME: print the absolute, symlink-resolved path of NAME found in
 # the system directories only (not PATH, which a user can change), provided
 # that neither the file nor any directory above it can be changed by anyone

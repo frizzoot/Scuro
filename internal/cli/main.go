@@ -22,6 +22,7 @@ import (
 	"scuro/internal/policy"
 	"scuro/internal/term"
 	"scuro/internal/textsafe"
+	"scuro/internal/vm"
 )
 
 // RunDashboard starts the dashboard. cmd/scuro sets it, so that this package
@@ -255,6 +256,10 @@ func writePolicyProblems(w io.Writer, msg string) {
 }
 
 func gpuCmd(args []string, sys gpu.Sysfs, stdout, stderr io.Writer) int {
+	if err := vm.NoGPU(); err != nil && len(args) > 0 && args[0] != "ls" {
+		term.UIErr(stderr, err.Error())
+		return 1
+	}
 	if len(args) >= 1 && args[0] == "take" {
 		return gpuTake(args[1:], stdout, stderr)
 	}

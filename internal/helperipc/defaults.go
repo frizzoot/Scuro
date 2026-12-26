@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"os"
+	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -21,6 +23,22 @@ const (
 	DefaultMinReleaseDir = "/var/lib/scuro/min-release"
 	DefaultVaultDir      = "/var/lib/scuro/vaults"
 )
+
+// Controllers are the cgroup controllers that limit a VM.
+var Controllers = []string{"memory", "cpu", "pids"}
+
+// MissingControllers returns the Controllers that are not in the text of a
+// cgroup.controllers file.
+func MissingControllers(file string) []string {
+	var missing []string
+	have := strings.Fields(file)
+	for _, c := range Controllers {
+		if !slices.Contains(have, c) {
+			missing = append(missing, c)
+		}
+	}
+	return missing
+}
 
 // PeerUID returns the uid of the process on the other end of a unix socket,
 // as the kernel recorded it when the connection was made.

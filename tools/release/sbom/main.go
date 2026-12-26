@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"scuro/internal/helper"
 	"scuro/internal/helperipc"
 	"scuro/internal/imageinventory"
+	"scuro/internal/vm"
 )
 
 type hash struct {
@@ -61,6 +63,8 @@ type bom struct {
 	Dependencies []dependency `json:"dependencies"`
 }
 
+var qemu, _, _ = vm.QEMU(runtime.GOARCH)
+
 // hostTools are what Scuro runs or needs at build time. scope is "runtime"
 // (needed to run VMs) or "build" (needed to build images/the guest kernel).
 var hostTools = []struct {
@@ -68,7 +72,7 @@ var hostTools = []struct {
 	cmd         []string          // prints a version line
 	pkgs        map[string]string // package names per package manager, for the notes
 }{
-	{"qemu-system-x86_64", "runtime", []string{"qemu-system-x86_64", "--version"}, nil},
+	{qemu, "runtime", []string{qemu, "--version"}, nil},
 	{"nft", "runtime", []string{"nft", "--version"}, nil},
 	{"systemctl", "runtime", []string{"systemctl", "--version"}, nil},
 	{"setpriv", "runtime", []string{"setpriv", "--version"}, nil},

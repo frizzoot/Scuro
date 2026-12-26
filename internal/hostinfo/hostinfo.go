@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,7 +48,7 @@ type CPU struct {
 
 // Virt is what the host offers for running VMs.
 type Virt struct {
-	Extension    string // "VT-x", "AMD-V" or ""
+	Extension    string // "VT-x", "AMD-V", "EL2" (ARM) or ""
 	KVM          bool
 	IOMMUGroups  int    // 0 means the IOMMU is off or missing
 	Confidential string // "SEV-SNP", "SEV", "TDX" or ""
@@ -230,6 +231,11 @@ func osName(osr string) string {
 }
 
 func machine(r *Reader) string {
+	// A small ARM computer has a device tree and no DMI. The text ends with
+	// a zero byte.
+	if m := strings.TrimRight(r.read("sys/firmware/devicetree/base/model"), "\x00\n"); m != "" {
+		return printable(m)
+	}
 	product := r.line("sys/class/dmi/id/product_name")
 	switch strings.ToLower(product) {
 	case "", "system product name", "to be filled by o.e.m.", "default string", "not applicable", "none":
@@ -275,8 +281,30 @@ func (r *Reader) cpu() (CPU, string) {
 	return parseCPUInfo(r.read("proc/cpuinfo"), r)
 }
 
+// armCores names the cores of ARM's own design, by the part number in
+// /proc/cpuinfo. The kernel shows no name there.
+var armCores = map[string]string{
+	"0xd03": "Cortex-A53", "0xd04": "Cortex-A35", "0xd05": "Cortex-A55", "0xd07": "Cortex-A57",
+	"0xd08": "Cortex-A72", "0xd09": "Cortex-A73", "0xd0a": "Cortex-A75", "0xd0b": "Cortex-A76",
+	"0xd0c": "Neoverse-N1", "0xd0d": "Cortex-A77", "0xd40": "Neoverse-V1", "0xd41": "Cortex-A78",
+	"0xd44": "Cortex-X1", "0xd46": "Cortex-A510", "0xd47": "Cortex-A710", "0xd48": "Cortex-X2",
+	"0xd49": "Neoverse-N2", "0xd4d": "Cortex-A715", "0xd4e": "Cortex-X3", "0xd4f": "Neoverse-V2",
+	"0xd80": "Cortex-A520", "0xd81": "Cortex-A720", "0xd82": "Cortex-X4", "0xd84": "Neoverse-V3",
+	"0xd85": "Cortex-X925", "0xd87": "Cortex-A725", "0xd8e": "Neoverse-N3",
+}
+
+// armCore names one core. Another company's core has only numbers here.
+func armCore(implementer, part string) string {
+	if name := armCores[part]; name != "" && implementer == "0x41" {
+		return "ARM " + name
+	}
+	return printable("ARM core " + implementer + " " + part)
+}
+
 func parseCPUInfo(text string, r *Reader) (CPU, string) {
 	var c CPU
+	var implementer string
+	var arm []string // the kinds of ARM cores. A CPU can have two or three
 	var flags string
 	sockets := map[string]bool{}
 	cores := map[string]bool{}
@@ -306,6 +334,12 @@ func parseCPUInfo(text string, r *Reader) (CPU, string) {
 			phys = v
 		case "core id":
 			core = v
+		case "CPU implementer":
+			implementer = v
+		case "CPU part":
+			if name := armCore(implementer, v); !slices.Contains(arm, name) {
+				arm = append(arm, name)
+			}
 		case "flags", "Features":
 			if flags == "" {
 				flags = v
@@ -313,6 +347,9 @@ func parseCPUInfo(text string, r *Reader) (CPU, string) {
 		}
 	}
 	flush()
+	if len(arm) > 0 {
+		c.Model = strings.Join(arm, ", ") // "Model" is the computer there
+	}
 	c.Sockets, c.Cores = len(sockets), len(cores)
 	if c.Sockets == 0 {
 		c.Sockets, c.Cores = 1, c.Threads
@@ -331,15 +368,19 @@ func parseCPUInfo(text string, r *Reader) (CPU, string) {
 
 func (r *Reader) virt(flags string) Virt {
 	var v Virt
+	v.KVM = r.exists("dev/kvm")
 	for _, f := range strings.Fields(flags) {
 		switch f {
 		case "vmx":
 			v.Extension = "VT-x"
 		case "svm":
 			v.Extension = "AMD-V"
+		case "asimd": // every 64-bit ARM CPU. KVM is there only if Linux has EL2
+			if v.KVM {
+				v.Extension = "EL2"
+			}
 		}
 	}
-	v.KVM = r.exists("dev/kvm")
 	v.IOMMUGroups = len(r.names("sys/kernel/iommu_groups"))
 	yes := func(p string) bool {
 		s := strings.ToLower(strings.TrimSpace(r.read(p)))

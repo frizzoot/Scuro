@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"errors"
 	"runtime"
 	"slices"
 	"strings"
@@ -57,9 +58,6 @@ func TestEveryMachineNeedsKVM(t *testing.T) {
 			t.Errorf("%s: %q does not ask for KVM", arch, m.options)
 		}
 	}
-	if m := machines[runtime.GOARCH]; QEMUProgram() != m.qemu {
-		t.Errorf("QEMUProgram() = %q, want %q", QEMUProgram(), m.qemu)
-	}
 }
 
 func TestSupported(t *testing.T) {
@@ -91,6 +89,22 @@ func TestSupported(t *testing.T) {
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
+	}
+}
+
+func TestNoGPUAndNoDisk(t *testing.T) {
+	here, x86 := machines[runtime.GOARCH], machines["amd64"]
+	t.Cleanup(func() { machines[runtime.GOARCH] = here })
+	machines[runtime.GOARCH] = x86
+	if err := errors.Join(NoGPU(), NoDisk()); err != nil {
+		t.Errorf("x86: %v", err)
+	}
+	machines[runtime.GOARCH] = machines["arm64"]
+	if err := NoGPU(); err == nil || !strings.Contains(err.Error(), "cannot have a GPU") {
+		t.Errorf("ARM GPU: %v", err)
+	}
+	if err := NoDisk(); err == nil || !strings.Contains(err.Error(), "cannot start an imported disk") {
+		t.Errorf("ARM disk: %v", err)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 // guest of another architecture, so the guest always has that of the host.
 type machine struct {
 	qemu    string // name of the QEMU program
+	minQEMU [2]int // oldest version that knows the options below
 	options string // value of -machine. Always KVM: no setting turns it off
 	console string // what the guest kernel calls the serial port
 	tpm     string // QEMU device of the virtual TPM
@@ -27,7 +28,9 @@ var machines = map[string]machine{
 	// An encrypted vault is sealed to the kernel command line, which has the
 	// console: see TestX86BootMatchesAlpha1 before you change this row.
 	"amd64": {
-		qemu:    "qemu-system-x86_64",
+		qemu: "qemu-system-x86_64",
+		// The -sandbox options.
+		minQEMU: [2]int{5, 0},
 		options: "q35,accel=kvm,smm=off,vmport=off",
 		console: "ttyS0",
 		// tpm-tis works with SeaBIOS and Linux alike.
@@ -37,6 +40,8 @@ var machines = map[string]machine{
 	},
 	"arm64": {
 		qemu: "qemu-system-aarch64",
+		// dtb-randomness. Older versions stop at an unknown option.
+		minQEMU: [2]int{7, 1},
 		// gic-version=host: the interrupt controller has the version of the
 		// host's, which is the only one that every host supports.
 		// dtb-randomness: QEMU gives the guest kernel its first random seed.
@@ -71,9 +76,13 @@ func (c *Config) knownMachine() error {
 	return nil
 }
 
-// QEMUProgram is the name of the QEMU program that runs VMs on this
-// architecture. Check HostSupported first.
-func QEMUProgram() string { return machines[runtime.GOARCH].qemu }
+// QEMU returns the name of the QEMU program that runs VMs on a host of this
+// architecture, and the oldest version that can. ok is false where Scuro runs
+// no VMs.
+func QEMU(arch string) (program string, oldest [2]int, ok bool) {
+	m, ok := machines[arch]
+	return m.qemu, m.minQEMU, ok
+}
 
 // Supported says why this architecture cannot run a VM with policy p, or nil.
 // disk: the VM starts from an imported disk.
@@ -88,6 +97,12 @@ func Supported(p *policy.Policy, disk bool) error {
 	}
 	return c.supported()
 }
+
+// NoGPU says why VMs on this host cannot have a GPU, or nil.
+func NoGPU() error { return (&Config{GPUs: []string{"any"}}).supported() }
+
+// NoDisk says why VMs on this host cannot start from an imported disk, or nil.
+func NoDisk() error { return (&Config{Disk: "any"}).supported() }
 
 func (c *Config) supported() error {
 	if err := c.knownMachine(); err != nil {
