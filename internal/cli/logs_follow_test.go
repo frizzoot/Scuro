@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"reflect"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -77,9 +78,9 @@ func TestLogsFollowErrors(t *testing.T) {
 // The daemon of alpha 1 closes the connection when a request has a field that it
 // does not know. This is not a service that is down.
 func TestLogsFollowAlpha1(t *testing.T) {
-	down := false
+	var down atomic.Bool
 	scriptedDaemon(t, func(r helperipc.Request) helperipc.Response {
-		if r.Follow != nil || down {
+		if r.Follow != nil || down.Load() {
 			return helperipc.Response{Error: hangUp}
 		}
 		return helperipc.Response{Log: "text\n"}
@@ -89,7 +90,7 @@ func TestLogsFollowAlpha1(t *testing.T) {
 		if code := run([]string{"logs", "-f", "demo"}, &out, &errs); code != 1 || out.Len() != 0 || !bytes.HasPrefix(errs.Bytes(), []byte(want)) {
 			t.Errorf("exit %d, %q, %q", code, &out, &errs)
 		}
-		down = true
+		down.Store(true)
 	}
 }
 
