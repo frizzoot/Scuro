@@ -162,6 +162,7 @@ func TestMissingThings(t *testing.T) {
 	os.Remove(filepath.Join(e.Root, "tools/nft"))
 	os.Remove(filepath.Join(e.Root, "tools/mkosi"))
 	os.Remove(filepath.Join(e.Root, "tools/debootstrap"))
+	os.Remove(filepath.Join(e.Root, "tools/veritysetup"))
 	os.RemoveAll(filepath.Join(e.Root, "lib/modules/6.1.0"))
 	os.RemoveAll(filepath.Join(e.Root, "sys/kernel/iommu_groups/1"))
 	os.WriteFile(filepath.Join(e.Root, "etc/resolv.conf"), nil, 0o644)
@@ -173,7 +174,7 @@ func TestMissingThings(t *testing.T) {
 		}
 	}
 	warn := msgs(rs, Warn)
-	for _, want := range []string{"No IOMMU groups", "debootstrap", "Install the packages: debootstrap"} {
+	for _, want := range []string{"No IOMMU groups", "debootstrap", "Install the packages: debootstrap veritysetup"} {
 		if !strings.Contains(warn, want) {
 			t.Errorf("missing warning %q in:\n%s", want, warn)
 		}

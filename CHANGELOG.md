@@ -30,6 +30,9 @@
 - When background forwards cannot be read, `scuro forward ls`, `scuro report` and the
   dashboard say why. Before, they showed `exit status 1`. They also say it when only the
   addresses cannot be read.
+- On Fedora, `scuro doctor` and the installer name the package `veritysetup`. Before, they
+  named `cryptsetup`, which does not have the program, so building or importing an image
+  still failed. The RPM package installs it now.
 
 ## v0.1.0-alpha.1
 

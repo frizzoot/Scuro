@@ -45,8 +45,8 @@ NVIDIA **driver volume**, so it needs no GPU image of its own. Images with the d
    On Fedora:
 
    ```sh
-   sudo dnf install make gcc binutils bc bison cryptsetup curl dpkg erofs-utils flex gnupg2 \
-     kmod elfutils-libelf-devel openssl-devel openssl perl pkgconf-pkg-config xz zstd
+   sudo dnf install make gcc binutils bc bison curl dpkg erofs-utils flex gnupg2 kmod \
+     elfutils-libelf-devel openssl-devel openssl perl pkgconf-pkg-config veritysetup xz zstd
    ```
 
    On Arch:

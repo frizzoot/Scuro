@@ -140,14 +140,12 @@ pkg() { # pkg KEY: the package that provides KEY on this distro
     dnf:go) echo golang ;;
     pacman:go) echo go ;;
     *:erofs) echo erofs-utils ;;
-    apt:verity) echo cryptsetup-bin ;;
-    *:verity) echo cryptsetup ;;
     apt:debootstrap|dnf:debootstrap|pacman:debootstrap) echo debootstrap ;;
     apt:keyring|pacman:keyring) echo debian-archive-keyring ;;
     dnf:keyring) echo debian-keyring ;;
     *:mkfs.erofs) echo erofs-utils ;;
     apt:veritysetup) echo cryptsetup-bin ;;
-    *:veritysetup) echo cryptsetup ;;
+    pacman:veritysetup) echo cryptsetup ;;
     apt:xz) echo xz-utils ;;
     apt:gpg) echo gnupg ;;
     dnf:gpg) echo gnupg2 ;;
@@ -177,7 +175,7 @@ if [ -z "$MISSING" ]; then
 else
   HINT=""
   for c in $MISSING; do
-    case "$c" in veritysetup) HINT="$HINT $(pkg verity)" ;; *) HINT="$HINT $(pkg "$c")" ;; esac
+    HINT="$HINT $(pkg "$c")"
   done
   bad "Missing tools:$MISSING"
   PACKAGES=$(printf '%s\n' "$HINT" | tr ' ' '\n' | awk 'NF && !seen[$0]++ {printf "%s%s", sep, $0; sep=" "}')
