@@ -97,19 +97,29 @@ check_gpu_idle() (
 )
 
 # make_dir DIR: create DIR, and put its name on the disk.
-make_dir() { $SU install -d -m 0755 "$1" && $SU sync "${1%/*}"; }
+make_dir() { $SU install -d -m 0755 "$1" && $SU sync "$(dirname -- "$1")"; }
 
 # write_file FILE: replace FILE with standard input, readable by all users. A
 # power cut or a full disk leaves the old file or the complete new one, never
-# an empty one. tee is the first command because it reads the input.
+# an empty one. The new file has a name of its own until it is complete, so two
+# installers never write into the same one.
 write_file() {
-  $SU tee "$1.new" >/dev/null &&
-    $SU chmod 0644 "$1.new" &&
-    $SU sync "$1.new" &&
-    $SU mv -fT -- "$1.new" "$1" &&
-    $SU sync "${1%/*}" && return 0
-  $SU rm -f -- "$1.new"
+  _new=$($SU mktemp -- "$1.XXXXXX" </dev/null) || return 1
+  $SU tee "$_new" >/dev/null &&
+    $SU chmod 0644 "$_new" &&
+    $SU sync "$_new" &&
+    $SU mv -fT -- "$_new" "$1" &&
+    $SU sync "$(dirname -- "$1")" && return 0
+  $SU rm -f -- "$_new"
   return 1
+}
+
+# quoted TEXT: print TEXT as one word of a command that someone pastes.
+quoted() {
+  case $1 in
+    '' | *[!A-Za-z0-9%+,./:=@_-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
+    *) printf '%s' "$1" ;;
+  esac
 }
 
 # setup_service_user: create the scuro system user when it is missing, check
@@ -161,32 +171,54 @@ start_overrides() {
   done
 }
 
+# used_with_keys KIND: say if this host has a kernel or an image that Scuro
+# checked with the keys for KIND, and an installer has recorded the install.
+used_with_keys() {
+  $SU test -s /etc/scuro/installer || return 1
+  case "$1" in
+    kernel) set -- /var/lib/scuro/kernels/cpu/current.json /var/lib/scuro/kernels/gpu/current.json ;;
+    image) set -- /var/lib/scuro/images/debian ;;
+  esac
+  for _used; do
+    if $SU test -e "$_used" || $SU test -L "$_used"; then return 0; fi
+  done
+  return 1
+}
+
 # check_release_keys KERNEL_PUB IMAGE_PUB: look for a Scuro release key that is
-# empty or damaged. One such file stops every kernel or image from starting. It
-# is written again only when it is empty and the first install did not finish,
-# which the missing or empty /etc/scuro/installer shows. In any other case the
-# administrator may have removed the trust on purpose, so this fails and prints
-# the commands for both ways. Call it before setup_owner.
+# empty or damaged, and for a key folder that is gone. No kernel or image can
+# start then. The key is written again only if the first install did not finish:
+# an empty key without /etc/scuro/installer, or a missing folder on a host that
+# never used the keys. In any other case the administrator may have removed the
+# trust on purpose, so this fails and prints the commands for both ways. Call it
+# before setup_owner.
 check_release_keys() {
   for _kind in kernel image; do
     case "$_kind" in kernel) _src=$1 ;; image) _src=$2 ;; esac
-    _key=/etc/scuro/$_kind-keys/scuro-release.pub
+    _folder=/etc/scuro/$_kind-keys
+    _key=$_folder/scuro-release.pub
     # A package that was not written completely can have an empty key too.
     grep -q '^scuro-image-pubkey-v2 ' "$_src" || {
       echo "The Scuro release key $_src is damaged. Install Scuro again from a new download" >&2
       return 1
     }
-    $SU test -e "$_key" || continue
-    ! $SU grep -q '^scuro-image-pubkey-v2 ' "$_key" || continue
-    if ! $SU test -s "$_key" && ! $SU test -s /etc/scuro/installer; then
-      echo "The first install did not finish. Writing the empty $_key again" >&2
-      write_file "$_key" < "$_src" || return 1
-      continue
+    if ! $SU test -e "$_folder" && ! $SU test -L "$_folder"; then
+      used_with_keys "$_kind" || continue
+      _state="$_folder is missing" _trust="sudo install -D" _stop="sudo mkdir -m 0755 $_folder"
+    else
+      $SU test -e "$_key" || continue
+      ! $SU grep -q '^scuro-image-pubkey-v2 ' "$_key" || continue
+      if ! $SU test -s "$_key" && ! $SU test -s /etc/scuro/installer; then
+        echo "The first install did not finish. Writing the empty $_key again" >&2
+        write_file "$_key" < "$_src" || return 1
+        continue
+      fi
+      _state="$_key is empty or damaged" _trust="sudo install" _stop="sudo rm $_key"
     fi
     cat >&2 <<END
-$_key is empty or damaged, so no $_kind can start
-    To trust the Scuro release key again: sudo install -m 0644 $(readlink -f "$_src") $_key
-    To stop trusting it: sudo rm $_key
+$_state, so no $_kind can start
+    To trust the Scuro release key again: $_trust -m 0644 $(quoted "$(readlink -f "$_src")") $_key
+    To stop trusting it: $_stop
     Then run the same install again
 END
     return 1
@@ -206,10 +238,11 @@ setup_release_keys() {
     fi
     case "$_kind" in kernel) _src=$1 ;; image) _src=$2 ;; esac
     # The folder gets its name only when the key in it is on the disk.
-    make_dir /etc/scuro && $SU rm -rf -- "$_dest.new" && make_dir "$_dest.new" &&
-      write_file "$_dest.new/scuro-release.pub" < "$_src" &&
-      $SU mv -nT -- "$_dest.new" "$_dest" &&
-      $SU sync /etc/scuro || return 1
+    make_dir /etc/scuro && _folder=$($SU mktemp -d -- "$_dest.XXXXXX") || return 1
+    $SU chmod 0755 "$_folder" && $SU sync /etc/scuro &&
+      write_file "$_folder/scuro-release.pub" < "$_src" &&
+      $SU mv -nT -- "$_folder" "$_dest" &&
+      $SU sync /etc/scuro || { $SU rm -rf -- "$_folder"; return 1; }
     printf '%s\n' "$_kind"
   done
 }

@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,7 +26,7 @@ fi
 [ -z "${SCURO_TEST_STOP:-}" ] || [ "$n" -lt "$SCURO_TEST_STOP" ] || exit 1
 for a do
   shift
-  case "$a" in /etc|/etc/*) a=$SCURO_TEST_ROOT$a ;; esac
+  case "$a" in /etc|/etc/*|/var/lib/scuro/*) a=$SCURO_TEST_ROOT$a ;; esac
   set -- "$@" "$a"
 done
 code=0
@@ -280,12 +282,14 @@ func TestHostSetupSurvivesPowerCut(t *testing.T) {
 	}
 }
 
-// newFiles are the unfinished files below root/etc.
+var unfinished = regexp.MustCompile(`\.[A-Za-z0-9]{6}$`) // the names of mktemp
+
+// newFiles are the unfinished files and folders below root/etc.
 func newFiles(t *testing.T, root string) []string {
 	t.Helper()
 	var found []string
-	err := filepath.WalkDir(root+"/etc", func(p string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && strings.HasSuffix(p, ".new") {
+	err := filepath.WalkDir(root+"/etc", func(p string, _ fs.DirEntry, err error) error {
+		if err == nil && unfinished.MatchString(p) {
 			found = append(found, p)
 		}
 		return err
@@ -296,9 +300,47 @@ func newFiles(t *testing.T, root string) []string {
 	return found
 }
 
-// An empty key can be a damaged install, or an administrator who took the
-// trust away. The installer writes it again only when the first install did not
-// finish, and asks in all other cases.
+// Installers that run at the same time leave one complete file, and nothing
+// that belongs to another one.
+func TestWriteFileTogether(t *testing.T) {
+	root := t.TempDir()
+	const file = "/etc/scuro/installer"
+	other := root + file + ".Other1"
+	writeTestFile(t, other, "")
+	out, err := hostSetup(t, root, `
+pids=
+for i in 1 2 3 4 5 6 7 8; do
+  (head -c 200000 /dev/zero | tr '\0' "$i" | write_file `+file+`) &
+  pids="$pids $!"
+done
+for p in $pids; do wait "$p" || exit 1; done`)
+	if err != nil || out != "" {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got := readTestFile(t, root+file); len(got) != 200000 || strings.Trim(got, got[:1]) != "" {
+		t.Errorf("%d bytes, not from one writer", len(got))
+	}
+	if left := newFiles(t, root); !slices.Equal(left, []string{other}) {
+		t.Errorf("left %v", left)
+	}
+}
+
+// The printed commands work for a folder with any name.
+func TestQuoted(t *testing.T) {
+	for _, text := range []string{"/usr/share/scuro/keys/a-1.pub", "/home/me/My Files/a.pub", "it's; $(touch x) `x` \"\\", "", "~/a", "*"} {
+		out, err := exec.Command("sh", "-c", `. ./host-setup.sh; quoted "$1"`, "sh", text).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := exec.Command("sh", "-c", "printf %s "+string(out)).Output(); err != nil || string(got) != text {
+			t.Errorf("%q becomes %s, which is %q (%v)", text, out, got, err)
+		}
+	}
+}
+
+// An empty key or a folder that is gone can be a damaged install, or an
+// administrator who took the trust away. The installer writes the key again only
+// when the first install did not finish, and asks in all other cases.
 func TestReleaseKeyRepair(t *testing.T) {
 	good := readTestFile(t, kernelKey)
 	other := "scuro-image-pubkey-v2 another key\n"
@@ -306,21 +348,24 @@ func TestReleaseKeyRepair(t *testing.T) {
 	for name, c := range map[string]struct {
 		key, installer string // none: the file is missing
 		folder         bool   // the key folder exists without the key
+		used           bool   // the host has a selected kernel
 		want           string // the key file after the install
 		says           string
 		refuses        bool
 	}{
-		"first install":                      {key: none, installer: none, want: good},
-		"no folder after a finished install": {key: none, installer: "package\n", want: good},
-		"valid":                              {key: good, installer: "package\n", want: good},
-		"another valid key":                  {key: other, installer: none, want: other},
-		"removed":                            {key: none, folder: true, installer: "package\n", want: none},
-		"removed, unfinished":                {key: none, folder: true, installer: none, want: none},
-		"empty, no installer":                {key: "", installer: none, want: good, says: "The first install did not finish"},
-		"empty, empty installer":             {key: "", installer: "", want: good, says: "The first install did not finish"},
-		"empty, finished":                    {key: "", installer: "package\n", want: "", says: "is empty or damaged", refuses: true},
-		"damaged, finished":                  {key: "\x00\x00\x00", installer: "source\n", want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
-		"damaged, unfinished":                {key: "\x00\x00\x00", installer: none, want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
+		"first install":            {key: none, installer: none, want: good},
+		"no folder, finished":      {key: none, installer: "package\n", used: true, want: none, says: "/etc/scuro/kernel-keys is missing, so no kernel can start", refuses: true},
+		"no folder, no kernel yet": {key: none, installer: "source\n", want: good}, // the source installer writes its record first
+		"no folder, no installer":  {key: none, installer: none, used: true, want: good},
+		"valid":                    {key: good, installer: "package\n", want: good},
+		"another valid key":        {key: other, installer: none, want: other},
+		"removed":                  {key: none, folder: true, installer: "package\n", want: none},
+		"removed, unfinished":      {key: none, folder: true, installer: none, want: none},
+		"empty, no installer":      {key: "", installer: none, want: good, says: "The first install did not finish"},
+		"empty, empty installer":   {key: "", installer: "", want: good, says: "The first install did not finish"},
+		"empty, finished":          {key: "", installer: "package\n", want: "", says: "is empty or damaged", refuses: true},
+		"damaged, finished":        {key: "\x00\x00\x00", installer: "source\n", want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
+		"damaged, unfinished":      {key: "\x00\x00\x00", installer: none, want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -336,6 +381,9 @@ func TestReleaseKeyRepair(t *testing.T) {
 			}
 			if c.installer != none {
 				writeTestFile(t, root+"/etc/scuro/installer", c.installer)
+			}
+			if c.used {
+				writeTestFile(t, root+"/var/lib/scuro/kernels/cpu/current.json", "{}\n")
 			}
 			out, err := hostSetup(t, root, "setup_release_keys "+kernelKey+" "+imageKey+" >/dev/null")
 			if (err != nil) != c.refuses || !strings.Contains(out, c.says) || (c.says == "" && out != "") {
@@ -361,7 +409,15 @@ func TestReleaseKeyRepair(t *testing.T) {
 				if out, err := hostSetup(t, root, "$SU "+command+" && setup_release_keys "+kernelKey+" "+imageKey); err != nil || strings.Contains(out, "kernel") {
 					t.Errorf("after %s: %v: %s", command, err, out)
 				}
-				writeTestFile(t, key, c.key)
+				if got, err := os.ReadFile(key); (err == nil && string(got) == good) != strings.HasPrefix(way, "To trust") {
+					t.Errorf("after %s: the key is %q", command, got)
+				}
+				if err := os.RemoveAll(filepath.Dir(key)); err != nil {
+					t.Fatal(err)
+				}
+				if c.key != none {
+					writeTestFile(t, key, c.key)
+				}
 			}
 		})
 	}
