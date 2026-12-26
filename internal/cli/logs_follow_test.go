@@ -74,6 +74,25 @@ func TestLogsFollowErrors(t *testing.T) {
 	}
 }
 
+// The daemon of alpha 1 closes the connection when a request has a field that it
+// does not know. This is not a service that is down.
+func TestLogsFollowAlpha1(t *testing.T) {
+	down := false
+	scriptedDaemon(t, func(r helperipc.Request) helperipc.Response {
+		if r.Follow != nil || down {
+			return helperipc.Response{Error: hangUp}
+		}
+		return helperipc.Response{Log: "text\n"}
+	})
+	for _, want := range []string{"Error: The running Scuro services are older than this command", "Error: Cannot reach the daemon"} {
+		var out, errs bytes.Buffer
+		if code := run([]string{"logs", "-f", "demo"}, &out, &errs); code != 1 || out.Len() != 0 || !bytes.HasPrefix(errs.Bytes(), []byte(want)) {
+			t.Errorf("exit %d, %q, %q", code, &out, &errs)
+		}
+		down = true
+	}
+}
+
 // Ctrl-C ends the output with a complete line.
 func TestLogsFollowInterrupt(t *testing.T) {
 	scriptedDaemon(t, func(helperipc.Request) helperipc.Response {
