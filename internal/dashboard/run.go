@@ -231,7 +231,7 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 					path, err := runPolicyWrite(a.Argv)
 					send(dashResult{act: a, resp: &helperipc.Response{Log: path}, err: err})
 				case opAttest:
-					msg, ok, err := runAttest(be, a.Req.Name, a.Argv[0])
+					msg, ok, err := runAttest(be, a.Req.Name)
 					send(dashResult{act: a, resp: &helperipc.Response{Log: msg}, ok: ok, err: err})
 				case opForwardOpen:
 					send(dashResult{act: a, resp: &helperipc.Response{}, err: runForwardOpen(a.Argv)})

@@ -63,11 +63,15 @@ func attestCmd(args []string, stdout, stderr io.Writer) int {
 
 	problems := app.CheckEventOrder(a.Events)
 	if quickOnly {
-		term.UIWarn(stderr, "The image comparison was skipped. The TPM record was verified, but not that the VM started the installed image")
+		term.UIWarn(stderr, "The image comparison was skipped. The TPM record was verified, but not that the VM started a signed image")
 	} else {
-		problems = append(problems, app.ImageProblems(a.Events, vmImage(name), app.SignedImage)...)
+		problems = append(problems, app.ImageProblems(a, app.SignedBoot)...)
 		if len(problems) == 0 {
-			term.UIOK(stdout, "Verified the root filesystem and kernel against the installed image")
+			against := "Verified the root filesystem and kernel against the signed image"
+			if a.KernelKind != "" {
+				against = "Verified the root filesystem against the signed image, and the kernel against the signed " + a.KernelKind + " kernel"
+			}
+			term.UIOK(stdout, "%s", against)
 		}
 	}
 	for _, p := range problems {
@@ -77,18 +81,4 @@ func attestCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
-}
-
-// vmImage asks the daemon which image a VM booted.
-func vmImage(name string) string {
-	resp, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpList})
-	if err != nil {
-		return ""
-	}
-	for _, v := range resp.VMs {
-		if v.Name == name {
-			return v.Image
-		}
-	}
-	return ""
 }

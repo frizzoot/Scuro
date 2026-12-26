@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"scuro/internal/agent"
+	"scuro/internal/alpha1test"
+	"scuro/internal/helperipc"
+	"scuro/internal/kernelstore"
 	"scuro/internal/tpm"
 )
 
@@ -34,16 +37,66 @@ func TestMatchImage(t *testing.T) {
 }
 
 func TestImageProblemsFailClosed(t *testing.T) {
-	ok := func(string) (string, string, error) { return "aa", "bb", nil }
-	if p := ImageProblems(nil, "", ok); len(p) == 0 {
-		t.Error("unknown image: comparison skipped without a problem")
+	a := &helperipc.Attestation{Image: "base", Manifest: "sha256:aa"}
+	ok := func(*helperipc.Attestation) (string, string, error) { return "aa", "bb", nil }
+	if p := ImageProblems(&helperipc.Attestation{Image: "base"}, ok); len(p) == 0 {
+		t.Error("unknown build: comparison skipped without a problem")
 	}
-	bad := func(string) (string, string, error) { return "", "", errors.New("signature does not verify") }
-	if p := ImageProblems(nil, "base", bad); len(p) == 0 {
+	bad := func(*helperipc.Attestation) (string, string, error) {
+		return "", "", errors.New("signature does not verify")
+	}
+	if p := ImageProblems(a, bad); len(p) == 0 {
 		t.Error("unverifiable image: comparison skipped without a problem")
 	}
 	// A comparison that can be made but finds nothing measured is a problem too.
-	if p := ImageProblems(nil, "base", ok); len(p) == 0 {
+	if p := ImageProblems(a, ok); len(p) == 0 {
 		t.Error("empty measurements matched an image")
+	}
+}
+
+// The boot is compared with the build and the kernel that the VM started, not
+// with what is installed or selected now.
+func TestSignedBoot(t *testing.T) {
+	const (
+		imageKernel = "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+		replaced    = "sha256:0ebbe755a1ab6448b12f79ad917ed9de0c8263acf312dd60679f8483b082d402"
+		installed   = "sha256:732bb45f3c9c45c03497eae4eb0e232f4fd364b36caf0f5923a01b1c61a90ecd"
+	)
+	images, keys := alpha1test.Dir(t, "helper/images"), alpha1test.Dir(t, "etc/image-keys")
+	kernels := &kernelstore.Store{Dir: alpha1test.Dir(t, "helper/kernels"), KeysDir: alpha1test.Dir(t, "etc/kernel-keys")}
+	selected, err := kernels.Current("gpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		a      helperipc.Attestation
+		kernel string
+		wrong  string
+	}{
+		"the installed build":        {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: imageKernel}, imageKernel, ""},
+		"a build that was replaced":  {helperipc.Attestation{Image: "base", Manifest: replaced, KernelSHA256: imageKernel}, imageKernel, ""},
+		"a kernel of the host":       {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: selected.KernelSHA256, KernelKind: "gpu"}, selected.KernelSHA256, ""},
+		"a kernel of the other kind": {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: selected.KernelSHA256, KernelKind: "cpu"}, "", "unavailable"},
+		"an unsigned kernel":         {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: imageKernel, KernelKind: "gpu"}, "", "unavailable"},
+		// The helper started another kernel than the policy says.
+		"a kernel that is not the image's": {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: selected.KernelSHA256}, imageKernel, ""},
+		"a build that is gone":             {helperipc.Attestation{Image: "base", Manifest: "sha256:" + imageKernel}, "", "not on this host"},
+		"another name":                     {helperipc.Attestation{Image: "imported", Manifest: replaced}, "", "signature"},
+	} {
+		root, kernel, err := signedBoot(&c.a, images, keys, kernels)
+		if c.wrong != "" {
+			if err == nil || !strings.Contains(err.Error(), c.wrong) {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err != nil || root != imageKernel || kernel != c.kernel {
+			t.Errorf("%s: root %s, kernel %s, %v", name, root, kernel, err)
+		}
+	}
+
+	// Without the publisher's key, no build is signed.
+	if _, _, err := signedBoot(&helperipc.Attestation{Image: "base", Manifest: installed}, images, t.TempDir(), kernels); err == nil {
+		t.Error("a build without a trusted signature was accepted")
 	}
 }

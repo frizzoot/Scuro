@@ -1,7 +1,10 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,21 +14,23 @@ import (
 	"scuro/internal/agent"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
+	"scuro/internal/imagework"
+	"scuro/internal/kernelstore"
 	"scuro/internal/tpm"
 )
 
-// ImageProblems compares what the VM measured with the installed, signed image
-// it booted. Failing to make the comparison is a problem too: attest must not
-// say "ok" about a check it did not do.
-func ImageProblems(ev []tpm.Event, img string, signed func(name string) (root, kernel string, err error)) []string {
-	if img == "" {
+// ImageProblems compares what the VM measured with the signed image build and
+// kernel that the host started it with. Failing to make the comparison is a
+// problem too: attest must not say "ok" about a check it did not do.
+func ImageProblems(a *helperipc.Attestation, signed func(*helperipc.Attestation) (root, kernel string, err error)) []string {
+	if a.Image == "" || a.Manifest == "" {
 		return []string{"could not tell which image the VM booted, so its root filesystem and kernel were not compared (use -quote-only to skip this check)"}
 	}
-	root, kernel, err := signed(img)
+	root, kernel, err := signed(a)
 	if err != nil {
-		return []string{fmt.Sprintf("could not compare with image %s: %v (use -quote-only to skip this check)", img, err)}
+		return []string{fmt.Sprintf("could not compare with image %s: %v (use -quote-only to skip this check)", a.Image, err)}
 	}
-	return MatchImage(ev, root, kernel)
+	return MatchImage(a.Events, root, kernel)
 }
 
 // CheckEventOrder wants every boot measurement before the workload started.
@@ -57,36 +62,68 @@ func MatchImage(ev []tpm.Event, rootHash, kernelSHA string) []string {
 	}
 	var out []string
 	if m := rootHashRE.FindStringSubmatch(cmdline); m == nil || m[1] != rootHash {
-		out = append(out, "the measured root filesystem is not the installed image's (dm-verity root hash differs)")
+		out = append(out, "the measured root filesystem is not the signed image's (dm-verity root hash differs)")
 	}
 	if !strings.Contains(" "+cmdline+" ", " scuro.kernel_sha256="+kernelSHA+" ") {
-		out = append(out, "the measured kernel hash is not the installed image's")
+		out = append(out, "the measured kernel is not the signed one")
 	}
 	return out
 }
 
-// SignedImage reads an installed image's manifest, checks its signature
-// against the host's trusted keys, and returns its root hash and kernel hash.
-func SignedImage(name string) (root, kernel string, err error) {
-	dir := filepath.Join(DefaultImagesDir, name)
-	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+// SignedBoot returns the root hash and the kernel hash of the boot that a
+// describes, from files that a publisher this host trusts has signed.
+func SignedBoot(a *helperipc.Attestation) (root, kernel string, err error) {
+	return signedBoot(a, DefaultImagesDir, helperipc.DefaultImageKeysDir, kernelstore.Default())
+}
+
+func signedBoot(a *helperipc.Attestation, images, keysDir string, kernels *kernelstore.Store) (root, kernel string, err error) {
+	keys, err := imagesig.LoadDir(keysDir, nil)
 	if err != nil {
 		return "", "", err
 	}
-	sig, err := os.ReadFile(filepath.Join(dir, "manifest.sig"))
+	m, err := signedBuild(images, a.Image, a.Manifest, keys)
 	if err != nil {
 		return "", "", err
 	}
-	keys, err := imagesig.LoadDir(helperipc.DefaultImageKeysDir, nil)
+	if a.KernelKind == "" {
+		return m.Verity.RootHash, m.KernelSHA256, nil
+	}
+	// The policy starts the image with the kernel that this host selected.
+	k, err := kernels.Retained(a.KernelKind, a.KernelSHA256)
 	if err != nil {
 		return "", "", err
 	}
-	if _, err := imagesig.Verify(keys, name, data, sig); err != nil {
-		return "", "", err
+	return m.Verity.RootHash, k.KernelSHA256, nil
+}
+
+// signedBuild reads the manifest with this digest and checks its signature. An
+// image that was replaced while the VM runs is in the copy that the helper keeps.
+func signedBuild(images, name, digest string, keys []imagesig.PublicKey) (*Manifest, error) {
+	dirs := []string{filepath.Join(images, name)}
+	kept, err := filepath.Glob(filepath.Join(images, ".pins", imagework.Pin+"*"))
+	if err != nil {
+		return nil, err
 	}
-	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return "", "", err
+	for _, dir := range append(dirs, kept...) {
+		data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+		if err != nil {
+			continue
+		}
+		if sum := sha256.Sum256(data); "sha256:"+hex.EncodeToString(sum[:]) != digest {
+			continue
+		}
+		sig, err := os.ReadFile(filepath.Join(dir, "manifest.sig"))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := imagesig.Verify(keys, name, data, sig); err != nil {
+			return nil, err
+		}
+		var m Manifest
+		if err := json.Unmarshal(data, &m); err != nil {
+			return nil, err
+		}
+		return &m, nil
 	}
-	return m.Verity.RootHash, m.KernelSHA256, nil
+	return nil, errors.New("the build that the VM started is not on this host")
 }
