@@ -186,6 +186,9 @@ func RestoreVaultFileInfo(name, path, identityPath string) (helperipc.VaultInfo,
 	if m.Name != name {
 		return helperipc.VaultInfo{}, fmt.Errorf("this backup is of the vault %s. Restore it under that name", term.Clean(m.Name))
 	}
+	if err := m.CheckHost(); err != nil {
+		return helperipc.VaultInfo{}, err
+	}
 	conn, err := DialStream(DaemonSocket, helperipc.Request{Op: helperipc.OpVaultRestore, Name: name, BackupIdentity: identity})
 	if err != nil {
 		return helperipc.VaultInfo{}, err

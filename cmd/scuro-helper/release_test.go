@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"scuro/internal/arch"
 	"scuro/internal/helper"
 	"scuro/internal/imagesig"
 	"scuro/internal/kernelstore"
@@ -23,6 +24,7 @@ func TestVerifyReleaseAuthenticatesMatchedImageAndKernel(t *testing.T) {
 		t.Skip("veritysetup is needed for a real data/hash tree")
 	}
 	t.Setenv("LC_ALL", "C")
+	t.Cleanup(arch.SetHost("amd64")) // the release has a kernel for x86-64
 	dir := t.TempDir()
 	write := func(name string, data []byte) {
 		t.Helper()

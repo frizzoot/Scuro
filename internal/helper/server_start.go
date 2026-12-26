@@ -481,12 +481,12 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 			return info, err
 		}
 		r.vault.upgrade = upgrade
-		r.vault.newBoot = &vaultbackup.Boot{Image: image, ManifestDigest: img.ManifestDigest, Cmdline: vaultformat.StableCmdline(cfg.KernelCmdline())}
+		r.vault.newBoot = vaultbackup.NewBoot(image, img.ManifestDigest, vaultformat.StableCmdline(cfg.KernelCmdline()))
 		r.vault.recoveryDisk = cfg.Vault
 		r.vault.recoveryTarget = hex.EncodeToString(target)
 		cfg.UpgradeDisk, err = writeUpgradeDisk(r.vault, vaultformat.Upgrade{Mode: vaultformat.UpgradeReseal, Target: r.vault.recoveryTarget}, uid)
 	case vaultformat.UpgradeMeasure:
-		boot := &vaultbackup.Boot{Image: image, ManifestDigest: img.ManifestDigest, Cmdline: vaultformat.StableCmdline(cfg.KernelCmdline())}
+		boot := vaultbackup.NewBoot(image, img.ManifestDigest, vaultformat.StableCmdline(cfg.KernelCmdline()))
 		if r.vault.recorded == nil {
 			return info, errors.New("helper: the original boot record is unavailable")
 		}
@@ -583,7 +583,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		}
 	}
 	if r.vault != nil && r.vault.initializing {
-		boot := &vaultbackup.Boot{Image: image, ManifestDigest: img.ManifestDigest, Cmdline: vaultformat.StableCmdline(cfg.KernelCmdline())}
+		boot := vaultbackup.NewBoot(image, img.ManifestDigest, vaultformat.StableCmdline(cfg.KernelCmdline()))
 		if err = recordInitialVaultBoot(r.vault, boot); err != nil {
 			return info, fmt.Errorf("helper: cannot save the initial vault boot: %w", err)
 		}

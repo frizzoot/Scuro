@@ -437,6 +437,14 @@ func TestOCILayout(t *testing.T) {
 		t.Fatalf("changed compressed blob accepted: %v", err)
 	}
 	files["blobs/sha256/"+sha(layer)] = layer
+	// An index for several platforms in place of the manifest.
+	list, _ := json.Marshal(map[string]any{"manifests": []map[string]any{{"digest": "sha256:" + sha(man), "platform": map[string]any{"architecture": "amd64", "os": "linux"}}}})
+	nested, _ := json.Marshal(map[string]any{"manifests": []map[string]any{{"digest": "sha256:" + sha(list)}}})
+	files["index.json"], files["blobs/sha256/"+sha(list)] = nested, list
+	if _, err := Open(writeArchive(t, files), DefaultLimits); err == nil || !strings.Contains(err.Error(), "several platforms. Save it for one platform") {
+		t.Errorf("several platforms: %v", err)
+	}
+	files["index.json"] = idx
 	// A manifest that does not match its digest is refused.
 	files["blobs/sha256/"+sha(man)] = append([]byte(" "), man...)
 	if _, err := Open(writeArchive(t, files), DefaultLimits); err == nil {

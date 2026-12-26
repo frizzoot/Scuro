@@ -51,6 +51,7 @@ type Manifest struct {
 		Bus      string `json:"bus"`
 		Agent    string `json:"agent"`
 	} `json:"disk,omitempty"`
+	Architecture string `json:"architecture,omitempty"`
 }
 
 const DefaultImagesDir = helperipc.DefaultImagesDir

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"scuro/internal/agent"
+	"scuro/internal/arch"
 	"scuro/internal/buildinspect"
 	"scuro/internal/digest"
 	"scuro/internal/imagefiles"
@@ -665,8 +666,11 @@ func (b *Builder) assemble(tree, name, kernel string, inventory []byte) error {
 		return err
 	}
 	fields := ""
+	if a := arch.Field(); a != "" {
+		fields = fmt.Sprintf("  \"architecture\": \"%s\",\n", a)
+	}
 	if id := b.agentIdentity(); id != "" {
-		fields = fmt.Sprintf("  \"agent_sha256\": \"%s\",\n", id)
+		fields += fmt.Sprintf("  \"agent_sha256\": \"%s\",\n", id)
 	}
 	if len(inventory) != 0 {
 		sum := sha256.Sum256(inventory)

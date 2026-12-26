@@ -28,7 +28,7 @@ entrypoint or command: this example starts Python's default command, and importi
 
 What you need:
 
-- A single-platform `linux/amd64` Docker save or OCI layout archive. Registry pulls, multi-platform images and
+- A `linux/amd64` Docker save or OCI layout archive with one platform. Registry pulls, multi-platform images and
   zstd-compressed layers are not supported.
 - The installed guest agent, which comes with Scuro and sits next to the `scuro` program. In a Scuro source or release
   folder (or with `-root DIR`) the importer builds a matching agent there instead. Without either, the import builds

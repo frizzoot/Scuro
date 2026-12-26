@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ SHA256: %s
 
 func TestReadSystemTarball(t *testing.T) {
 	sources := []string{"https://deb.debian.org/debian", "https://snapshot.debian.org/archive/debian/20261101T000000Z"}
-	l, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), sources, "trixie", map[string]bool{"ca-certificates": true})
+	l, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), "amd64", sources, "trixie", map[string]bool{"ca-certificates": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func TestReadSystemTarball(t *testing.T) {
 	if _, err := systemlist.SeedPaths(bytes.NewReader(l.Seed)); err != nil {
 		t.Fatal(err)
 	}
-	l2, _ := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), sources, "trixie", nil)
+	l2, _ := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), "amd64", sources, "trixie", nil)
 	if !bytes.Equal(l.Seed, l2.Seed) {
 		// map order differs between the two tarballs; entries must still match
 		p1, _ := systemlist.SeedPaths(bytes.NewReader(l.Seed))
@@ -116,10 +117,10 @@ func TestReadSystemTarball(t *testing.T) {
 			t.Fatal("seed differs")
 		}
 	}
-	if _, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), sources, "forky", nil); err == nil {
+	if _, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), "amd64", sources, "forky", nil); err == nil {
 		t.Fatal("tarball for another suite accepted")
 	}
-	if _, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), []string{"http://deb.debian.org/debian"}, "trixie", nil); err == nil {
+	if _, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, nil)), "amd64", []string{"http://deb.debian.org/debian"}, "trixie", nil); err == nil {
 		t.Fatal("plain http source accepted")
 	}
 }
@@ -169,7 +170,7 @@ func TestReadSystemTarballWithRealOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	l, err := ReadSystemTarball(f, []string{"https://archive.example/debian"}, suite, map[string]bool{"ca-certificates": true})
+	l, err := ReadSystemTarball(f, runtime.GOARCH, []string{"https://archive.example/debian"}, suite, map[string]bool{"ca-certificates": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,14 +277,17 @@ func TestStageInstallerEndToEnd(t *testing.T) {
 	if err := b.stageCABundle(read("ca-certificates_*.deb"), work+"/ca", stage); err != nil {
 		t.Fatal(err)
 	}
-	os.Symlink("usr/lib64", stage+"/lib64")
-	os.MkdirAll(stage+"/usr/lib64", 0o755)
+	layout := debianLayouts[runtime.GOARCH]
+	if layout.loader == "usr/lib64" {
+		os.Symlink("usr/lib64", stage+"/lib64")
+		os.MkdirAll(stage+"/usr/lib64", 0o755)
+	}
 	for _, g := range []string{"e2fsprogs_*.deb", "libc6_*.deb", "libext2fs2t64_*.deb", "libcom-err2_*.deb", "libblkid1_*.deb", "libuuid1_*.deb", "libss2_*.deb", "libgcc-s1_*.deb"} {
 		if err := b.extractDeb(read(g), work+"/mkfs"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := stageMkfs(work+"/mkfs", stage); err != nil {
+	if err := stageMkfs(work+"/mkfs", stage, layout); err != nil {
 		t.Fatal(err)
 	}
 	img := stage + "/tmp/disk.img"
@@ -301,7 +305,7 @@ func TestStageInstallerEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := Cmd{Argv: []string{"env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LC_ALL=C", "chroot", stage,
-		"/usr/sbin/debootstrap", "--foreign", "--arch=amd64", "--variant=minbase", "--unpack-tarball=/seed.tar", suite, "/vault"}}
+		"/usr/sbin/debootstrap", "--foreign", "--arch=" + runtime.GOARCH, "--variant=minbase", "--unpack-tarball=/seed.tar", suite, "/vault"}}
 	if err := b.Run.Run(cmd); err != nil {
 		log, _ := os.ReadFile(stage + "/vault/debootstrap/debootstrap.log")
 		t.Fatalf("first stage: %v\n%s", err, log)
@@ -339,7 +343,7 @@ SHA256: %[1]s
 		"debootstrap/debpaths": "base-files /var/cache/apt/archives/base-files_13.8_amd64.deb\n",
 	}
 	sources := []string{"https://deb.debian.org/debian"}
-	l, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, extra)), sources, "trixie", nil)
+	l, err := ReadSystemTarball(bytes.NewReader(makeTarball(t, extra)), "amd64", sources, "trixie", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
