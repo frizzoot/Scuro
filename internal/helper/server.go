@@ -10,6 +10,7 @@
 package helper
 
 import (
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -176,6 +177,9 @@ type Server struct {
 	slots       []bool
 	holds       map[string]string
 	gpus        map[string]string // PCI address -> VM name
+	// consoles names, for each VM name, the boot that wrote the console log
+	// there. It outlives the boot, so that its last text can still be read.
+	consoles map[string]consoleBoot
 
 	// peerCA signs each VM's end-to-end identity. It exists only in this
 	// process's memory: the daemon and router never see it.
@@ -301,7 +305,8 @@ func newServer(cfg Config, log *slog.Logger, cgParent string) *Server {
 		peerKey: pk, peerKeyErr: peerKeyErr,
 		cfg: cfg, log: log, cgParent: cgParent,
 		vms: map[string]*running{}, slots: make([]bool, cfg.MaxVMs), gpus: map[string]string{}, holds: map[string]string{},
-		peerCA: ca, routerKey: rk,
+		consoles: map[string]consoleBoot{},
+		peerCA:   ca, routerKey: rk,
 	}
 }
 
@@ -655,7 +660,18 @@ func (s *Server) Do(req helperipc.Request) helperipc.Response {
 		}
 		return helperipc.Response{Cross: cross}
 	case helperipc.OpLogs:
-		log, err := s.consoleTail(req.Name, req.Lines)
+		lines := cmp.Or(req.Lines, 40)
+		if lines < 1 || lines > helperipc.MaxLogLines {
+			return fail(fmt.Errorf("helper: lines must be 1-%d", helperipc.MaxLogLines))
+		}
+		if req.Follow != nil {
+			log, next, err := s.consoleFollow(req.Name, req.Owner, lines, *req.Follow)
+			if err != nil {
+				return fail(err)
+			}
+			return helperipc.Response{Log: log, Follow: next}
+		}
+		log, err := s.consoleTail(req.Name, lines)
 		if err != nil {
 			return fail(err)
 		}

@@ -390,7 +390,8 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	if err = createOwned(console, uid, 0); err != nil {
 		return info, err
 	}
-	record(func() { r.console = console })
+	// The log is still empty here, and that matters: see consoleFollow.
+	record(func() { r.console, s.consoles[p.Name] = console, consoleBoot{r.info.Instance, owner} })
 	cleanups = append(cleanups, func() error { return ignoreMissing(os.Lchown(console, 0, 0)) })
 	stderr, err := os.OpenFile(filepath.Join(s.cfg.LogDir, p.Name+qemuLogExt), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
 	if err != nil {

@@ -229,7 +229,7 @@ run `scuro report` as root to see what each user still has, then stop or remove 
 ```
 scuro ps               # a table: name, state, health, uptime, CPU, memory, disk, image, security
 scuro ps -v            # adds CID, PID, owner, GPU and each security check
-scuro logs NAME        # what the VM printed (-n LINES for the last lines)
+scuro logs NAME        # what the VM printed (-n LINES for the last lines, -f to go on with new text)
 scuro info NAME        # what its policy allows, and why the router recently refused it something
 scuro attest NAME      # what it booted, checked against its image
 scuro report           # an inventory of everything you have; -summary, -json
@@ -237,7 +237,8 @@ scuro dashboard        # all of this live, with keys instead of commands
 ```
 
 The host keeps the end of what a VM prints: once a console log takes 16 MiB on the disk, only its
-last 4 MiB stay.
+last 4 MiB stay. `scuro logs -f` ends when the VM stops, and a restart does not continue it. When the
+host removes text before `-f` has printed it, a warning marks the place.
 
 `scuro ps` prints one line for each VM: name, state, health, uptime, CPU, memory, scratch and
 vault use, image and a security summary. `scuro ps -v` adds a second line under each running VM

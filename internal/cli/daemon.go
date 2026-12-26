@@ -268,14 +268,73 @@ func logsCmd(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = flagUsage(fs, stderr)
 	fs.SetOutput(stderr)
 	n := fs.Int("n", 40, "number of lines from the end")
+	follow := fs.Bool("f", false, "go on with new text until the VM stops (Ctrl-C ends it too)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 || *n < 1 || *n > helperipc.MaxLogLines {
-		fmt.Fprintf(stderr, "Usage: scuro logs [-n 1-%d] NAME\n", helperipc.MaxLogLines)
+		fmt.Fprintf(stderr, "Usage: scuro logs [-f] [-n 1-%d] NAME\n", helperipc.MaxLogLines)
 		return 2
 	}
+	if *follow {
+		return followLogs(fs.Arg(0), *n, stdout, stderr)
+	}
 	return callDaemon(helperipc.Request{Op: helperipc.OpLogs, Name: fs.Arg(0), Lines: *n}, false, stdout, stderr)
+}
+
+// How long followLogs waits before it asks for more text: after it has all of
+// it, and when more is there already.
+var logPause, logPauseMore = 500 * time.Millisecond, 50 * time.Millisecond
+
+// followLogs prints the last lines of a console log and then what the VM adds,
+// until this boot of the VM ends.
+func followLogs(name string, lines int, stdout, stderr io.Writer) int {
+	req := helperipc.Request{Op: helperipc.OpLogs, Name: name, Lines: lines, Follow: &helperipc.LogPosition{}}
+	lineOpen := false // the text so far does not end with a line end
+	endLine := func() {
+		if lineOpen {
+			io.WriteString(stdout, "\n")
+		}
+		lineOpen = false
+	}
+	for {
+		resp, err := daemon.Call(app.DaemonSocket, req)
+		if err != nil {
+			endLine()
+			app.DaemonUnreachable(stderr, err)
+			return 1
+		}
+		if resp.Error != "" {
+			endLine()
+			term.UIErr(stderr, resp.Error, opHint(req, resp.Error))
+			return 1
+		}
+		if resp.Follow == nil {
+			term.UIErr(stderr, "The running Scuro services are older than this command and cannot follow a log", "Stop the VMs, then restart the services: sudo systemctl restart scuro-helper.service scuro.service")
+			return 1
+		}
+		if resp.Follow.Lost {
+			endLine()
+			term.UIWarn(stderr, "Some text is missing here. The log grew too large, and Scuro removed its oldest part")
+		}
+		if resp.Log != "" {
+			if _, err := io.WriteString(stdout, resp.Log); err != nil {
+				return 1
+			}
+			lineOpen = !strings.HasSuffix(resp.Log, "\n")
+		}
+		if resp.Follow.Ended {
+			endLine()
+			term.UINote(stderr, "%s has stopped", name)
+			return 0
+		}
+		req.Lines, req.Follow = 0, &resp.Follow.LogPosition
+		if resp.Follow.More {
+			time.Sleep(logPauseMore)
+		} else {
+			time.Sleep(logPause)
+		}
+	}
 }
 
 // resetSecretStore is what scuro secret reset runs in the daemon: it opens the

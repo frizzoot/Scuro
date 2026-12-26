@@ -49,7 +49,18 @@ func CheckHelperFields(req Request) error {
 	case OpPeerCross:
 		want.Name, want.Endorsement = req.Name, req.Endorsement
 	case OpLogs:
-		want.Name, want.Lines = req.Name, req.Lines
+		want.Name, want.Follow = req.Name, req.Follow
+		if at := req.Follow; at == nil || at.Instance == "" {
+			want.Lines = req.Lines
+			if at != nil && at.Offset != 0 {
+				return fmt.Errorf("helper: a log position needs its boot")
+			}
+		} else {
+			want.Owner = req.Owner
+			if at.Offset < 0 {
+				return fmt.Errorf("helper: invalid log position")
+			}
+		}
 	default:
 		return fmt.Errorf("helper: unknown op %q", req.Op)
 	}

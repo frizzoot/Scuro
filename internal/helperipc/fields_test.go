@@ -20,7 +20,7 @@ var taken = map[string]bool{
 	"RecoveryKernelSHA": true, "RequireNewVault": true, "Reattach": true, "Runtime": true, "Name": true, "Lines": true,
 	"ExpectedInstance": true, "ExpectedManifest": true, "ExpectedVaultID": true, "ExpectedDiskID": true,
 	"Manifest": true, "Signature": true, "PreserveManifest": true, "SignMsg": true, "Endorsement": true,
-	"Peer": true,
+	"Peer": true, "Follow": true,
 }
 
 func TestHelperTakesOnlyTheFieldsOfAnOp(t *testing.T) {
@@ -66,7 +66,9 @@ func TestHelperTakesOnlyTheFieldsOfAnOp(t *testing.T) {
 			t.Errorf("no op takes %s", f)
 		}
 	}
-	for _, req := range []Request{{Op: OpVaults, Owner: -1}, {Op: OpDisks, Owner: -1}, {Op: OpStart, Owner: -1}, {Op: OpStop, Name: "x", Port: 1}, {Op: OpClone, Name: "x"}, {}} {
+	for _, req := range []Request{{Op: OpVaults, Owner: -1}, {Op: OpDisks, Owner: -1}, {Op: OpStart, Owner: -1}, {Op: OpStop, Name: "x", Port: 1},
+		{Op: OpLogs, Follow: &LogPosition{Offset: 1}}, {Op: OpLogs, Follow: &LogPosition{Instance: "x"}, Lines: 1},
+		{Op: OpLogs, Follow: &LogPosition{Instance: "x", Offset: -1}}, {Op: OpLogs, Owner: 1}, {Op: OpLogs, Follow: &LogPosition{}, Owner: 1}, {Op: OpClone, Name: "x"}, {}} {
 		if CheckHelperFields(req) == nil {
 			t.Errorf("accepted %+v", req)
 		}

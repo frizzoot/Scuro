@@ -228,6 +228,20 @@ const (
 // MaxLogLines caps how much console output one logs request returns.
 const MaxLogLines = 1000
 
+// LogPosition is a place in the console log of one boot of a VM.
+type LogPosition struct {
+	Instance string `json:"instance,omitempty"`
+	Offset   int64  `json:"offset,omitempty"`
+}
+
+// LogFollow says what a reader of a console log does next.
+type LogFollow struct {
+	LogPosition      // where the next request goes on
+	More        bool `json:"more,omitempty"`  // more text is there already
+	Lost        bool `json:"lost,omitempty"`  // text before Log was given up (the log grew too large)
+	Ended       bool `json:"ended,omitempty"` // the boot has ended and this was its last text
+}
+
 // VaultPlacement goes directly from the root CLI to the helper. A daemon
 // connection has no authority to select storage paths.
 type VaultPlacement struct {
@@ -287,6 +301,10 @@ type Request struct {
 	Name string `json:"name,omitempty"`
 	// Logs: how many lines from the end (default 40, at most MaxLogLines)
 	Lines int `json:"lines,omitempty"`
+	// Follow asks Logs for what comes next: the text after this position. An
+	// empty position asks for the last lines and where to go on. The helper
+	// needs Owner with a position, 0 for a caller who may read every log.
+	Follow *LogPosition `json:"follow,omitempty"`
 	// Forward: the port in the VM named by Name
 	Port int `json:"port,omitempty"`
 	// Exec: what to run or copy in the VM named by Name
@@ -632,10 +650,12 @@ type Response struct {
 	Problems  []string `json:"problems,omitempty"` // preflight findings
 	VMs       []VMInfo `json:"vms,omitempty"`
 	// Hostname answers OpHostname.
-	Hostname string       `json:"hostname,omitempty"`
-	Log      string       `json:"log,omitempty"` // console tail, made safe to print
-	Images   []ImageInfo  `json:"images,omitempty"`
-	Attest   *Attestation `json:"attest,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
+	Log      string `json:"log,omitempty"` // console text, made safe to print
+	// Follow answers Logs with Follow set.
+	Follow *LogFollow   `json:"follow,omitempty"`
+	Images []ImageInfo  `json:"images,omitempty"`
+	Attest *Attestation `json:"attest,omitempty"`
 	// RouterIdentity answers OpRouterIdentity; Signature answers OpRouterSign.
 	RouterIdentity *RouterIdentity `json:"router_identity,omitempty"`
 	// PeerIdentity answers OpPeerIdentity; Signature answers OpPeerSign.
