@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"scuro/internal/app"
@@ -297,10 +299,24 @@ func followLogs(name string, lines int, stdout, stderr io.Writer) int {
 		}
 		lineOpen = false
 	}
+	// Ctrl-C ends the follower, but the terminal gets a complete last line.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	tooOld := func() int {
+		term.UIErr(stderr, "The running Scuro services are older than this command and cannot follow a log", "Stop the VMs, then restart the services: sudo systemctl restart scuro-helper.service scuro.service")
+		return 1
+	}
 	for {
 		resp, err := daemon.Call(app.DaemonSocket, req)
 		if err != nil {
 			endLine()
+			// The daemon of alpha 1 hangs up on a request with a field that it
+			// does not know, and answers the same request without it.
+			if errors.Is(err, io.EOF) && req.Lines > 0 {
+				if _, err := daemon.Call(app.DaemonSocket, helperipc.Request{Op: helperipc.OpLogs, Name: name, Lines: 1}); err == nil {
+					return tooOld()
+				}
+			}
 			app.DaemonUnreachable(stderr, err)
 			return 1
 		}
@@ -310,8 +326,7 @@ func followLogs(name string, lines int, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if resp.Follow == nil {
-			term.UIErr(stderr, "The running Scuro services are older than this command and cannot follow a log", "Stop the VMs, then restart the services: sudo systemctl restart scuro-helper.service scuro.service")
-			return 1
+			return tooOld()
 		}
 		if resp.Follow.Lost {
 			endLine()
@@ -329,10 +344,15 @@ func followLogs(name string, lines int, stdout, stderr io.Writer) int {
 			return 0
 		}
 		req.Lines, req.Follow = 0, &resp.Follow.LogPosition
+		pause := logPause
 		if resp.Follow.More {
-			time.Sleep(logPauseMore)
-		} else {
-			time.Sleep(logPause)
+			pause = logPauseMore
+		}
+		select {
+		case <-ctx.Done():
+			endLine()
+			return 130
+		case <-time.After(pause):
 		}
 	}
 }

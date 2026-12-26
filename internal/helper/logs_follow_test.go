@@ -184,6 +184,95 @@ func TestLogFitsIntoAReply(t *testing.T) {
 	}
 }
 
+// One line that is longer than a reply: its end is there, and says that its
+// start is not.
+func TestLongLine(t *testing.T) {
+	for name, c := range map[string]struct{ text, end string }{
+		"characters that JSON writes longer": {strings.Repeat("<", maxLogRead), "<<<"},
+		"with an end":                        {strings.Repeat("<", maxLogRead) + "\n", "<<<\n"},
+		"longer than a read":                 {strings.Repeat("é", maxLogRead) + "x", "ééx"},
+		"after other lines":                  {"one\ntwo\n" + strings.Repeat("&", maxLogRead), "&&&"},
+	} {
+		s := testServer(t)
+		f := loggedVM(t, s, "demo", "boot1", 0)
+		f.WriteString(c.text)
+		for _, at := range []*helperipc.LogPosition{nil, {}} {
+			resp := s.Do(helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Lines: 40, Follow: at})
+			b, err := json.Marshal(resp)
+			if err != nil || len(b) >= helperipc.MaxFrame || len(resp.Log) < 20000 {
+				t.Errorf("%s: %d characters in a reply of %d bytes, %v", name, len(resp.Log), len(b), err)
+			}
+			log := strings.TrimSuffix(resp.Log, "\n")
+			if !strings.HasPrefix(log, "…"+c.end[:2]) || !strings.HasSuffix(log, strings.TrimSuffix(c.end, "\n")) || strings.Contains(log, "?") {
+				t.Errorf("%s: %.20q ... %q", name, log, log[len(log)-10:])
+			}
+		}
+		// The next line follows directly.
+		at := follow(t, s, "demo", 0, helperipc.LogPosition{}).Follow.LogPosition
+		f.WriteString("next\n")
+		if resp := follow(t, s, "demo", 0, at); resp.Log != "next\n" || resp.Follow.Lost {
+			t.Errorf("%s: then %q, %+v", name, resp.Log, resp.Follow)
+		}
+	}
+}
+
+// Behind a gap, a zero that the guest wrote is text again. Only the zeros up to
+// the first text belong to the gap, also when the file system cannot tell where
+// a hole is.
+func TestZerosBehindAGap(t *testing.T) {
+	for name, gap := range map[string]func(*os.File){
+		"hole":  func(f *os.File) { f.Truncate(1 << 16) },
+		"zeros": func(f *os.File) { f.Write(make([]byte, 1<<16)) },
+	} {
+		s := testServer(t)
+		f := loggedVM(t, s, "demo", "boot1", 0)
+		gap(f)
+		f.WriteAt([]byte("\x00\x00\x00first\x00\x00"), 1<<16)
+		at := helperipc.LogPosition{Instance: "boot1", Offset: 10}
+		resp := follow(t, s, "demo", 0, at)
+		if resp.Log != "first??" || !resp.Follow.Lost {
+			t.Fatalf("%s: %.50q, %+v", name, resp.Log, resp.Follow)
+		}
+		f.WriteAt([]byte("\x00more"), resp.Follow.Offset)
+		if resp = follow(t, s, "demo", 0, resp.Follow.LogPosition); resp.Log != "?more" || resp.Follow.Lost {
+			t.Errorf("%s: then %q, %+v", name, resp.Log, resp.Follow)
+		}
+		// The first read of the same log.
+		if resp = follow(t, s, "demo", 0, helperipc.LogPosition{}); resp.Log != "first???more" {
+			t.Errorf("%s: at first %.50q", name, resp.Log)
+		}
+	}
+}
+
+// All text comes, also when the VM has stopped with several replies to go and
+// the limiter had emptied the log before.
+func TestFollowStoppedVMToTheEnd(t *testing.T) {
+	s := testServer(t)
+	f := loggedVM(t, s, "demo", "boot1", 0)
+	f.WriteString("first\n")
+	at := follow(t, s, "demo", 0, helperipc.LogPosition{}).Follow.LogPosition
+	f.WriteString(strings.Repeat("lost\n", 1000))
+	f.Truncate(0)
+	want := strings.Repeat("line\n", 20000)
+	f.WriteString(want)
+	delete(s.vms, "demo")
+	got, lost, ended := "", 0, false
+	for i := 0; !ended; i++ {
+		if i > 100 {
+			t.Fatal("no end")
+		}
+		resp := follow(t, s, "demo", 0, at)
+		if resp.Follow.Lost {
+			lost++
+		}
+		got += resp.Log
+		at, ended = resp.Follow.LogPosition, resp.Follow.Ended
+	}
+	if got != want || lost != 1 {
+		t.Fatalf("got %d bytes of %d, lost %d times", len(got), len(want), lost)
+	}
+}
+
 // A reader never sees text that is not of its boot, in whatever moment of a
 // start it asks.
 func TestFollowDuringStarts(t *testing.T) {

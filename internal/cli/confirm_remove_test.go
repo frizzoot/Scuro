@@ -23,6 +23,9 @@ func scriptedDaemon(t *testing.T, answer func(helperipc.Request) helperipc.Respo
 	return scriptedDaemonLists(t, answer, false)
 }
 
+// hangUp as the error closes the connection without an answer.
+const hangUp = "hang up"
+
 // scriptedDaemonLists is scriptedDaemon; with lists, answer also answers
 // the lookups of VM operands, and they are recorded too.
 func scriptedDaemonLists(t *testing.T, answer func(helperipc.Request) helperipc.Response, lists bool) func() []string {
@@ -61,7 +64,9 @@ func scriptedDaemonLists(t *testing.T, answer func(helperipc.Request) helperipc.
 				mu.Lock()
 				ops = append(ops, req.Op)
 				mu.Unlock()
-				proto.WriteMax(c, daemon.TypeResponse, answer(req), helperipc.MaxFrame)
+				if resp := answer(req); resp.Error != hangUp {
+					proto.WriteMax(c, daemon.TypeResponse, resp, helperipc.MaxFrame)
+				}
 			}()
 		}
 	}()
