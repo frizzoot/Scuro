@@ -96,7 +96,7 @@ var packages = map[string]map[string]string{
 	"mkosi":              {"apt": "mkosi", "dnf": "mkosi", "pacman": "mkosi"},
 	"debootstrap":        {"apt": "debootstrap", "dnf": "debootstrap", "pacman": "debootstrap"},
 	"mkfs.erofs":         {"apt": "erofs-utils", "dnf": "erofs-utils", "pacman": "erofs-utils"},
-	"veritysetup":        {"apt": "cryptsetup-bin", "dnf": "cryptsetup", "pacman": "cryptsetup"},
+	"veritysetup":        {"apt": "cryptsetup-bin", "dnf": "veritysetup", "pacman": "cryptsetup"},
 	"ssh":                {"apt": "openssh-client", "dnf": "openssh-clients", "pacman": "openssh"},
 	"swtpm":              {"apt": "swtpm", "dnf": "swtpm", "pacman": "swtpm"},
 	"qemu-img":           {"apt": "qemu-utils", "dnf": "qemu-img", "pacman": "qemu-img"},

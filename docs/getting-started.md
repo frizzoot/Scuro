@@ -173,7 +173,7 @@ On Fedora:
 
 ```sh
 sudo dnf install git make golang qemu-system-x86-core nftables swtpm openssh-clients \
-  cryptsetup erofs-utils debootstrap debian-keyring iproute kmod util-linux e2fsprogs \
+  veritysetup erofs-utils debootstrap debian-keyring iproute kmod util-linux e2fsprogs \
   curl xz gcc flex bison bc zstd gnupg2 perl elfutils-libelf-devel openssl-devel
 ```
 
