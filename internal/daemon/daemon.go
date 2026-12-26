@@ -524,6 +524,20 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		}
 		return *resp
 	case helperipc.OpLogs:
+		if at := req.Follow; at != nil && at.Instance != "" {
+			// A reader asks this again and again, so it must not hold up a stop
+			// or a pause. No lock is needed: the boot is named, and the helper
+			// knows the owner of each boot.
+			owner := uid
+			if d.NoOwners {
+				owner = 0
+			}
+			resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpLogs, Name: req.Name, Owner: owner, Follow: at})
+			if err != nil {
+				return fail(err)
+			}
+			return *resp
+		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if err := d.canManage(uid, req.Name); err != nil {
@@ -540,7 +554,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			}
 		}
 		// Rebuild the request so only the logs fields reach the helper.
-		resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpLogs, Name: req.Name, Lines: req.Lines})
+		resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpLogs, Name: req.Name, Lines: req.Lines, Follow: req.Follow})
 		if err != nil {
 			return fail(err)
 		}

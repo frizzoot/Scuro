@@ -14,6 +14,7 @@ import (
 // command still checks everything itself.
 var capabilities = []string{
 	"attest.json", // scuro attest -json
+	"logs.follow", // scuro logs -f
 }
 
 // versionCmd prints the build of this program. The list of features is not

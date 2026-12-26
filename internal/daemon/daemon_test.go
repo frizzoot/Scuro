@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,37 @@ func TestLogsPassesOnlyLogFields(t *testing.T) {
 	}
 	if want := (helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Lines: 5}); h.last.Op != want.Op || h.last.Name != want.Name || h.last.Lines != want.Lines || h.last.Policy != "" || h.last.Image != "" {
 		t.Fatalf("helper got %+v", h.last)
+	}
+}
+
+// A reader that follows a log asks all the time. It must not wait for a start,
+// a stop or a pause, and these must not wait for it.
+func TestFollowLogsWithoutTheLock(t *testing.T) {
+	d, h := newD()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at := &helperipc.LogPosition{Instance: "boot1", Offset: 7}
+	for _, c := range []struct {
+		uid, owner int
+		noOwners   bool
+	}{{1001, 1001, false}, {0, 0, false}, {1001, 0, true}} {
+		d.NoOwners = c.noOwners
+		got := make(chan helperipc.Response, 1)
+		go func() {
+			got <- d.DoAs(c.uid, helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Lines: 5, Owner: 1, Policy: "x", Follow: at})
+		}()
+		select {
+		case r := <-got:
+			if r.Error != "" || r.Log != "hello\n" {
+				t.Fatalf("got %+v", r)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("following a log waits for the lock")
+		}
+		// The helper compares the owner with that of the boot.
+		if want := (helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Owner: c.owner, Follow: at}); !reflect.DeepEqual(h.last, want) {
+			t.Fatalf("helper got %+v", h.last)
+		}
 	}
 }
 
@@ -342,9 +374,10 @@ func TestOwnersGateStopLogsApplyForward(t *testing.T) {
 	}
 	withNet := strings.Replace(pol, `"network":{}`, `"network":{"egress":[{"host":"example.com","ports":[443],"access":"full"}]}`, 1)
 	denied := map[string]helperipc.Request{
-		"stop":  {Op: helperipc.OpStop, Name: "demo"},
-		"logs":  {Op: helperipc.OpLogs, Name: "demo", Lines: 5},
-		"apply": {Op: helperipc.OpApply, Policy: withNet},
+		"stop":   {Op: helperipc.OpStop, Name: "demo"},
+		"logs":   {Op: helperipc.OpLogs, Name: "demo", Lines: 5},
+		"follow": {Op: helperipc.OpLogs, Name: "demo", Follow: &helperipc.LogPosition{}},
+		"apply":  {Op: helperipc.OpApply, Policy: withNet},
 	}
 	for name, req := range denied {
 		r := d.DoAs(bob, req)

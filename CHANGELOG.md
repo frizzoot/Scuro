@@ -9,6 +9,8 @@
   it reported a wrong kernel for a healthy VM whose policy sets `boot.kernel`, such as a
   GPU VM, and a wrong image after the image was replaced while the VM ran.
 - `scuro attest -json` and `scuro image prune -dry-run`, also with `-json`.
+- `scuro logs -f` goes on with new text until the VM stops. `scuro logs` also works when a
+  long log has many characters such as `<`. Before, it failed with an error.
 - Scuro keeps the image build that an encrypted vault needs, also for a restored vault
   whose VM has not started yet. Before, `scuro upgrade`, `scuro build` and
   `scuro image rm` could delete that build. The vault then opened only with a saved copy.

@@ -1,0 +1,73 @@
+package cli
+
+import (
+	"bytes"
+	"reflect"
+	"testing"
+	"time"
+
+	"scuro/internal/helperipc"
+)
+
+func TestLogsFollow(t *testing.T) {
+	pause, more := logPause, logPauseMore
+	logPause, logPauseMore = time.Millisecond, time.Millisecond
+	t.Cleanup(func() { logPause, logPauseMore = pause, more })
+
+	at := func(offset int64) helperipc.LogPosition {
+		return helperipc.LogPosition{Instance: "boot1", Offset: offset}
+	}
+	replies := []helperipc.Response{
+		{Log: "one\nlogin: ", Follow: &helperipc.LogFollow{LogPosition: at(11)}},
+		{Follow: &helperipc.LogFollow{LogPosition: at(11)}},
+		{Log: "demo\npart", Follow: &helperipc.LogFollow{LogPosition: at(20), More: true}},
+		{Log: "after\n", Follow: &helperipc.LogFollow{LogPosition: at(90), Lost: true}},
+		{Log: "Power down", Follow: &helperipc.LogFollow{LogPosition: at(100), Ended: true}},
+	}
+	asked := make(chan helperipc.Request, len(replies)+1)
+	next := make(chan helperipc.Response, len(replies))
+	for _, r := range replies {
+		next <- r
+	}
+	scriptedDaemon(t, func(r helperipc.Request) helperipc.Response { asked <- r; return <-next })
+	var out, errs bytes.Buffer
+	if code := run([]string{"logs", "-f", "-n", "7", "demo"}, &out, &errs); code != 0 {
+		t.Fatalf("exit %d: %s", code, &errs)
+	}
+	if out.String() != "one\nlogin: demo\npart\nafter\nPower down\n" {
+		t.Errorf("printed %q", &out)
+	}
+	if want := "Warning: Some text is missing here. The log grew too large, and Scuro removed its oldest part\n    Demo has stopped\n"; errs.String() != want {
+		t.Errorf("messages %q", &errs)
+	}
+	close(asked)
+	positions := []*helperipc.LogPosition{{}}
+	for _, r := range replies[:len(replies)-1] {
+		positions = append(positions, &r.Follow.LogPosition)
+	}
+	for i, p := range positions {
+		want := helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Follow: p}
+		if i == 0 {
+			want.Lines = 7
+		}
+		if got := <-asked; !reflect.DeepEqual(got, want) {
+			t.Errorf("request %d: %+v", i, got)
+		}
+	}
+}
+
+func TestLogsFollowErrors(t *testing.T) {
+	for name, c := range map[string]struct {
+		reply helperipc.Response
+		want  string
+	}{
+		"refused":      {helperipc.Response{Error: "demo belongs to alice, and only its owner or root may do that"}, "Error: Demo belongs to alice"},
+		"old services": {helperipc.Response{Log: "text\n"}, "Error: The running Scuro services are older"},
+	} {
+		scriptedDaemon(t, func(helperipc.Request) helperipc.Response { return c.reply })
+		var out, errs bytes.Buffer
+		if code := run([]string{"logs", "-f", "demo"}, &out, &errs); code != 1 || out.Len() != 0 || !bytes.HasPrefix(errs.Bytes(), []byte(c.want)) {
+			t.Errorf("%s: exit %d, %q, %q", name, code, &out, &errs)
+		}
+	}
+}
