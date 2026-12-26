@@ -59,7 +59,7 @@ An incomplete image inventory is identified rather than treated as no impact.
 paths for `verify` and `install`. Standard builds use the default store.
 Verification reads a raw tar with a size limit. It accepts only the expected regular files.
 It checks the signature for the kernel kind before it reads the manifest.
-It verifies the payload hashes, x86 kernel version, and minimum configuration requirements.
+It verifies the payload hashes, kernel version, architecture, and minimum configuration requirements.
 The manifest binds kind, architecture, version, release number, kernel/config
 hashes and (GPU only) the public module certificate hash.
 
@@ -170,13 +170,21 @@ Build as the source owner. The installed root-owned script/configuration is used
 first, with a checkout fallback. Needs curl, gpg, tar, xz, gcc, make, flex, bison,
 bc, libelf/OpenSSL headers and zstd. `images/kernel/check-config.sh` merges
 `allnoconfig` plus the fragments and fails if Kconfig drops a requested option.
-`common.config` supplies the boot path, verity, scratch encryption, and hardening.
+`common.config` supplies the boot path, verity, scratch encryption, and hardening. `x86.config`
+and `arm64.config` have the options of one architecture.
 The script also turns on every protection against processor flaws, such as Spectre and
 Meltdown, that Linux has on by default. The kernels of v0.1.0-alpha.1 do not have these
 protections. To see which ones a VM uses, run this command in it:
 
 ```sh
 grep . /sys/devices/system/cpu/vulnerabilities/*
+```
+
+To start a finished kernel in an emulated VM, with a verified root disk and a virtual TPM,
+run this command in a checkout. It needs QEMU, swtpm, erofs-utils and veritysetup, but no KVM:
+
+```sh
+SCURO_BOOT_KERNEL=~/scuro-kernel/vmlinuz-cpu go test -run TestKernelStarts -v ./internal/vm
 ```
 
 `linux-7.config` has the options that Linux 7 renamed or removed.

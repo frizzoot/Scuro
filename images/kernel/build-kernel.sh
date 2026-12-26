@@ -1,15 +1,17 @@
 #!/bin/sh
 # Build a Scuro guest kernel from the fragments in this directory.
-# Usage: build-kernel.sh cpu|gpu|gpu-amd [VERSION] [--no-verify]
+# Usage: build-kernel.sh cpu|gpu|gpu-amd [VERSION] [--arch x86|arm64] [--no-verify]
 #        build-kernel.sh cpu|gpu|gpu-amd --current BUILD [--offline]
 #        build-kernel.sh cpu|gpu|gpu-amd --newest
 #   VERSION  a kernel version such as 6.18.5; default is the newest release of $series
 #   --current  only check a finished build folder: exit 0 if a new build would have the same
 #            kernel version and options, 3 if not. Needs curl.
 #   --newest   only print the newest release of $series. Needs curl.
+#   --arch     build for another architecture than that of this computer. ARM has only the cpu
+#            kernel. Needs the cross compiler of the distribution (gcc-aarch64-linux-gnu on Debian).
 #   --offline  do not ask kernel.org for the newest version. Compare the series and the options only.
 # Needs: curl, gpg, tar, xz, gcc, make, flex, bison, bc, libelf and openssl headers, zstd.
-# Output: ~/scuro-kernel/vmlinuz-KIND; each source, output and key is retained in out/.
+# Output: ~/scuro-kernel/vmlinuz-KIND, or vmlinuz-KIND-ARCH with --arch; each source, output and key is retained in out/.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 # Installed, the kernel folder and packaging/ are side by side. In a checkout,
@@ -23,7 +25,9 @@ else
 fi
 kind=${1:?usage: build-kernel.sh cpu|gpu|gpu-amd [VERSION] [--no-verify]}
 shift
-version=; verify=1; current=; offline=0; newest=0
+host=$(uname -m)
+case $host in x86_64) host=x86 ;; aarch64) host=arm64 ;; esac
+version=; verify=1; current=; offline=0; newest=0; arch=$host
 if [ "${1:-}" = --current ]; then
   current=$(cd "${2:?usage: build-kernel.sh KIND --current BUILD}" && pwd)
   shift 2
@@ -33,10 +37,30 @@ elif [ "${1:-}" = --newest ]; then
 fi
 # The longterm (LTS) series that Scuro is tested with. Test a new series before changing it.
 series=6.18
-for a in "$@"; do
-  case $a in --no-verify) verify=0 ;; *) version=$a ;; esac
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --no-verify) verify=0 ;;
+    --arch) arch=${2:?usage: build-kernel.sh KIND --arch x86|arm64}; shift ;;
+    *) version=$1 ;;
+  esac
+  shift
 done
 case $kind in cpu|gpu|gpu-amd) ;; *) cli_error "The kernel kind must be cpu, gpu or gpu-amd"; exit 2 ;; esac
+case $arch in
+  x86) image=arch/x86/boot/bzImage; cross=x86_64-linux-gnu- ;;
+  arm64) image=arch/arm64/boot/Image.gz; cross=aarch64-linux-gnu- ;;
+  *) cli_error "The architecture must be x86 or arm64"; exit 2 ;;
+esac
+if [ "$arch" = arm64 ] && [ "$kind" != cpu ]; then
+  cli_error "Scuro has no GPU kernel for ARM. Use cpu"; exit 2
+fi
+# name: what this build is called in the work folder.
+name=$kind
+if [ "$arch" != "$host" ]; then
+  name=$kind-$arch
+  CROSS_COMPILE=${CROSS_COMPILE:-$cross}
+fi
+export ARCH="$arch" CROSS_COMPILE="${CROSS_COMPILE:-}"
 work=${SCURO_KERNEL_DIR:-$HOME/scuro-kernel}
 mkdir -p "$work/out"
 cd "$work"
@@ -62,7 +86,7 @@ if [ -n "$current" ]; then
   fi
   if [ "$built" != "$version" ]; then echo "Linux $version replaces $built"; exit 3; fi
   # The order of the options does not change the kernel.
-  options=$(sh "$here/check-config.sh" --fragment "${version%%.*}" "$kind" | LC_ALL=C sort)
+  options=$(sh "$here/check-config.sh" --fragment "${version%%.*}" "$kind" "$arch" | LC_ALL=C sort)
   if [ "$options" != "$(LC_ALL=C sort "$current/fragment.config" 2>/dev/null)" ]; then
     echo "The $kind kernel options changed"; exit 3
   fi
@@ -73,7 +97,7 @@ fi
 
 missing=""
 need() { command -v "$1" >/dev/null 2>&1 || missing="$missing $1"; }
-for t in curl tar xz gcc make flex bison bc zstd; do need $t; done
+for t in curl tar xz gcc make flex bison bc zstd "${CROSS_COMPILE}gcc"; do need "$t"; done
 [ "$verify" = 0 ] || need gpg
 if [ -n "$missing" ]; then
   cli_error "Cannot find these programs:$missing"
@@ -135,7 +159,7 @@ SIGNATURE=Verified
 [ "$verify" = 1 ] || SIGNATURE=Off
 
 # Each build owns its source/output and module signing key. Never erase out/gpu.
-generation=$(mktemp -d "$work/out/$kind-$version.XXXXXXXX")
+generation=$(mktemp -d "$work/out/$name-$version.XXXXXXXX")
 src=$generation/source
 mkdir "$src"
 tar -xf "$download/source.tar" -C "$src" --strip-components=1
@@ -145,7 +169,7 @@ out=$generation/build
 cli_progress "Verifying the $kind configuration"
 # The check lists options this kernel version does not have. The list stays
 # with the build.
-sh "$here/check-config.sh" "$src" "$kind" "$out" >"$generation/config-check.txt" || {
+sh "$here/check-config.sh" "$src" "$kind" "$out" "$arch" >"$generation/config-check.txt" || {
   cli_error "Cannot use the $kind configuration. Some options differ from the fragments"
   grep -v '^FAIL:' "$generation/config-check.txt" | sed 's/^/    /' >&2
   exit 1
@@ -153,27 +177,27 @@ sh "$here/check-config.sh" "$src" "$kind" "$out" >"$generation/config-check.txt"
 
 cli_progress "Building Linux $version. Log: $generation/build.log"
 export KBUILD_BUILD_TIMESTAMP="1970-01-01" KBUILD_BUILD_USER=scuro KBUILD_BUILD_HOST=scuro
-targets=bzImage
-case $kind in gpu*) targets="bzImage modules" ;; esac # modules: Module.symvers for the NVIDIA build
+targets=${image##*/}
+case $kind in gpu*) targets="$targets modules" ;; esac # modules: Module.symvers for the NVIDIA build
 make -C "$src" O="$out" -j"$(nproc)" $targets >"$generation/build.log" 2>&1 ||
   { cli_error "Cannot build Linux $version. Log: $generation/build.log"; grep -iE "error|\*\*\*|undefined|No such" "$generation/build.log" | head -15 | sed 's/^/    /' >&2; exit 1; }
-# Keep a copy of the kernel this build replaces before updating $work/vmlinuz-$kind.
-if [ -e "$work/vmlinuz-$kind" ]; then
-  oldsum=$(sha256sum "$work/vmlinuz-$kind" | cut -d' ' -f1)
-  old="$work/out/preserved-$kind-$oldsum"
-  if [ ! -e "$old" ]; then cp "$work/vmlinuz-$kind" "$old"; fi
+# Keep a copy of the kernel this build replaces before updating $work/vmlinuz-$name.
+if [ -e "$work/vmlinuz-$name" ]; then
+  oldsum=$(sha256sum "$work/vmlinuz-$name" | cut -d' ' -f1)
+  old="$work/out/preserved-$name-$oldsum"
+  if [ ! -e "$old" ]; then cp "$work/vmlinuz-$name" "$old"; fi
   [ "$(sha256sum "$old" | cut -d' ' -f1)" = "$oldsum" ] || { cli_error "Cannot keep a copy of the old kernel. The copy in $old differs from it"; exit 1; }
 fi
-cp "$out/arch/x86/boot/bzImage" "$generation/vmlinuz"
+cp "$out/$image" "$generation/vmlinuz"
 cp "$generation/vmlinuz" "$generation/.selected"
-mv "$generation/.selected" "$work/vmlinuz-$kind"
-printf '%s\n' "$out" > "$work/out/.latest-$kind"
-mv -f "$work/out/.latest-$kind" "$work/out/latest-$kind"
-# scuro kernel build reads out/latest-$kind (written above) to find the build to sign.
-cli_ok "Built Linux $version for $kind"
-cli_rows Kernel "$work/vmlinuz-$kind" \
-  Size "$(cli_size "$(stat -c %s "$work/vmlinuz-$kind")")" \
-  SHA-256 "$(sha256sum "$work/vmlinuz-$kind" | cut -d' ' -f1)" \
+mv "$generation/.selected" "$work/vmlinuz-$name"
+printf '%s\n' "$out" > "$work/out/.latest-$name"
+mv -f "$work/out/.latest-$name" "$work/out/latest-$name"
+# scuro kernel build reads out/latest-$name (written above) to find the build to sign.
+cli_ok "Built Linux $version for $name"
+cli_rows Kernel "$work/vmlinuz-$name" \
+  Size "$(cli_size "$(stat -c %s "$work/vmlinuz-$name")")" \
+  SHA-256 "$(sha256sum "$work/vmlinuz-$name" | cut -d' ' -f1)" \
   Signature "$SIGNATURE" \
   Source "$src" \
   Output "$out"

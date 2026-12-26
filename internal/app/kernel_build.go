@@ -38,7 +38,7 @@ func KernelBuildScript() string {
 	if installed {
 		dir = "kernel"
 	}
-	files := []string{"build-kernel.sh", "check-config.sh", "common.config", "linux-7.config", "cpu.config", "gpu.config", "cmdline.txt"}
+	files := []string{"build-kernel.sh", "check-config.sh", "common.config", "x86.config", "arm64.config", "linux-7.config", "cpu.config", "gpu.config", "cmdline.txt"}
 	for i := range files {
 		files[i] = filepath.Join(dir, files[i])
 	}
@@ -63,7 +63,7 @@ func RetainedKernelBuild(work string, selected *kernelstore.Info) (string, error
 		}
 		generation := filepath.Join(work, "out", e.Name())
 		build := filepath.Join(generation, "build")
-		if !fileMatches(filepath.Join(build, "arch", "x86", "boot", "bzImage"), selected.KernelSHA256) {
+		if !fileMatches(kernelstore.BootImage(build), selected.KernelSHA256) {
 			continue
 		}
 		if selected.ModuleCertSHA256 == "" { // the CPU kernel has no modules

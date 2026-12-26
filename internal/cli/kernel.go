@@ -310,7 +310,7 @@ func finishedKernel(script, kind string, store *kernelstore.Store) string {
 	if err != nil {
 		return ""
 	}
-	built, err := kernelstore.Inspect(filepath.Join(out, "arch", "x86", "boot", "bzImage"))
+	built, err := kernelstore.Inspect(kernelstore.BootImage(out))
 	if err != nil {
 		return ""
 	}
@@ -352,7 +352,7 @@ func builtKernelDir(kind string, started time.Time) (string, error) {
 	if !filepath.IsAbs(dir) {
 		return "", errors.New("the build record does not name an absolute directory")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "arch", "x86", "boot", "bzImage")); err != nil {
+	if _, err := os.Stat(kernelstore.BootImage(dir)); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -441,7 +441,7 @@ func packKernelBundle(bundle, kind, out string, release uint64, priv *imagesig.P
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
-	err = kernelstore.Pack(f, kind, filepath.Join(out, "arch", "x86", "boot", "bzImage"), filepath.Join(out, ".config"), cert, release, priv)
+	err = kernelstore.Pack(f, kind, kernelstore.BootImage(out), filepath.Join(out, ".config"), cert, release, priv)
 	if err == nil {
 		err = f.Chmod(0o644)
 	}

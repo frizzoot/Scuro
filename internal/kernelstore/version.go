@@ -1,0 +1,144 @@
+package kernelstore
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Architectures of guest kernels, as Go names them.
+const (
+	amd64 = "amd64"
+	arm64 = "arm64"
+)
+
+// maxImage limits how much of a compressed ARM kernel is unpacked. The CPU
+// kernel is about 12 MiB.
+const maxImage = 256 << 20
+
+// knownArchitecture: there is no GPU kernel for ARM.
+func knownArchitecture(arch, kind string) bool {
+	return arch == amd64 || arch == arm64 && kind == "cpu"
+}
+
+// BootImage is the kernel file in a finished build folder. The folder has the
+// kernel of one architecture. Without one, the result is the path for x86-64.
+func BootImage(build string) string {
+	arm := filepath.Join(build, "arch", "arm64", "boot", "Image.gz")
+	if _, err := os.Lstat(arm); err == nil {
+		return arm
+	}
+	return filepath.Join(build, "arch", "x86", "boot", "bzImage")
+}
+
+// Version reads the version text in a kernel file. The file is only read, and
+// it can come from anywhere.
+func Version(r io.ReaderAt) (string, error) {
+	version, _, err := identify(r)
+	return version, err
+}
+
+// identify reads the version and the architecture of a kernel file.
+func identify(r io.ReaderAt) (version, arch string, err error) {
+	var magic [2]byte
+	if _, err := r.ReadAt(magic[:], 0); err == nil && magic == [2]byte{0x1f, 0x8b} {
+		version, err = armVersion(r)
+		return version, arm64, err
+	}
+	version, err = x86Version(r)
+	return version, amd64, err
+}
+
+// x86Version uses the boot header, which has the place of the version.
+func x86Version(r io.ReaderAt) (string, error) {
+	hdr := make([]byte, 0x210)
+	if _, err := r.ReadAt(hdr, 0); err != nil || string(hdr[0x202:0x206]) != "HdrS" {
+		return "", errors.New("not a Linux kernel boot image")
+	}
+	off := int64(binary.LittleEndian.Uint16(hdr[0x20e:0x210]))
+	if off == 0 {
+		return "", errors.New("kernel boot image has no version")
+	}
+	b := make([]byte, 128)
+	n, _ := r.ReadAt(b, off+0x200)
+	return versionWord(b[:n])
+}
+
+// armVersion unpacks an Image.gz up to the text that Linux prints when it
+// starts. The boot header of ARM has no version.
+func armVersion(r io.ReaderAt) (string, error) {
+	z, err := gzip.NewReader(io.NewSectionReader(r, 0, maxKernel))
+	if err != nil {
+		return "", errors.New("not a Linux kernel boot image")
+	}
+	defer z.Close()
+	b := bufio.NewReaderSize(io.LimitReader(z, maxImage), 1<<16)
+	if hdr, err := b.Peek(64); err != nil || string(hdr[56:60]) != "ARM\x64" {
+		return "", errors.New("not a Linux kernel boot image for 64-bit ARM")
+	}
+	banner := []byte("Linux version ")
+	for {
+		// One window at a time. It keeps enough of its end for a text that goes
+		// on in the next one.
+		window, err := b.Peek(b.Size())
+		for at := 0; ; {
+			i := bytes.Index(window[at:], banner)
+			if i < 0 {
+				break
+			}
+			at += i + len(banner)
+			if at+128 > len(window) && err == nil {
+				break // read on first
+			}
+			if at < len(window) && window[at] >= '0' && window[at] <= '9' {
+				return versionWord(window[at:min(at+128, len(window))])
+			}
+		}
+		if err == io.EOF {
+			return "", errors.New("kernel boot image has no version")
+		}
+		if err != nil {
+			return "", fmt.Errorf("cannot unpack the kernel boot image: %w", err)
+		}
+		if _, err := b.Discard(len(window) - len(banner) - 128); err != nil {
+			return "", err
+		}
+	}
+}
+
+// versionWord is the text up to the first space.
+func versionWord(b []byte) (string, error) {
+	if end := bytes.IndexByte(b, 0); end >= 0 {
+		b = b[:end]
+	}
+	word, _, _ := strings.Cut(string(b), " ")
+	if word == "" || len(word) > 80 {
+		return "", errors.New("kernel boot image has no bounded version")
+	}
+	for _, r := range word {
+		if r < 0x21 || r > 0x7e {
+			return "", errors.New("invalid kernel version text")
+		}
+	}
+	return word, nil
+}
+
+// checkConfigVersion compares an ARM kernel with the title that Linux writes in
+// its configuration. The bundles for x86-64 are older than this check.
+func checkConfigVersion(config []byte, version, arch string) error {
+	if arch != arm64 {
+		return nil
+	}
+	number, _, _ := strings.Cut(version, "-")
+	if title := "# Linux/arm64 " + number + " Kernel Configuration\n"; !bytes.Contains(config, []byte(title)) {
+		return fmt.Errorf("kernel: the configuration is not that of Linux %s for ARM", number)
+	}
+	return nil
+}
