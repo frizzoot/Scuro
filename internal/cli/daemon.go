@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"scuro/internal/app"
@@ -297,6 +299,9 @@ func followLogs(name string, lines int, stdout, stderr io.Writer) int {
 		}
 		lineOpen = false
 	}
+	// Ctrl-C ends the follower, but the terminal gets a complete last line.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	for {
 		resp, err := daemon.Call(app.DaemonSocket, req)
 		if err != nil {
@@ -329,10 +334,15 @@ func followLogs(name string, lines int, stdout, stderr io.Writer) int {
 			return 0
 		}
 		req.Lines, req.Follow = 0, &resp.Follow.LogPosition
+		pause := logPause
 		if resp.Follow.More {
-			time.Sleep(logPauseMore)
-		} else {
-			time.Sleep(logPause)
+			pause = logPauseMore
+		}
+		select {
+		case <-ctx.Done():
+			endLine()
+			return 130
+		case <-time.After(pause):
 		}
 	}
 }

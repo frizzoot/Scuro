@@ -57,11 +57,11 @@ func (s *Server) consoleTail(name string, lines int) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	buf, _, err := readTail(f, size)
+	buf, _, cut, err := readTail(f, size)
 	if err != nil {
 		return "", err
 	}
-	text := strings.TrimSuffix(lastLines(sanitize(buf), lines), "\n")
+	text := strings.TrimSuffix(lastLines(sanitize(buf), lines, cut), "\n")
 	if text == "" {
 		return "", nil
 	}
@@ -90,8 +90,9 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 	defer f.Close()
 	next := &helperipc.LogFollow{LogPosition: helperipc.LogPosition{Instance: boot.instance}}
 	var buf []byte
+	cutStart := false
 	if first {
-		buf, next.Offset, err = readTail(f, size)
+		buf, next.Offset, cutStart, err = readTail(f, size)
 	} else {
 		buf, next.Offset, next.Lost, err = readNext(f, at.Offset)
 		next.More = at.Offset < next.Offset && next.Offset < size
@@ -115,7 +116,7 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 	}
 	text := sanitize(buf)
 	if first {
-		text = lastLines(text, lines)
+		text = lastLines(text, lines, cutStart)
 	}
 	return text, next, nil
 }
@@ -143,53 +144,93 @@ func (s *Server) openConsole(name string) (f *os.File, size int64, err error) {
 	return f, st.Size(), nil
 }
 
-// readTail reads the last maxLogRead of a log without the part of a line that
-// it starts with. end is the position behind the text.
-func readTail(f *os.File, size int64) (buf []byte, end int64, err error) {
+// readTail reads the last maxLogRead of a log. end is the position behind the
+// text, and cut says that the text can start in the middle of a line.
+func readTail(f *os.File, size int64) (buf []byte, end int64, cut bool, err error) {
 	off := max(0, size-maxLogRead)
 	buf = make([]byte, size-off)
 	n, err := f.ReadAt(buf, off)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	buf, end = buf[:n], off+int64(n)
-	if text := bytes.TrimLeft(buf, "\x00"); len(text) < len(buf) {
-		return text, end, nil // it starts behind the hole that limitLog left
+	if gapAt(f, off, buf) {
+		return bytes.TrimLeft(buf, "\x00"), end, false, nil // all that is left
 	}
-	if off > 0 {
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-			buf = buf[i+1:]
-		}
+	if off == 0 {
+		return buf, end, false, nil
 	}
-	return buf, end, nil
+	for i := 0; i < utf8.UTFMax && len(buf) > 0 && !utf8.RuneStart(buf[0]); i++ {
+		buf = buf[1:]
+	}
+	return buf, end, true, nil
 }
 
 const seekData = 3 // SEEK_DATA
 
 // readNext reads the text of a log from off on, maxLogNext at most. end is the
 // position behind it. lost says that limitLog gave up text at off.
+//
+// QEMU opens the file once and writes at a position of its own, which only
+// grows. So the text goes on behind off also after limitLog has emptied the
+// file, and a file that is shorter than off has no new text yet.
 func readNext(f *os.File, off int64) (buf []byte, end int64, lost bool, err error) {
 	start, err := f.Seek(off, seekData)
 	if errors.Is(err, syscall.ENXIO) {
 		return nil, off, false, nil // nothing was written there yet
 	}
+	if errors.Is(err, syscall.EINVAL) {
+		start, err = off, nil // this file system cannot tell where a hole is
+	}
 	if err != nil {
 		return nil, 0, false, err
 	}
-	buf = make([]byte, maxLogNext)
-	n, err := f.ReadAt(buf, start)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, 0, false, err
+	lost = start > off
+	for {
+		buf = make([]byte, maxLogNext)
+		n, err := f.ReadAt(buf, start)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, 0, false, err
+		}
+		buf, start = buf[:n], start+int64(n)
+		lost = lost || gapAt(f, start-int64(n), buf)
+		if lost {
+			buf = bytes.TrimLeft(buf, "\x00")
+		}
+		if len(buf) > 0 || n < maxLogNext {
+			return buf, start, lost, nil
+		}
 	}
-	buf, end = buf[:n], start+int64(n)
-	// A hole ends at a block of the file system, and zeros fill the block up
-	// to the text.
-	if begin, err := f.Seek(0, seekData); err == nil && begin > 0 {
-		text := bytes.TrimLeft(buf, "\x00")
-		lost = start > off || len(text) < len(buf)
-		buf = text
+}
+
+// A block of a file system has this size or more. So many zeros in a row are
+// not from a guest.
+const minBlock = 4 << 10
+
+// gapAt reports whether text, which is at off in the log, starts with the
+// zeros that limitLog left. The hole ends at a block of the file system, and
+// zeros fill that block up to the text. A single zero behind the first text is
+// what the guest wrote.
+func gapAt(f *os.File, off int64, text []byte) bool {
+	if len(text) == 0 || text[0] != 0 {
+		return false
 	}
-	return buf, end, lost, nil
+	if n := len(text) - len(bytes.TrimLeft(text, "\x00")); n >= minBlock {
+		return true
+	}
+	begin, err := f.Seek(0, seekData)
+	if err != nil || begin == 0 {
+		return false
+	}
+	b := make([]byte, minBlock)
+	for begin < off {
+		n, _ := f.ReadAt(b[:min(minBlock, off-begin)], begin)
+		if n == 0 || len(bytes.TrimLeft(b[:n], "\x00")) > 0 {
+			return false
+		}
+		begin += int64(n)
+	}
+	return true
 }
 
 // cutRune returns how many bytes at the end of b are the start of a character
@@ -231,8 +272,10 @@ func sanitize(b []byte) string {
 }
 
 // lastLines returns the last n lines of s, as many as a reply can hold. A last
-// line without an end counts too and stays without one.
-func lastLines(s string, n int) string {
+// line without an end counts too and stays without one. cut says that s can
+// start in the middle of a line. A part of a line is left out, but if there is
+// nothing else, it stays and starts with "…".
+func lastLines(s string, n int, cut bool) string {
 	// JSON writes these characters longer, so a log can outgrow a reply.
 	room := maxLogReply
 	for i := len(s) - 1; i >= 0; i-- {
@@ -245,8 +288,18 @@ func lastLines(s string, n int) string {
 			room--
 		}
 		if room < 0 {
-			_, s, _ = strings.Cut(s[i+1:], "\n")
+			s, cut = s[i+1:], s[i] != '\n'
 			break
+		}
+	}
+	if cut && s != "" {
+		if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 {
+			s = s[i+1:]
+		} else {
+			for s != "" && !utf8.RuneStart(s[0]) {
+				s = s[1:]
+			}
+			s = "…" + s
 		}
 	}
 	at := len(strings.TrimSuffix(s, "\n"))

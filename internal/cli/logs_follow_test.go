@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"os"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 
@@ -69,5 +71,17 @@ func TestLogsFollowErrors(t *testing.T) {
 		if code := run([]string{"logs", "-f", "demo"}, &out, &errs); code != 1 || out.Len() != 0 || !bytes.HasPrefix(errs.Bytes(), []byte(c.want)) {
 			t.Errorf("%s: exit %d, %q, %q", name, code, &out, &errs)
 		}
+	}
+}
+
+// Ctrl-C ends the output with a complete line.
+func TestLogsFollowInterrupt(t *testing.T) {
+	scriptedDaemon(t, func(helperipc.Request) helperipc.Response {
+		return helperipc.Response{Log: "login: ", Follow: &helperipc.LogFollow{LogPosition: helperipc.LogPosition{Instance: "boot1", Offset: 7}}}
+	})
+	time.AfterFunc(200*time.Millisecond, func() { syscall.Kill(os.Getpid(), syscall.SIGINT) })
+	var out, errs bytes.Buffer
+	if code := run([]string{"logs", "-f", "demo"}, &out, &errs); code != 130 || out.String() != "login: \n" || errs.Len() != 0 {
+		t.Errorf("exit %d, %q, %q", code, &out, &errs)
 	}
 }
