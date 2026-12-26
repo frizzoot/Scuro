@@ -279,6 +279,23 @@ func TestForeignKernelPinIsKeptBeforeCgroupLookup(t *testing.T) {
 	}
 }
 
+// No process uses a kept pin, so a restart of the host does not matter to it.
+func TestKeptPinOfEarlierBootDependsOnVaultsOnly(t *testing.T) {
+	base := t.TempDir()
+	d := createWork(t, base, Record{Version: 1, Kind: Pin, Image: "fixture", Digest: "sha256:" + strings.Repeat("a", 64), Group: KeptGroup, Phase: "pinned"})
+	d.Record.Scope = "an-earlier-boot"
+	if err := d.write(); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	for _, tc := range []struct{ needed, state string }{{"a vault needs it", "retained"}, {"", "removed"}} {
+		rows, err := Recover(base, Pin, "fixture", false, func(Record) string { return tc.needed })
+		if err != nil || len(rows) != 1 || rows[0].State != tc.state || rows[0].Reason != tc.needed {
+			t.Fatal(tc, rows, err)
+		}
+	}
+}
+
 func TestReconcileVisitsOnlyCommittingScopedIdleStagesWithLeaseHeld(t *testing.T) {
 	base := t.TempDir()
 	copying := createWork(t, base, stageRecord("fixture"))

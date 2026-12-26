@@ -22,6 +22,11 @@ const (
 	Pin       = "vm-"
 	leaseName = ".lease"
 	maxRecord = 8192
+
+	// KeptGroup is the cgroup reference of a kept pin: a path under the cgroup
+	// mount that never exists, so no process can be counted as using the pin and
+	// only a vault that needs the build keeps it from being reclaimed.
+	KeptGroup = "/sys/fs/cgroup/scuro-kept-image"
 )
 
 // Record is root-written metadata, not an authentication claim. Unknown or
@@ -53,7 +58,8 @@ func encodeRecord(r Record, name string) ([]byte, error) {
 
 // A cgroup path is meaningful only in its creator's kernel and namespace.
 // Foreign or previous-boot pins are retained rather than treating a missing
-// local cgroup as proof that their remote processes are gone.
+// local cgroup as proof that their remote processes are gone. A kept pin never
+// had a process.
 func kernelScope() (string, error) {
 	f, err := os.Open("/proc/sys/kernel/random/boot_id")
 	if err != nil {
@@ -422,7 +428,7 @@ func recoverOne(path, kind, image string, root bool, keep func(Record) string, r
 	if resolve == nil && record.Kind == Stage && record.Phase == "committing" {
 		return retained(errors.New("publication may have committed. Inspect installed image and release history"))
 	}
-	if record.Kind == Pin {
+	if record.Kind == Pin && record.Group != KeptGroup {
 		scope, err := kernelScope()
 		if err != nil || scope != record.Scope {
 			return retained(errors.New("pin belongs to another kernel boot or cgroup namespace. Process references are uncertain"))

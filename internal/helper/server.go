@@ -536,10 +536,11 @@ func (s *Server) Do(req helperipc.Request) helperipc.Response {
 	case helperipc.OpImages:
 		return helperipc.Response{Images: s.images()}
 	case helperipc.OpImageRemove:
-		if err := s.removeImage(req.Name, req.ExpectedManifest); err != nil {
+		kept, err := s.removeImage(req.Name, req.ExpectedManifest)
+		if err != nil {
 			return fail(err)
 		}
-		return helperipc.Response{}
+		return helperipc.Response{ImageKept: kept}
 	case helperipc.OpImageSign:
 		if err := s.updateImageSignature(req.Name, req.Manifest, req.Signature, req.PreserveManifest); err != nil {
 			resp := fail(err)

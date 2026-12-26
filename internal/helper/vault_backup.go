@@ -16,6 +16,7 @@ import (
 
 	"scuro/internal/fit"
 	"scuro/internal/helperipc"
+	"scuro/internal/imagepublish"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
 	"scuro/internal/vaultbackup"
@@ -348,6 +349,15 @@ func (s *Server) restoreVault(r io.Reader, name string, owner int, identity []by
 	}
 	if err := syncVaultDir(dir); err != nil {
 		return err
+	}
+	// Whoever replaces or removes an image build asks first which vaults need
+	// it. This lock keeps that question and the new vault apart.
+	if s.cfg.ImagesDir != "" && m.Boot != nil && helperipc.ValidImageName(m.Boot.Image) {
+		lock, err := imagepublish.Lock(s.cfg.ImagesDir, m.Boot.Image, false, s.cfg.requireRoot())
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 	}
 	if err := vaultbackup.PublishDirectory(dir, filepath.Join(s.cfg.VaultDir, name)); err != nil {
 		return fmt.Errorf("vault: restore was not published. Existing data was preserved: %w", err)

@@ -37,12 +37,17 @@ func (s *Server) updateImageSignature(name string, manifest, sig []byte, preserv
 		return imageUnchangedError{err}
 	}
 	defer lock.Close()
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	dir := filepath.Join(s.cfg.ImagesDir, name)
 	if err := s.checkInstalledImage(name, dir, manifest, &next, preserve); err != nil {
 		return imageUnchangedError{err}
 	}
+	if !preserve { // the new manifest makes it another build
+		if _, err := KeepForVault(s.cfg.ImagesDir, s.cfg.VaultDir, name, s.cfg.requireRoot()); err != nil {
+			return imageUnchangedError{err}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	// Publication starts here. An error from now on may leave a part of it
 	// behind, so none of them is an imageUnchangedError.

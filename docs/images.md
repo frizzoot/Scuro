@@ -308,6 +308,9 @@ A script that reviews an image and deletes it later can give the digest of the r
 `scuro image rm -manifest DIGEST NAME` refuses when another build has the name now.
 `scuro image ls -json` gives the digest as `manifest`.
 
+If an encrypted vault on the host needs the build that `scuro image rm` deletes, a private
+copy of it stays, so the vault can still open. The command says so.
+
 `scuro image ls` shows a note when images were built with an older kernel than the one you
 have now.
 

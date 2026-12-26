@@ -273,6 +273,10 @@ signing **public** key installed first. It is installed under its name if the ho
 had that image, left alone if it is already installed, and otherwise kept beside the
 installed build for the vault's recorded boot and for `scuro vault upgrade`.
 
+Scuro keeps a private copy of an installed build that an encrypted vault on the host needs,
+when that image is updated, signed again or removed. The update or removal stops if the copy
+cannot be made. `scuro image recover` removes the copy when no vault needs it.
+
 **Verify, then test.** `scuro vault verify` decrypts the small unlocking package and checks
 every part of the archive, so it catches damage and mix-ups. It does not boot the VM or mount
 the disk. Only a real restore, start and mount shows that it unlocks, so test a restore before

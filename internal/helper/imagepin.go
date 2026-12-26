@@ -1,11 +1,18 @@
 package helper
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"scuro/internal/digest"
+	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
 	"scuro/internal/imagework"
 )
@@ -58,7 +65,13 @@ func PinImageUpdate(images, stage, name, from, to, signer string, root bool, key
 	if old.Disk != nil || next.Disk != nil || old.ManifestDigest != from || next.ManifestDigest != to || old.Signer != signer || next.Signer != signer || next.Release <= old.Release {
 		return nil, errors.New("image or publisher changed since review. Repeat the update preview")
 	}
-	pin, err := pinNativeImage(images, name, "/sys/fs/cgroup/scuro-kept-image", old, root)
+	return keepBuild(images, name, old, root)
+}
+
+// keepBuild pins a build that no VM uses, so that only a vault that needs it
+// keeps it from being reclaimed.
+func keepBuild(images, name string, img *Image, root bool) (*imagework.Dir, error) {
+	pin, err := pinNativeImage(images, name, imagework.KeptGroup, img, root)
 	if err != nil {
 		return nil, err
 	}
@@ -67,4 +80,87 @@ func PinImageUpdate(images, stage, name, from, to, signer string, root bool, key
 		return nil, err
 	}
 	return pin, nil
+}
+
+// KeepForVault keeps the installed build of name beside the installed images
+// when an encrypted vault under vaults needs it. Call it before that build is
+// replaced, signed again or removed, with the image's exclusive lock held. A
+// start keeps its build itself, so this is for a vault that was restored and
+// never started. If it cannot be told what a vault needs, the build is kept.
+//
+// The signature is not checked here: a key that the host does not trust now
+// can be trusted again. A build with missing or damaged files is not kept,
+// because it opens no vault.
+func KeepForVault(images, vaults, name string, root bool) (kept bool, err error) {
+	if !helperipc.ValidImageName(name) {
+		return false, fmt.Errorf("helper: %q is not a valid image name", name)
+	}
+	dir := filepath.Join(images, name)
+	build, err := manifestDigest(dir, root)
+	if err != nil {
+		return false, nil
+	}
+	refs, unknown := vaultImageReferences(vaults, root, func(vault string) string {
+		if dir, err := resolveVault(vaults, vault, root); err == nil {
+			return dir
+		}
+		return filepath.Join(vaults, vault)
+	})
+	if unknown == "" && refs[build] == "" {
+		return false, nil
+	}
+	img, err := buildFiles(dir, build, root)
+	if err != nil {
+		return false, nil
+	}
+	pins := filepath.Join(images, ".pins")
+	ents, err := os.ReadDir(pins)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	for _, e := range ents {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), imagework.Pin) {
+			continue
+		}
+		if _, err := buildFiles(filepath.Join(pins, e.Name()), build, root); err == nil {
+			return true, nil // from a VM or an earlier replacement
+		}
+	}
+	pin, err := keepBuild(images, name, img, root)
+	if err != nil {
+		return false, fmt.Errorf("helper: an encrypted vault needs the installed build of %s, and it could not be kept: %w", name, err)
+	}
+	return true, pin.Close()
+}
+
+// buildFiles finds the files of the native build in dir. It refuses another
+// build than want, and a kernel that is not the one in the manifest. The
+// guest checks the root filesystem.
+func buildFiles(dir, want string, root bool) (*Image, error) {
+	data, err := readOwned(filepath.Join(dir, "manifest.json"), 64<<10, root)
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha256.Sum256(data); "sha256:"+hex.EncodeToString(sum[:]) != want {
+		return nil, errors.New("another image build")
+	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	if !helperipc.ValidImageName(m.Kernel) || !helperipc.ValidImageName(m.Root) {
+		return nil, errors.New("not a native image")
+	}
+	img := &Image{ManifestDigest: want, Kernel: filepath.Join(dir, m.Kernel), Root: filepath.Join(dir, m.Root)}
+	for _, p := range []string{filepath.Join(dir, "manifest.sig"), img.Kernel, img.Root} {
+		if err := checkOwned(p, false, root); err != nil {
+			return nil, err
+		}
+	}
+	if sum, err := digest.File(img.Kernel); err != nil {
+		return nil, err
+	} else if hex.EncodeToString(sum[:]) != m.KernelSHA256 {
+		return nil, errors.New("the kernel does not match the manifest")
+	}
+	return img, nil
 }

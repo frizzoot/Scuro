@@ -124,6 +124,9 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 			continue
 		}
 		term.UIOK(stdout, "Removed the image %s", n)
+		if resp.ImageKept {
+			term.UINote(stdout, "A private copy stays on the host, because an encrypted vault needs this build")
+		}
 	}
 	if failed > 0 {
 		return 1

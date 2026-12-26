@@ -113,6 +113,10 @@ type Publisher struct {
 	// BeforeUpdate requires an existing image and retains its reviewed build
 	// under the exclusive lock, after validating both releases.
 	BeforeUpdate func(stage string) (io.Closer, error)
+	// KeepReplaced runs under the exclusive lock before an installed build is
+	// replaced without BeforeUpdate, and keeps that build if a vault needs it.
+	// Nothing is replaced if it fails.
+	KeepReplaced func() error
 	Validate     func(parent, name string) (uint64, error)
 	Minimum      func() (uint64, error)
 	RaiseMinimum func(uint64) error
@@ -208,6 +212,10 @@ func (p Publisher) Publish(input io.Reader) (committed bool, err error) {
 			return false, err
 		}
 		defer pin.Close()
+	} else if statErr == nil && p.KeepReplaced != nil {
+		if err := p.KeepReplaced(); err != nil {
+			return false, err
+		}
 	}
 	if err := work.Committing("sha256:" + manifestDigest); err != nil {
 		return false, err
@@ -282,11 +290,6 @@ func copyBundle(input io.Reader, dir string) error {
 	return nil
 }
 
-// keptGroup is the cgroup reference of a kept pin: a path under the cgroup
-// mount that never exists, so no process can be counted as using the pin and
-// only a vault that needs the build keeps it from being reclaimed.
-const keptGroup = "/sys/fs/cgroup/scuro-kept-image"
-
 // Keep stores a bundle beside the installed images as a retained build (a
 // pin), without installing it: nothing starts from it by name. It is for the
 // exact build an encrypted vault is sealed to, brought back from a backup.
@@ -303,7 +306,7 @@ func Keep(imagesDir, name, digest string, requireRoot bool, input io.Reader, val
 		return "", err
 	}
 	pin, err := imagework.Create(filepath.Join(imagesDir, ".pins"), imagework.Record{
-		Version: 1, Kind: imagework.Pin, Image: name, Digest: digest, Group: keptGroup, Phase: "pinned",
+		Version: 1, Kind: imagework.Pin, Image: name, Digest: digest, Group: imagework.KeptGroup, Phase: "pinned",
 	}, requireRoot)
 	if err != nil {
 		return "", err

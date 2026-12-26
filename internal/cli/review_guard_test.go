@@ -255,6 +255,29 @@ func TestDiskRemoveByID(t *testing.T) {
 	}
 }
 
+// vault rm -id sends the ID with the removal. A wrong ID never removes a
+// vault without a check.
+func TestVaultRemoveByID(t *testing.T) {
+	var sent []helperipc.Request
+	scriptedDaemon(t, func(r helperipc.Request) helperipc.Response {
+		sent = append(sent, r)
+		return helperipc.Response{}
+	})
+	rm := func(args ...string) int {
+		var out, errb bytes.Buffer
+		return vaultCmd(append([]string{"rm", "-y"}, args...), &out, &errb)
+	}
+	if rc := rm("-id", "VaultOne", "box"); rc != 0 || len(sent) != 1 || sent[0].Op != helperipc.OpVaultRemove || sent[0].ExpectedVaultID != "VaultOne" || sent[0].Name != "box" {
+		t.Fatalf("rc=%d sent %+v", rc, sent)
+	}
+	sent = nil
+	for _, args := range [][]string{{"-id", "", "box"}, {"-id=", "box"}, {"-id", "a b", "box"}, {"-id", "../x", "box"}} {
+		if rc := rm(args...); rc != 2 || len(sent) != 0 {
+			t.Errorf("%q: rc=%d sent %+v", args, rc, sent)
+		}
+	}
+}
+
 // image rm -manifest sends a removal only when the listed image is that
 // build, and sends the digest with it. A daemon or helper that knows no
 // digests lists none, so it is never asked to delete.
