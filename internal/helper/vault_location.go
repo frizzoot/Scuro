@@ -330,14 +330,14 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 		if err := syncVaultDir(base); err != nil {
 			return "", err
 		}
-		if err := vaultbackup.PublishDirectory(target, dest); err != nil {
+		if err := atomicdir.RenameNoReplace(target, dest); err != nil {
 			return "", err
 		}
 		if err := syncVaultDir(q.Parent); err != nil {
 			return "", fmt.Errorf("vault: original selection unchanged, inspect unpublished copy %s: %w", dest, err)
 		}
 		if q.Create {
-			err = vaultbackup.PublishDirectory(link, entry)
+			err = atomicdir.RenameNoReplace(link, entry)
 		} else {
 			err = atomicdir.Exchange(link, entry)
 		}

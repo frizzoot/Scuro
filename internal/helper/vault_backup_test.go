@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"scuro/internal/atomicdir"
 	"scuro/internal/fit"
 	"scuro/internal/helperipc"
 	"scuro/internal/proto"
@@ -89,7 +90,7 @@ func TestVaultBackupRestoreAndRefusals(t *testing.T) {
 	os.Mkdir(existing, 0700)
 	stage := filepath.Join(filepath.Dir(existing), "stage")
 	os.Mkdir(stage, 0700)
-	if err := vaultbackup.PublishDirectory(stage, existing); err == nil {
+	if err := atomicdir.RenameNoReplace(stage, existing); err == nil {
 		t.Fatal("empty destination overwritten")
 	}
 	if _, err := source.claimVaultOperation("vlt", 1001, false); err == nil {

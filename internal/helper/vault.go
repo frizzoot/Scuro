@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"scuro/internal/atomicdir"
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/vaultbackup"
@@ -299,7 +300,7 @@ func createVault(parent string, v *vaultPlan, owner, uid, mib int, cleanups *[]f
 	if err := syncVaultDir(stage); err != nil {
 		return err
 	}
-	if err := vaultbackup.PublishDirectory(stage, v.dir); err != nil {
+	if err := atomicdir.RenameNoReplace(stage, v.dir); err != nil {
 		return err
 	}
 	*cleanups = append(*cleanups, func() error { return os.RemoveAll(v.dir) })
