@@ -152,9 +152,12 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 	}
 }
 
-// The guest kernels for x86-64 have the options of v0.1.0-alpha.1. The order
-// does not count. A wanted change of an option also changes the saved list, and
-// every user then gets a new kernel.
+// addedOptions are the options that the kernels have since v0.1.0-alpha.1. Each
+// change here gives every user a new kernel.
+var addedOptions = []string{"CONFIG_CPU_MITIGATIONS=y", "CONFIG_MITIGATION_SLS=y"}
+
+// The guest kernels for x86-64 have the options of v0.1.0-alpha.1 and the added
+// ones. The order does not count.
 func TestKernelOptionsMatchAlpha1(t *testing.T) {
 	for _, kind := range []string{"cpu", "gpu"} {
 		out, err := exec.Command("sh", checkConfig, "--fragment", "6", kind).Output()
@@ -165,17 +168,88 @@ func TestKernelOptionsMatchAlpha1(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, want := strings.Fields(string(out)), strings.Fields(string(saved))
+		got, want := strings.Fields(string(out)), append(strings.Fields(string(saved)), addedOptions...)
 		for _, o := range got {
 			if !slices.Contains(want, o) {
-				t.Errorf("%s: %s is not in v0.1.0-alpha.1", kind, o)
+				t.Errorf("%s: %s is new", kind, o)
 			}
 		}
 		for _, o := range want {
 			if !slices.Contains(got, o) {
-				t.Errorf("%s: %s of v0.1.0-alpha.1 is missing", kind, o)
+				t.Errorf("%s: %s is missing", kind, o)
 			}
 		}
+	}
+}
+
+// TestKernelKeepsMitigations uses a small stand-in for the Linux source.
+// allnoconfig turns off what nobody asks for, so the script must ask for every
+// protection that Linux has on by default.
+func TestKernelKeepsMitigations(t *testing.T) {
+	src, out := t.TempDir(), t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(src, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	options, err := exec.Command("sh", checkConfig, "--fragment", "6", "cpu").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Like Linux: the last value counts, and "n" becomes a comment.
+	write("Makefile", `VERSION = 6
+allnoconfig:
+	@awk -F= '{ v[$$1] = $$2 } END { for (o in v) print (v[o] == "n" ? "\# " o " is not set" : o "=" v[o]) }' \
+		"$(KCONFIG_ALLCONFIG)" | grep -v TOO_NEW > "$(O)/.config"
+`)
+	var known strings.Builder
+	for _, o := range strings.Fields(string(options)) {
+		if name, _, ok := strings.Cut(o, "="); ok {
+			known.WriteString("config " + strings.TrimPrefix(name, "CONFIG_") + "\n\tbool\n")
+		}
+	}
+	write("Kconfig", known.String())
+	write("arch/x86/Kconfig", `config MITIGATION_OLD
+	bool "Old"
+	default y
+config MITIGATION_OF_NEXT_YEAR
+	bool "New"
+	depends on X86_64
+	default y if X86_64
+config MITIGATION_TOO_NEW
+	bool "The compiler cannot do it"
+	default y
+config MITIGATION_SLOW
+	bool "Off in Linux"
+	default n
+config OTHER
+	bool "Something else"
+	default y
+`)
+	report, err := exec.Command("sh", checkConfig, src, "cpu", out).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, report)
+	}
+	data, err := os.ReadFile(filepath.Join(out, ".config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := "\n" + string(data)
+	for option, want := range map[string]bool{
+		"CONFIG_CPU_MITIGATIONS": true, "CONFIG_MITIGATION_OLD": true, "CONFIG_MITIGATION_OF_NEXT_YEAR": true,
+		"CONFIG_MITIGATION_TOO_NEW": false, "CONFIG_MITIGATION_SLOW": false, "CONFIG_OTHER": false,
+	} {
+		if got := strings.Contains(config, "\n"+option+"=y\n"); got != want {
+			t.Errorf("%s=y: %v, want %v", option, got, want)
+		}
+	}
+	if !strings.Contains(string(report), "NOTE    CONFIG_MITIGATION_TOO_NEW=y") || strings.Contains(string(report), "OF_NEXT_YEAR") {
+		t.Errorf("report:\n%s", report)
 	}
 }
 

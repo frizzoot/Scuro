@@ -60,7 +60,7 @@ func buildFixture(t *testing.T, kind, version, extra string) (string, string, st
 	copy(data[0x300:], version+" (test)\x00")
 	copy(data[0x380:], extra)
 	os.WriteFile(kernel, data, 0644)
-	cfg := `CONFIG_LOCALVERSION="-scuro-` + kind + `"` + "\nCONFIG_DM_VERITY=y\nCONFIG_EROFS_FS=y\nCONFIG_BLK_DEV_DM=y\nCONFIG_DM_CRYPT=y\n"
+	cfg := `CONFIG_LOCALVERSION="-scuro-` + kind + `"` + "\nCONFIG_DM_VERITY=y\nCONFIG_EROFS_FS=y\nCONFIG_BLK_DEV_DM=y\nCONFIG_DM_CRYPT=y\nCONFIG_CPU_MITIGATIONS=y\n"
 	if kind == "cpu" {
 		cfg += "# CONFIG_MODULES is not set\nCONFIG_XFS_FS=y\nCONFIG_BTRFS_FS=y\nCONFIG_PARTITION_ADVANCED=y\nCONFIG_MSDOS_PARTITION=y\nCONFIG_EFI_PARTITION=y\n"
 	} else {
@@ -395,6 +395,10 @@ func TestUnknownManifestFieldsAndMissingHardeningRefuse(t *testing.T) {
 	os.WriteFile(config, []byte(strings.Replace(string(cfg), "CONFIG_XFS_FS=y", "CONFIG_XFS_FS=n", 1)), 0644)
 	if err := Pack(io.Discard, "cpu", kernel, config, cert, 2, key); err == nil {
 		t.Fatal("incomplete CPU profile accepted")
+	}
+	os.WriteFile(config, []byte(strings.Replace(string(cfg), "CONFIG_CPU_MITIGATIONS=y", "# CONFIG_CPU_MITIGATIONS is not set", 1)), 0644)
+	if err := Pack(io.Discard, "cpu", kernel, config, cert, 2, key); err == nil || !strings.Contains(err.Error(), "CONFIG_CPU_MITIGATIONS") {
+		t.Fatalf("a kernel without protections against processor flaws: %v", err)
 	}
 }
 

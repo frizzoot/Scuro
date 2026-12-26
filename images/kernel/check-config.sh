@@ -5,6 +5,10 @@
 # them for Linux 7. Fails if any requested option is missing or has a different
 # value in the final .config (Kconfig drops options with unmet dependencies
 # without a warning). Needs flex, bison, gcc, make.
+#
+# allnoconfig turns off every option that nobody asks for. The protections
+# against processor flaws must not be lost that way, so each one that Linux turns
+# on by default is asked for, also those of a newer Linux.
 set -eu
 if [ "$#" -ne 3 ]; then
   echo "Usage: sh check-config.sh KERNEL_SRC_DIR cpu|gpu|gpu-amd OUTDIR" >&2
@@ -38,10 +42,18 @@ fragment "$@" > "$out/fragment.config"
 # thousand Kconfig files.
 grep -rhE --include="Kconfig*" "^[[:space:]]*(menu)?config [A-Za-z0-9_]+[[:space:]]*$" "$src" |
   awk '{ print "CONFIG_" $2 }' > "$out/options"
-make -C "$src" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/fragment.config" allnoconfig >/dev/null
+# A line of a fragment comes later, so it wins over these.
+awk '/^[[:space:]]*(menu)?config /{ name = $2 }
+  name ~ /^MITIGATION_/ && /^[[:space:]]*default y/ { print "CONFIG_" name "=y"; name = "" }' "$src/arch/x86/Kconfig" > "$out/mitigations.config"
+cat "$out/mitigations.config" "$out/fragment.config" > "$out/all.config"
+make -C "$src" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/all.config" allnoconfig >/dev/null
 # second pass resolves dependencies of options set in the first
-make -C "$src" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/fragment.config" allnoconfig >/dev/null
+make -C "$src" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/all.config" allnoconfig >/dev/null
 bad=0
+# The compiler can be too old for one of them. The build goes on without it.
+while IFS= read -r line; do
+  grep -qx "$line" "$out/.config" || echo "NOTE    $line is not possible with this compiler and these options"
+done < "$out/mitigations.config"
 while IFS= read -r line; do
   case "$line" in CONFIG_*=*) ;; *) continue ;; esac
   name=${line%%=*}; want=${line#*=}
