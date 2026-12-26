@@ -12,6 +12,12 @@ SYSTEMD_DIR=/run/systemd/system
 note() { printf 'scuro: %s\n' "$*"; }
 fail() { printf 'scuro: %s\n' "$*" >&2; exit 1; }
 
+# dpkg runs this when the new package refused to replace this one, such as
+# while VMs run. Without the upgrade guard nothing on the host has changed.
+if [ "${1:-}" = abort-upgrade ] && [ ! -d /run/scuro-upgrade-package ]; then
+  exit 0
+fi
+
 # Package configuration can be retried without running the pre-install hook.
 /usr/libexec/scuro/package-preinstall
 

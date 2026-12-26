@@ -55,6 +55,11 @@ only what is on the host and do not connect to kernel.org.
   than the selected one. An image build uses `images/NAME/spec.json` in the Scuro folder. Run the command in that
   folder, or give `-root FOLDER`. Options that were given to `scuro build` on the command line are used
   only if they were saved with `-save`.
+- **A policy can hold an image back.** With `image.digests`, it allows only the builds that it names. Then the
+  list prints the digest of the new build. Add it to the policy and apply the policy with `scuro policy apply NAME FILE`. When
+  the VM has started on the new build, you can remove the old digest.
+- **An imported container image** has no build file. Import its archive again with
+  [`scuro import-oci`](import.md).
 - **The GPU driver is out of date** when it does not fit the selected GPU kernel, when Scuro uses a newer version, or when
   Scuro adds newer files to its volume, such as the wipe tool. In the last case the list shows the same version twice.
 - **The new GPU kernel is selected last**, after its driver volume is installed. GPU VMs can start at any time during

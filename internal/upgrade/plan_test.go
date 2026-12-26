@@ -202,6 +202,18 @@ func TestPoliciesThatPinPartsKeepThem(t *testing.T) {
 	if i := item(t, p, Machines, "web"); i.State != Current {
 		t.Errorf("%+v", i)
 	}
+	// The package has a new build: the plan names it, and a policy that
+	// allows it too does not hold the image back.
+	f = current()
+	f.Images[0].Package = &Build{Release: 8, Publisher: f.Images[0].Publisher, Manifest: "debian-8"}
+	f.Machines[0].Pins = []string{"debian-7"}
+	if i := item(t, Make(f, Options{Restart: true}), Images, "debian"); i.Action != Manual || !strings.Contains(i.Note, "Add debian-8 to image.digests") {
+		t.Errorf("%+v", i)
+	}
+	f.Machines[0].Pins = []string{"debian-7", "debian-8"}
+	if i := item(t, Make(f, Options{Restart: true}), Images, "debian"); i.Action != Install {
+		t.Errorf("%+v", i)
+	}
 	f = current()
 	f.GPU.Newer = "Linux 6.18.72 replaces 6.18.71"
 	f.Machines[1].NamedDriver = true

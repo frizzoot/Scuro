@@ -25,6 +25,10 @@
   The next install repairs a release key that an unfinished first install left empty.
 - An install does not trust the Scuro release keys again if their folder in `/etc/scuro`
   was deleted on a host that already uses them. It asks what to do.
+- `scuro upgrade` prints the digest that a policy with `image.digests` needs for the new
+  image, and says how to upgrade an imported image.
+- When a package upgrade refuses to start because VMs run, the installed package stays
+  complete. Before, `apt` called it not fully installed until the next install.
 - When a package install did not finish, `scuro start` and `scuro doctor` say so and how
   to go on.
 - When background forwards cannot be read, `scuro forward ls`, `scuro report` and the

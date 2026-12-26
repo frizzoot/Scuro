@@ -1,8 +1,10 @@
 package app
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -359,7 +361,7 @@ func packagedImage(dir, name string, keys []imagesig.PublicKey) *upgrade.Build {
 	if json.Unmarshal(data, &m) != nil {
 		return nil
 	}
-	return &upgrade.Build{Release: m.Release, Publisher: signer}
+	return &upgrade.Build{Release: m.Release, Publisher: signer, Manifest: fmt.Sprintf("sha256:%x", sha256.Sum256(data))}
 }
 
 // machineFacts reads the facts of the machines that belong to uid.
