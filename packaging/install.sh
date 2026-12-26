@@ -503,8 +503,20 @@ fi
 [ "$N_BAD" -eq 0 ] || die "Install the missing build dependencies listed above, then retry"
 TOTAL_STEPS=$((7 + NEED_KERNEL_BUILD + NEED_DEBIAN_BUILD))
 # Existing data belongs to this installer before the long build starts. Otherwise a
-# purge of a removed Scuro package could delete it in the meantime.
-if [ -d "$ETC" ] || [ -d /var/lib/scuro ]; then setup_owner source || die "Could not write $ETC/installer"; fi
+# purge of a removed Scuro package could delete it in the meantime. The record of the
+# installer also says if the first install was finished, so check the release keys first.
+RELEASE_KEYS=0
+if [ "$PREBUILT" -eq 1 ] ||
+   { grep -qs '^scuro-image-pubkey-v2 ' "$ROOT/packaging/keys/kernel-publisher.pub" &&
+     grep -qs '^scuro-image-pubkey-v2 ' "$ROOT/packaging/keys/image-publisher.pub"; }; then
+  RELEASE_KEYS=1
+fi
+if [ -d "$ETC" ] || [ -d /var/lib/scuro ]; then
+  [ "$RELEASE_KEYS" -eq 0 ] ||
+    check_release_keys "$ROOT/packaging/keys/kernel-publisher.pub" "$ROOT/packaging/keys/image-publisher.pub" ||
+    die "The Scuro release keys in $ETC are not ready"
+  setup_owner source || die "Could not write $ETC/installer"
+fi
 
 # ---------------------------------------------------------------- 2. build
 cd "$ROOT"
@@ -527,9 +539,7 @@ fi
 
 # A fresh host trusts Scuro's release keys for kernels and images, as the
 # packages do. An existing publisher list, even an empty one, is kept as it is.
-if [ "$PREBUILT" -eq 1 ] ||
-   { grep -qs '^scuro-image-pubkey-v2 ' packaging/keys/kernel-publisher.pub &&
-     grep -qs '^scuro-image-pubkey-v2 ' packaging/keys/image-publisher.pub; }; then
+if [ "$RELEASE_KEYS" -eq 1 ]; then
   TRUSTED_KINDS=$(setup_release_keys packaging/keys/kernel-publisher.pub packaging/keys/image-publisher.pub) ||
     die "Could not trust the Scuro release keys in $ETC"
   for kind in $TRUSTED_KINDS; do
@@ -562,8 +572,8 @@ if [ "$NEED_KERNEL_BUILD" -eq 1 ]; then
   if ! sudo cmp -s "$KPUB" "$KTRUST"; then
     sudo test ! -e "$KTRUST" || die "$KTRUST holds a different key. Remove it if it is no longer trusted, then retry"
     # A fresh host without the release keys has no kernel key folder yet.
-    sudo install -d -m 0755 "$ETC" "$ETC/kernel-keys" || die "Could not create $ETC/kernel-keys"
-    sudo install -m 0644 "$KPUB" "$KTRUST" || die "Could not trust the kernel key"
+    make_dir "$ETC" && make_dir "$ETC/kernel-keys" || die "Could not create $ETC/kernel-keys"
+    write_file "$KTRUST" < "$KPUB" || die "Could not trust the kernel key"
   fi
   ok "Trusted the kernel key: $KTRUST"
   SCURO_CPU_KERNEL_BUNDLE=$BUNDLE
@@ -751,7 +761,7 @@ if [ ! -f "$KEYDIR/image-signing.key" ]; then
 fi
 [ -f "$KEYDIR/image-signing.pub" ] || die "$KEYDIR/image-signing.pub is missing (the .key is there); restore it or move both away and re-run"
 TRUSTED="$ETC/image-keys/$(id -un).pub"
-sudo install -d -m 0755 "$ETC" "$ETC/image-keys"
+make_dir "$ETC" && make_dir "$ETC/image-keys" || die "Could not create $ETC/image-keys"
 if cmp -s "$KEYDIR/image-signing.pub" "$TRUSTED"; then
   ok "Trusted image key up to date ($TRUSTED)"
 else
@@ -759,7 +769,7 @@ else
   # installed. Replacing it would stop them from starting without a word, so
   # this refuses, as the kernel key step does.
   sudo test ! -e "$TRUSTED" || die "$TRUSTED holds a different key than $KEYDIR/image-signing.pub. Remove it if it is no longer trusted, then retry"
-  sudo install -m 0644 "$KEYDIR/image-signing.pub" "$TRUSTED" || die "Could not trust the image key"
+  write_file "$TRUSTED" < "$KEYDIR/image-signing.pub" || die "Could not trust the image key"
   ok "Trusted image key installed: $TRUSTED"
 fi
 
@@ -818,8 +828,9 @@ if [ -f /etc/apparmor.d/usr.bin.swtpm ]; then
   fi
 fi
 
-if [ ! -f /etc/modules-load.d/scuro.conf ]; then
-  printf 'vhost_vsock\nvfio-pci\n' | sudo tee /etc/modules-load.d/scuro.conf >/dev/null
+if [ ! -s /etc/modules-load.d/scuro.conf ] && [ ! -L /etc/modules-load.d/scuro.conf ]; then
+  printf 'vhost_vsock\nvfio-pci\n' | write_file /etc/modules-load.d/scuro.conf ||
+    die "Could not write /etc/modules-load.d/scuro.conf"
   ok "Kernel modules load at boot"
 fi
 if sudo modprobe vfio-pci; then
@@ -957,6 +968,10 @@ case "$IPV6_BEFORE" in
   unreachable)
     warn "The public IPv6 test endpoint did not answer before the firewall reload. Check host IPv6 if it is in use" ;;
 esac
+
+# From here on, a power cut must not damage the programs and units above.
+sudo sync -f /usr/local/bin "$ETC" /etc/systemd/system /var/lib/scuro ||
+  bad "Could not write the installed files to the disk. Check the disk, then run the installer again"
 
 # ---------------------------------------------------------------- summary
 if [ "$N_BAD" -ne 0 ]; then

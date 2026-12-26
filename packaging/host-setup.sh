@@ -96,6 +96,22 @@ check_gpu_idle() (
   exit "$blocked"
 )
 
+# make_dir DIR: create DIR, and put its name on the disk.
+make_dir() { $SU install -d -m 0755 "$1" && $SU sync "${1%/*}"; }
+
+# write_file FILE: replace FILE with standard input, readable by all users. A
+# power cut or a full disk leaves the old file or the complete new one, never
+# an empty one. tee is the first command because it reads the input.
+write_file() {
+  $SU tee "$1.new" >/dev/null &&
+    $SU chmod 0644 "$1.new" &&
+    $SU sync "$1.new" &&
+    $SU mv -fT -- "$1.new" "$1" &&
+    $SU sync "${1%/*}" && return 0
+  $SU rm -f -- "$1.new"
+  return 1
+}
+
 # setup_service_user: create the scuro system user when it is missing, check
 # that its uid is not root or a VM uid, and let it use the host TPM (group tss)
 # to seal stored secrets. Prints the uid.
@@ -120,23 +136,18 @@ setup_service_user() {
 # file names another installer (packaging/nfpm/scripts/postremove.sh). Hooks that are
 # already on hosts read this file, so do not change its path or what it means.
 setup_owner() {
-  $SU install -d -m 0755 /etc/scuro || return 1
-  printf '%s\n' "$1" | $SU tee /etc/scuro/installer.new >/dev/null &&
-    $SU chmod 0644 /etc/scuro/installer.new &&
-    $SU mv -f /etc/scuro/installer.new /etc/scuro/installer
+  make_dir /etc/scuro && printf '%s\n' "$1" | write_file /etc/scuro/installer
 }
 
 # setup_unit_settings UID KVM_GID QEMU NFT: write the host-specific values the
 # units read: the helper's flags in /etc/scuro/helper.env and the firewall's
 # nft path in a drop-in. The units themselves stay the same on every host.
 setup_unit_settings() {
-  $SU install -d -m 0755 /etc/scuro /etc/systemd/system/scuro-firewall.service.d || return 1
+  make_dir /etc/scuro && make_dir /etc/systemd/system/scuro-firewall.service.d || return 1
   printf 'SCURO_HELPER_ARGS=-daemon-uid=%s -kvm-gid=%s -qemu=%s\n' "$1" "$2" "$3" |
-    $SU tee /etc/scuro/helper.env.new >/dev/null &&
-    $SU chmod 0644 /etc/scuro/helper.env.new &&
-    $SU mv -f /etc/scuro/helper.env.new /etc/scuro/helper.env || return 1
+    write_file /etc/scuro/helper.env || return 1
   printf '[Service]\nExecStart=\nExecStart=%s -f /etc/scuro/firewall.nft\nExecReload=\nExecReload=%s -f /etc/scuro/firewall.nft\nExecStop=\nExecStop=%s delete table inet scuro\n' "$4" "$4" "$4" |
-    $SU tee /etc/systemd/system/scuro-firewall.service.d/nft.conf >/dev/null
+    write_file /etc/systemd/system/scuro-firewall.service.d/nft.conf
 }
 
 # start_overrides UNIT DIR: print each drop-in in DIR that replaces the start
@@ -150,20 +161,55 @@ start_overrides() {
   done
 }
 
+# check_release_keys KERNEL_PUB IMAGE_PUB: look for a Scuro release key that is
+# empty or damaged. One such file stops every kernel or image from starting. It
+# is written again only when it is empty and the first install did not finish,
+# which the missing or empty /etc/scuro/installer shows. In any other case the
+# administrator may have removed the trust on purpose, so this fails and prints
+# the commands for both ways. Call it before setup_owner.
+check_release_keys() {
+  for _kind in kernel image; do
+    case "$_kind" in kernel) _src=$1 ;; image) _src=$2 ;; esac
+    _key=/etc/scuro/$_kind-keys/scuro-release.pub
+    # A package that was not written completely can have an empty key too.
+    grep -q '^scuro-image-pubkey-v2 ' "$_src" || {
+      echo "The Scuro release key $_src is damaged. Install Scuro again from a new download" >&2
+      return 1
+    }
+    $SU test -e "$_key" || continue
+    ! $SU grep -q '^scuro-image-pubkey-v2 ' "$_key" || continue
+    if ! $SU test -s "$_key" && ! $SU test -s /etc/scuro/installer; then
+      echo "The first install did not finish. Writing the empty $_key again" >&2
+      write_file "$_key" < "$_src" || return 1
+      continue
+    fi
+    cat >&2 <<END
+$_key is empty or damaged, so no $_kind can start
+    To trust the Scuro release key again: sudo install -m 0644 $(readlink -f "$_src") $_key
+    To stop trusting it: sudo rm $_key
+    Then run the same install again
+END
+    return 1
+  done
+}
+
 # setup_release_keys KERNEL_PUB IMAGE_PUB: on a fresh host, trust Scuro's
 # release keys for kernels and images. An existing publisher directory, even
 # an empty one after a key was revoked, is the administrator's list and is
-# kept. Prints each kind it trusted.
+# kept, apart from what check_release_keys repairs. Prints each kind it trusted.
 setup_release_keys() {
+  check_release_keys "$1" "$2" || return 1
   for _kind in kernel image; do
     _dest=/etc/scuro/$_kind-keys
     if $SU test -e "$_dest" || $SU test -L "$_dest"; then
       continue
     fi
     case "$_kind" in kernel) _src=$1 ;; image) _src=$2 ;; esac
-    $SU install -d -m 0755 /etc/scuro "$_dest.new" &&
-      $SU install -m 0644 "$_src" "$_dest.new/scuro-release.pub" &&
-      $SU mv -nT -- "$_dest.new" "$_dest" || return 1
+    # The folder gets its name only when the key in it is on the disk.
+    make_dir /etc/scuro && $SU rm -rf -- "$_dest.new" && make_dir "$_dest.new" &&
+      write_file "$_dest.new/scuro-release.pub" < "$_src" &&
+      $SU mv -nT -- "$_dest.new" "$_dest" &&
+      $SU sync /etc/scuro || return 1
     printf '%s\n' "$_kind"
   done
 }
@@ -188,19 +234,24 @@ setup_users() {
 # kernel with nftables (not a chroot). With PEERS=0 a pending peer refresh is
 # stopped so it cannot bring back old peer grants.
 setup_firewall() {
+  _saved=/etc/scuro/firewall.json
+  if $SU test -f "$_saved" && ! $SU test -s "$_saved"; then
+    # An interrupted install of an older version could leave it empty.
+    echo "The saved firewall settings were empty. Ports and ranges that were opened before are closed. See scuro firewall show" >&2
+    _saved=
+  fi
   "$1" firewall -router-uid "$2" -vm-uids "$SCURO_VM_UID_BASE-$SCURO_VM_UID_LAST" \
     -allow-internal "${SCURO_ALLOW_INTERNAL:-}" -allow-host-ports "${SCURO_ALLOW_HOST_PORTS:-}" \
-    -peers-enabled="$3" -saved /etc/scuro/firewall.json -settings-out "$6/firewall.json" > "$6/firewall.nft" || {
+    -peers-enabled="$3" -saved "$_saved" -settings-out "$6/firewall.json" > "$6/firewall.nft" || {
     echo "Could not generate the firewall ruleset" >&2
     return 1
   }
   if [ "$5" -eq 1 ]; then
     $SU "$4" -c -f "$6/firewall.nft" || { echo "nft rejected the generated ruleset (above)" >&2; return 1; }
   fi
-  $SU install -d -m 0755 /etc/scuro || return 1
+  make_dir /etc/scuro || return 1
   if [ "$3" -eq 0 ]; then
-    : > "$6/peers.disabled"
-    $SU install -m 0644 "$6/peers.disabled" /etc/scuro/peers.disabled || return 1
+    write_file /etc/scuro/peers.disabled </dev/null || return 1
     if [ "$5" -eq 1 ]; then
       for _u in scuro-firewall-refresh.path scuro-firewall-refresh.service; do
         if systemctl is-active --quiet "$_u"; then
@@ -209,21 +260,21 @@ setup_firewall() {
       done
     fi
   fi
-  $SU install -m 0644 "$6/firewall.nft" /etc/scuro/firewall.nft &&
-    $SU install -m 0644 "$6/firewall.json" /etc/scuro/firewall.json
+  write_file /etc/scuro/firewall.nft < "$6/firewall.nft" &&
+    write_file /etc/scuro/firewall.json < "$6/firewall.json"
 }
 
 # setup_debian_policy FILE: install the shipped debian policy, readable by
-# every allowed user, unless /etc/scuro/policies/debian.json exists. Prints
-# "kept" or "installed".
+# every allowed user, unless /etc/scuro/policies/debian.json exists. An empty
+# file is not a policy and is replaced. Prints "kept" or "installed".
 setup_debian_policy() {
   _dest=/etc/scuro/policies/debian.json
-  $SU install -d -m 0755 /etc/scuro/policies || return 1
-  if $SU test -e "$_dest" || $SU test -L "$_dest"; then
+  make_dir /etc/scuro/policies || return 1
+  if { $SU test -e "$_dest" || $SU test -L "$_dest"; } && ! { $SU test -f "$_dest" && ! $SU test -s "$_dest"; }; then
     echo kept
     return 0
   fi
-  $SU install -m 0644 "$1" "$_dest" && echo installed
+  write_file "$_dest" < "$1" && echo installed
 }
 
 # setup_swtpm_apparmor FILE: swtpm's AppArmor profile (Ubuntu, Debian) only
@@ -233,12 +284,13 @@ setup_debian_policy() {
 setup_swtpm_apparmor() {
   _aa=/etc/apparmor.d/usr.bin.swtpm
   _local=/etc/apparmor.d/local/usr.bin.swtpm
-  [ -f "$_aa" ] && grep -q 'local/usr.bin.swtpm' "$_aa" || return 0
-  if $SU grep -q '^# BEGIN scuro' "$_local" 2>/dev/null; then
-    $SU sed -i '/^# BEGIN scuro/,/^# END scuro/d' "$_local" || return 1
+  $SU test -f "$_aa" && $SU grep -q 'local/usr.bin.swtpm' "$_aa" || return 0
+  _rules=
+  if $SU test -e "$_local"; then
+    _rules=$($SU sed '/^# BEGIN scuro/,/^# END scuro/d' "$_local") || return 1
   fi
-  $SU install -d -m 0755 /etc/apparmor.d/local && $SU touch "$_local" || return 1
-  $SU sh -c 'cat "$1" >> "$2"' sh "$1" "$_local" || return 1
+  _block=$(cat "$1") && make_dir /etc/apparmor.d/local || return 1
+  printf '%s\n' ${_rules:+"$_rules"} "$_block" | write_file "$_local" || return 1
   command -v apparmor_parser >/dev/null 2>&1 && $SU apparmor_parser -r "$_aa" 2>/dev/null || return 2
 }
 

@@ -182,7 +182,10 @@ func replaceFirewallFile(path string, previous, desired []byte) error {
 		return err
 	}
 	defer os.Remove(f)
-	return os.Rename(f, path)
+	if err := os.Rename(f, path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
 }
 
 // toggle adds v to list or removes it, and says whether the list changed.

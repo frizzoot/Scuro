@@ -29,8 +29,8 @@ import (
 func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error) {
 	policyText, image, trustKey := req.Policy, req.Image, req.TrustKey
 	owner, upgrade, upgradeID := req.Owner, req.VaultUpgrade, req.UpgradeID
-	if helperipc.UpgradeInProgress() {
-		return info, errors.New("helper: a Scuro host upgrade is in progress")
+	if err := helperipc.HostChange(); err != nil {
+		return info, fmt.Errorf("helper: %w", err)
 	}
 	switch upgrade {
 	case "", vaultformat.UpgradeMeasure, vaultformat.UpgradeReseal, helperipc.VaultRecoverBoot, helperipc.VaultBootPrevious:

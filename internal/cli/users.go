@@ -136,7 +136,10 @@ func writeUsers(uids []int) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), usersFile)
+	if err := os.Rename(tmp.Name(), usersFile); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(usersFile))
 }
 
 func usersCmd(args []string, stdout, stderr io.Writer) int {

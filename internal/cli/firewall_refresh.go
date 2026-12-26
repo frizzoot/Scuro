@@ -101,7 +101,20 @@ func applyFirewallRules(path, nft, rules string, run func(...string) error) erro
 	if err := run(nft, "-f", tmp); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// syncDir puts the names in dir on the disk, so that a renamed file survives a
+// power cut.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
 }
 
 func stageFirewallFile(path string, data []byte) (string, error) {

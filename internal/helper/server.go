@@ -726,8 +726,8 @@ func (s *Server) reserveStart(p *policy.Policy, owner int, requireNewVault bool,
 	defer s.mu.Unlock()
 	// Check again under the same lock as inventory. A previously admitted
 	// request can still be preparing an image after its caller times out.
-	if helperipc.UpgradeInProgress() {
-		return nil, errors.New("helper: a Scuro host upgrade is in progress")
+	if err := helperipc.HostChange(); err != nil {
+		return nil, fmt.Errorf("helper: %w", err)
 	}
 	if err := s.checkVaultOnline(p.Name); err != nil {
 		return nil, err

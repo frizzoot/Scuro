@@ -309,8 +309,8 @@ func (d *Daemon) startLocked(uid, owner int, text, image string, forget bool, ke
 }
 
 func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys []string, boot, reattach string) helperipc.Response {
-	if helperipc.UpgradeInProgress() {
-		return helperipc.Response{Error: "a Scuro host upgrade is in progress; finish the installer before starting VMs"}
+	if err := helperipc.HostChange(); err != nil {
+		return helperipc.Response{Error: err.Error()}
 	}
 	if err := d.executionAllowed(owner); err != nil {
 		return helperipc.Response{Error: err.Error()}

@@ -66,12 +66,7 @@ func setupFile(path string, data []byte) error {
 			return err
 		}
 	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return syncDir(filepath.Dir(path))
 }
 
 func readSetupFile(path string) ([]byte, error) {
@@ -201,8 +196,8 @@ func changePeerSetting(on bool) error {
 	if ctl == "" {
 		return errors.New("systemctl is unavailable")
 	}
-	if helperipc.UpgradeInProgress() {
-		return errors.New("another host change is in progress")
+	if err := helperipc.HostChange(); err != nil {
+		return err
 	}
 	return withPeerSetupMarker(helperipc.PeerSetupMarker, func() error { return applyPeerSetting(ctl, on) })
 }
@@ -231,10 +226,8 @@ func withPeerSetupMarker(path string, apply func() error) (err error) {
 }
 
 func applyPeerSetting(ctl string, on bool) error {
-	for _, path := range []string{"/run/scuro-upgrade-source", "/run/scuro-upgrade-package"} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			return errors.New("host upgrade in progress")
-		}
+	if err := helperipc.InstallRunning(); err != nil {
+		return err
 	}
 	resp, err := daemon.CallTimeout(daemon.DefaultSocket, helperipc.Request{Op: helperipc.OpUpgradeCheck}, 15*time.Second)
 	if err != nil {

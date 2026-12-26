@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"scuro/internal/gpu"
+	"scuro/internal/helperipc"
 	"scuro/internal/ovmf"
 	"scuro/internal/trust"
 )
@@ -183,6 +184,15 @@ func Run(e Env) []Result {
 	}
 
 	wsl := IsWSL(e.Kernel)
+
+	// An installer that was cut off blocks every VM start until it runs again.
+	switch {
+	case e.exists(helperipc.PackageMarker):
+		addH(Bad, "Wait for it, or run the same install again. See scuro help guide getting-started",
+			"A Scuro package install is not finished. VMs cannot start")
+	case e.exists(helperipc.SourceMarker):
+		addH(Bad, "Wait for it, or run the installer again", "The Scuro installer is not finished. VMs cannot start")
+	}
 
 	// Kernel facilities.
 	switch {
