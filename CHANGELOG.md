@@ -20,6 +20,9 @@
   and Meltdown. They were missing in v0.1.0-alpha.1: a program without root rights
   could possibly read other memory of the same VM. The host does not depend on them.
   `scuro upgrade` gives your images and VMs the new kernel.
+- `scuro vault restore` works for backups of any size. Before, it stopped with a `broken
+  pipe` error when the restore took longer than 30 seconds. The backup itself is good: restore
+  it with this version. A restore that Scuro refuses now also says why.
 - `scuro vault rm -id ""` is refused, as in `scuro disk rm`.
 - A power cut or a full disk during an install leaves no empty files in `/etc/scuro`.
   The next install repairs a release key that an unfinished first install left empty.

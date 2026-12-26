@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"bytes"
 	"io"
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"scuro/internal/helperipc"
 	"scuro/internal/proto"
@@ -64,6 +66,99 @@ func TestVaultStreamUsesPeerOwnerAndPreservesHalfClose(t *testing.T) {
 	if got.Owner != 1000 || got.Name != "project" {
 		t.Fatal("caller-supplied uid reached helper")
 	}
+}
+
+// A large backup takes longer than a transfer may stand still, and the helper
+// writes the vault to its disk before it answers.
+func TestVaultRestoreOutlastsTheIdleLimit(t *testing.T) {
+	old := helperipc.VaultIdle
+	helperipc.VaultIdle = 200 * time.Millisecond
+	t.Cleanup(func() { helperipc.VaultIdle = old })
+	d, _ := newLife(t)
+	key, _, _, err := vaultbackup.GenerateKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(key)
+	restore := func(t *testing.T, helper func(*net.UnixConn)) (*net.UnixConn, func() helperipc.Response) {
+		t.Helper()
+		d.Helper = vaultStreamHelper{open: func(helperipc.Request) (net.Conn, error) {
+			client, server := unixPair(t)
+			go func() {
+				defer server.Close()
+				helper(server)
+			}()
+			return client, nil
+		}}
+		cli, srv := unixPair(t)
+		done := make(chan struct{})
+		go func() {
+			d.vaultStream(srv, 1000, helperipc.Request{Op: helperipc.OpVaultRestore, Name: "project", BackupIdentity: bytes.Clone(key)})
+			srv.Close()
+			close(done)
+		}()
+		read := func() helperipc.Response {
+			t.Helper()
+			var resp helperipc.Response
+			cli.SetReadDeadline(time.Now().Add(20 * time.Second))
+			if err := proto.ReadMax(cli, TypeResponse, &resp, helperipc.MaxFrame); err != nil {
+				t.Fatal(err)
+			}
+			return resp
+		}
+		t.Cleanup(func() { cli.Close(); <-done })
+		if resp := read(); resp.Error != "" {
+			t.Fatal(resp.Error)
+		}
+		return cli, read
+	}
+
+	t.Run("slow", func(t *testing.T) {
+		cli, read := restore(t, func(c *net.UnixConn) {
+			b, _ := io.ReadAll(c)
+			time.Sleep(600 * time.Millisecond)
+			reply := helperipc.Response{}
+			if len(b) != 12 {
+				reply.Error = "upload was incomplete"
+			}
+			proto.WriteMax(c, helperipc.TypeResponse, reply, helperipc.MaxFrame)
+		})
+		for range 12 {
+			if _, err := cli.Write([]byte("x")); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		cli.CloseWrite()
+		if resp := read(); resp.Error != "" {
+			t.Fatal(resp.Error)
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		cli, read := restore(t, func(c *net.UnixConn) {
+			io.ReadFull(c, make([]byte, 1))
+			proto.WriteMax(c, helperipc.TypeResponse, helperipc.Response{Error: "no space"}, helperipc.MaxFrame)
+		})
+		cli.SetWriteDeadline(time.Now().Add(20 * time.Second))
+		for { // until the daemon stops taking the upload
+			if _, err := cli.Write(make([]byte, 64<<10)); err != nil {
+				break
+			}
+		}
+		if resp := read(); resp.Error != "no space" {
+			t.Fatalf("got %q", resp.Error)
+		}
+	})
+	t.Run("stalled", func(t *testing.T) {
+		cli, read := restore(t, func(c *net.UnixConn) {
+			io.Copy(io.Discard, c)
+			proto.WriteMax(c, helperipc.TypeResponse, helperipc.Response{Error: "the backup is incomplete"}, helperipc.MaxFrame)
+		})
+		cli.Write([]byte("x")) // and no more
+		if resp := read(); resp.Error != "the backup is incomplete" {
+			t.Fatalf("got %q", resp.Error)
+		}
+	})
 }
 
 func TestVaultRestoreProtectsSavedVMNamespace(t *testing.T) {
