@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"scuro/internal/atomicdir"
 	"scuro/internal/vaultbackup"
 )
 
@@ -62,7 +63,7 @@ func WriteVaultKeys(dir string) (string, error) {
 		return "", err
 	}
 	defer d.Close()
-	if err := vaultbackup.PublishDirectory(stage, dir); err != nil {
+	if err := atomicdir.RenameNoReplace(stage, dir); err != nil {
 		return "", fmt.Errorf("cannot publish recovery keys: %w", err)
 	}
 	stage = ""

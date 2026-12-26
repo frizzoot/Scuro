@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"scuro/internal/atomicdir"
 	"scuro/internal/fit"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagepublish"
@@ -359,7 +360,7 @@ func (s *Server) restoreVault(r io.Reader, name string, owner int, identity []by
 		}
 		defer lock.Close()
 	}
-	if err := vaultbackup.PublishDirectory(dir, filepath.Join(s.cfg.VaultDir, name)); err != nil {
+	if err := atomicdir.RenameNoReplace(dir, filepath.Join(s.cfg.VaultDir, name)); err != nil {
 		return fmt.Errorf("vault: restore was not published. Existing data was preserved: %w", err)
 	}
 	if err := syncVaultDir(s.cfg.VaultDir); err != nil {

@@ -1,11 +1,12 @@
-//go:build !linux || !amd64
+//go:build !linux || !(amd64 || arm64)
 
 package atomicdir
 
 import "errors"
 
+// Exchange is not available here.
 func Exchange(a, b string) error {
-	return errors.New("atomic directory exchange currently requires linux/amd64")
+	return errors.ErrUnsupported
 }
 
 // RenameNoReplace is not available here; callers use their own fallback.
