@@ -193,6 +193,20 @@ func TestAccessWaitsForThePolicy(t *testing.T) {
 	}
 }
 
+// A rule for any public site is the one that a refused name is measured by.
+func TestExplainDenialUnderAnySite(t *testing.T) {
+	d := &helperipc.VMDetail{Egress: []string{"*:22,443"}, FullInternet: true}
+	for _, c := range []struct{ dest, want string }{
+		{"example.org:8443", "The policy allows any public site on port 22, 443, not on port 8443."},
+		{"93.184.216.34:443", "No rule of the policy names 93.184.216.34."},
+		{"host.scuro:22", "No rule of the policy names host.scuro."},
+	} {
+		if got := explainDenial(helperipc.DeniedInfo{Dest: c.dest, Reason: "Not allowed by the policy"}, d, "web", nil, true); got != c.want {
+			t.Errorf("%s: %q", c.dest, got)
+		}
+	}
+}
+
 func TestExplainDenial(t *testing.T) {
 	d := &helperipc.VMDetail{
 		Egress: []string{"api.example.com:443,8443", "pypi.org:80 (read-only)"}, ConnRate: "20/s burst 40", InspectRPM: 120,

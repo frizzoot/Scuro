@@ -500,6 +500,8 @@ type VMSpec struct {
 	// for the internet and for other Scuro VMs.
 	Egress int `json:"egress,omitempty"`
 	Routes int `json:"routes,omitempty"`
+	// FullInternet says that a rule gives full access to any public site.
+	FullInternet bool `json:"full_internet,omitempty"`
 }
 
 // VMInfo.Health values.
@@ -810,6 +812,8 @@ type VMNet struct {
 	HostPorts []int `json:"host_ports,omitempty"`
 	// Internal are the private ranges its egress rules open.
 	Internal []string `json:"internal,omitempty"`
+	// FullInternet says that a rule gives full access to any public site.
+	FullInternet bool `json:"full_internet,omitempty"`
 }
 
 // NetRoute is a connection the VM may make to another VM.
@@ -856,14 +860,16 @@ type VMDetail struct {
 	Tier       string   `json:"tier,omitempty"`
 	GPUMode    string   `json:"gpu_mode,omitempty"`
 	GPUDevices []string `json:"gpu_devices,omitempty"`
-	Volumes    []string `json:"volumes,omitempty"`   // "name -> /mount"
-	Egress     []string `json:"egress,omitempty"`    // "host ports [read-only]"
-	Routes     []string `json:"routes,omitempty"`    // "to:port"
-	Listen     []string `json:"listen,omitempty"`    // "port from a,b"
-	Secrets    []string `json:"secrets,omitempty"`   // "NAME -> hosts via Header"
-	HostExec   bool     `json:"host_exec,omitempty"` // the host may run commands and copy files (network.host_exec)
-	ConnRate   string   `json:"conn_rate,omitempty"`
-	InspectRPM int      `json:"inspect_rpm,omitempty"`
+	Volumes    []string `json:"volumes,omitempty"` // "name -> /mount"
+	Egress     []string `json:"egress,omitempty"`  // "host ports [read-only]"
+	Routes     []string `json:"routes,omitempty"`  // "to:port"
+	Listen     []string `json:"listen,omitempty"`  // "port from a,b"
+	Secrets    []string `json:"secrets,omitempty"` // "NAME -> hosts via Header"
+	// FullInternet says that a rule gives full access to any public site.
+	FullInternet bool   `json:"full_internet,omitempty"`
+	HostExec     bool   `json:"host_exec,omitempty"` // the host may run commands and copy files (network.host_exec)
+	ConnRate     string `json:"conn_rate,omitempty"`
+	InspectRPM   int    `json:"inspect_rpm,omitempty"`
 	// Budget is the byte budget in force and what is counted so far, one row
 	// per counter ("Upload 12 of 100 MiB"); BudgetState is "ok", "near",
 	// "spent" or "unknown" after recovery; BudgetResets says when counting

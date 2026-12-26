@@ -13,8 +13,9 @@ import (
 // remove or reuse one. The list only tells a program what it can offer: each
 // command still checks everything itself.
 var capabilities = []string{
-	"attest.json", // scuro attest -json
-	"logs.follow", // scuro logs -f
+	"attest.json",   // scuro attest -json
+	"internet.full", // a policy may give full access to any public site
+	"logs.follow",   // scuro logs -f
 }
 
 // versionCmd prints the build of this program. The list of features is not

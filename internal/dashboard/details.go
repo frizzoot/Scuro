@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/policy"
 	"scuro/internal/proto"
 	"scuro/internal/term"
 )
@@ -530,13 +532,20 @@ func explainDenial(x helperipc.DeniedInfo, d *helperipc.VMDetail, self string, r
 			rule = &rules[i]
 		}
 	}
+	named := host
+	if _, err := netip.ParseAddr(host); rule == nil && err != nil && !strings.HasSuffix(host, policy.VMDomain) {
+		// A rule for any public site covers every name, never an address.
+		if i := slices.IndexFunc(rules, func(r egressRule) bool { return r.dest == policy.AnyHost }); i >= 0 {
+			rule, named = &rules[i], "any public site"
+		}
+	}
 	switch x.Reason {
 	case "Not allowed by the policy":
 		switch {
 		case len(rules) == 0:
 			return "The policy allows no internet access."
 		case rule != nil && !rule.hasPort(port):
-			return fmt.Sprintf("The policy allows %s on port %s, not on port %d.", host, strings.ReplaceAll(rule.ports, ",", ", "), port)
+			return fmt.Sprintf("The policy allows %s on port %s, not on port %d.", named, strings.ReplaceAll(rule.ports, ",", ", "), port)
 		case rule != nil:
 			return "The policy allows it now. The refusal is from before a change."
 		}
@@ -598,7 +607,7 @@ func explainDenial(x helperipc.DeniedInfo, d *helperipc.VMDetail, self string, r
 	case strings.HasPrefix(x.Reason, "Credential swap:"):
 		return "The credential rule for " + host + " refused the request."
 	case rule != nil && rule.readOnly:
-		return "The rule for " + host + " is read-only. Requests that send data are refused."
+		return "The rule for " + named + " is read-only. Requests that send data are refused."
 	}
 	return ""
 }

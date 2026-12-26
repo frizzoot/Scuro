@@ -26,11 +26,13 @@ func (m *dashModel) accessSummary(pg *detailPage, v helperipc.VMInfo, d *helperi
 	switch {
 	case len(rules) == 0:
 		add("Outbound", "None", term.AnsiDim, "No Internet destinations allowed")
+	case d.FullInternet:
+		add("Outbound", "Full Internet", term.AnsiYellow, "This VM can send data to any site")
 	default:
 		var names []string
 		anyWeb, readOnly := false, false
 		for _, r := range rules {
-			if r.dest == "*" {
+			if r.dest == policy.AnyHost {
 				anyWeb = true
 			} else {
 				names = append(names, term.Clean(r.dest))

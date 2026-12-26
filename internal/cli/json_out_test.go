@@ -111,6 +111,11 @@ func TestStartSummary(t *testing.T) {
 		t.Errorf("full:\n%s\nwant:\n%s", got, want)
 	}
 
+	got = startText(helperipc.VMInfo{Name: "web", Spec: &helperipc.VMSpec{VCPUs: 1, MemoryMiB: 512, Egress: 2, FullInternet: true}})
+	if !strings.Contains(got, "    Egress      Full Internet. This VM can send data to any site\n") || strings.Contains(got, "2 rules") {
+		t.Errorf("full Internet:\n%s", got)
+	}
+
 	got = startText(helperipc.VMInfo{
 		Name: "web", Channel: "waiting", Scratch: helperipc.ScratchEncrypted,
 		TPM: helperipc.TPMWaiting, EndToEnd: helperipc.EndToEndOn,

@@ -7,6 +7,7 @@ import (
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/policy"
 	"scuro/internal/term"
 )
 
@@ -313,7 +314,12 @@ func (m *dashModel) overviewLines(w, room int) []string {
 		if len(d.Egress) == 0 {
 			ne.kv("Egress", "None (all outbound denied)", term.AnsiDim)
 		} else {
-			ne.list("Egress", d.Egress, lim, "")
+			label := "Egress"
+			if d.FullInternet {
+				ne.kv(label, policy.FullInternetNote, term.AnsiYellow)
+				label = ""
+			}
+			ne.list(label, d.Egress, lim, "")
 		}
 		if len(d.Routes) > 0 {
 			ne.list("To VMs", d.Routes, lim-1, "")

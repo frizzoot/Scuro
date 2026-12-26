@@ -536,7 +536,7 @@ func askPolicyFields(p *prompter, a *policyAnswers, name string, spec *imagebuil
 			return err
 		})
 	a.Full = askList(p, "Which Internet hosts may it fully connect to?",
-		"Full access: any request, and the router cannot read it. Nothing by default. Write HOST:PORT or CIDR:PORT.\nOnly TCP is allowed. The DNS of the host is not used.",
+		"Full access: any request, and the router cannot read it. Nothing by default. Write HOST:PORT or CIDR:PORT.\n*:PORT gives full access to any public site, so the VM can send data anywhere. Only TCP is allowed. The DNS of the host is not used.",
 		"Hosts, separated by spaces (Enter for none)", a.Full, func(s string) error { _, err := app.ParseEgress(s); return err })
 
 	help := "Write NAME:PORT, e.g. other-vm:8080. The other VM must also list this one in its policy's listen rules.\nA VM that only serves others needs none: press Enter."

@@ -30,11 +30,10 @@ func policyInternet(p *policy.Policy) string {
 	switch {
 	case len(e) == 0:
 		return "None"
-	case len(e) == 1 && e[0].Host == "*":
-		if e[0].Access == policy.AccessReadOnly {
-			return "Any site, read-only"
-		}
-		return "Any site"
+	case p.Network.FullInternet():
+		return "Full Internet"
+	case len(e) == 1 && e[0].Host == policy.AnyHost:
+		return "Any site, read-only"
 	}
 	return fmt.Sprintf("%d %s", len(e), term.Plural(len(e), "destination", "destinations"))
 }

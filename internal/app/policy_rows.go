@@ -110,14 +110,17 @@ func PolicyRows(p *policy.Policy) []PolicyRow {
 	}
 
 	var out []string
+	if p.Network.FullInternet() {
+		out = append(out, policy.FullInternetNote)
+	}
 	for _, e := range p.Network.Egress {
 		dest := e.Host
 		if e.CIDR != "" {
 			dest = e.CIDR
 		}
 		switch {
-		case dest == "*":
-			dest = "any public site"
+		case dest == policy.AnyHost:
+			dest = anySite
 		case strings.HasPrefix(dest, "*."):
 			dest = "any site under " + dest[2:]
 		}
@@ -172,6 +175,9 @@ func PolicyRows(p *policy.Policy) []PolicyRow {
 		per := map[string]string{policy.BudgetRun: "per run", policy.BudgetHour: "per hour", policy.BudgetDay: "per day"}[b.Period]
 		if b.PerDestination {
 			per += ", for each destination"
+			if slices.ContainsFunc(p.Network.Egress, func(e policy.EgressRule) bool { return e.Host == policy.AnyHost }) {
+				per += " (any public site counts as one)"
+			}
 		}
 		limits = append(limits, "data: "+strings.Join(l, ", ")+" "+per)
 	}
@@ -270,6 +276,10 @@ func policyOptOuts(p *policy.Policy) []string {
 // a Debian machine's first start installs.
 var DebianSources = []string{"deb.debian.org", "snapshot.debian.org"}
 
+// WebFullPorts are the ports of the "web-full" network preset: the web, and
+// SSH for Git.
+var WebFullPorts = []int{22, 80, 443}
+
 // NetworkChoice is one way a new policy can reach the Internet. policy new,
 // and the dashboard's New Policy and New VM forms, offer the same choices.
 type NetworkChoice struct {
@@ -284,6 +294,7 @@ var NetworkChoices = []NetworkChoice{
 	{ID: "debian", Label: "Debian Sources", Note: "Debian Software Sources, Download-Only"},
 	{ID: "named-read", Label: "Named Hosts · Read-Only", Note: "Only the Hosts Given, Read-Only", Hosts: true},
 	{ID: "named-full", Label: "Named Hosts · Full Access", Note: "Only the Hosts Given, Full Access", Hosts: true},
+	{ID: "web-full", Label: "Full Internet", Note: "Can Send Data to Any Site"},
 }
 
 // HostsPrompt asks for the hosts of a Named Hosts choice.
@@ -322,13 +333,15 @@ func PresetPolicy(name, preset string, read, full []string, vcpus, mem, scratch 
 			return nil, &HintError{Msg: "-network none allows no Internet access, so it takes no -allow-read or -allow-full", Hint: "Leave out -network none"}
 		}
 	case "web-read":
-		p.Network.Egress = append(p.Network.Egress, policy.EgressRule{Host: "*", Ports: []int{80, 443}, Access: policy.AccessReadOnly})
+		p.Network.Egress = append(p.Network.Egress, policy.EgressRule{Host: policy.AnyHost, Ports: []int{80, 443}, Access: policy.AccessReadOnly})
+	case "web-full":
+		p.Network.Egress = append(p.Network.Egress, policy.EgressRule{Host: policy.AnyHost, Ports: WebFullPorts, Access: policy.AccessFull})
 	case "debian":
 		for _, h := range DebianSources {
 			p.Network.Egress = append(p.Network.Egress, policy.EgressRule{Host: h, Ports: []int{443}, Access: policy.AccessReadOnly})
 		}
 	default:
-		return nil, fmt.Errorf("%q is not a network preset (none, web-read or debian)", preset)
+		return nil, fmt.Errorf("%q is not a network preset (none, web-read, web-full or debian)", preset)
 	}
 	add := func(s, access string) error {
 		r, err := ParseEgress(s)
@@ -349,16 +362,14 @@ func PresetPolicy(name, preset string, read, full []string, vcpus, mem, scratch 
 			return e
 		}
 		switch {
-		case r.Host == "*" && access == policy.AccessReadOnly:
+		case r.Host == policy.AnyHost && access == policy.AccessReadOnly:
 			return &HintError{Msg: fmt.Sprintf("%s names every host, not a named host", s), Hint: "For read-only access to any public site, use -network web-read"}
-		case r.Host == "*":
-			return &HintError{Msg: fmt.Sprintf("%s gives full access to every host", s), Hint: "Name the hosts, or use -network web-read for read-only access"}
 		case r.CIDR != "" && access == policy.AccessReadOnly:
 			return &HintError{Msg: fmt.Sprintf("%s is an address range. Read-only access needs a host name", s), Hint: "Use -allow-full for an address range"}
 		}
 		r.Access = access
 		for _, e := range p.Network.Egress {
-			if e.Host != r.Host || e.CIDR != r.CIDR || e.Host == "*" || !slices.ContainsFunc(e.Ports, func(port int) bool { return slices.Contains(r.Ports, port) }) {
+			if e.Host != r.Host || e.CIDR != r.CIDR || !slices.ContainsFunc(e.Ports, func(port int) bool { return slices.Contains(r.Ports, port) }) {
 				continue
 			}
 			if e.Access != r.Access {

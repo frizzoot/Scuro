@@ -80,6 +80,12 @@ func TestPolicyChangesNamesEachChange(t *testing.T) {
 	}{
 		{"read-only to full", func(p *policy.Policy) { p.Network.Egress[0].Access = policy.AccessFull },
 			[]string{"Access to api.example.com on port 443 changes from read-only to full. Programs in the VM can send data there."}},
+		{"full Internet", func(p *policy.Policy) {
+			p.Network.Egress = append(p.Network.Egress, policy.EgressRule{Host: policy.AnyHost, Ports: []int{22, 443}, Access: policy.AccessFull})
+		}, []string{"Adds full access to any public site on ports 22, 443. Full Internet. This VM can send data to any site."}},
+		{"read-only web", func(p *policy.Policy) {
+			p.Network.Egress = append(p.Network.Egress, policy.EgressRule{Host: policy.AnyHost, Ports: []int{443}, Access: policy.AccessReadOnly})
+		}, []string{"Adds read-only access to any public site on port 443."}},
 		{"host service address", func(p *policy.Policy) { p.Network.HostServices[0].Address = "192.168.1.5" },
 			[]string{"Host service on port 8080 changes from 127.0.0.1 to 192.168.1.5."}},
 		{"credential mode", func(p *policy.Policy) {

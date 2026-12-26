@@ -125,11 +125,14 @@ const newPolicyNotes = `
 -network starts from a preset:
   none        no Internet access, and no -allow rules
   web-read    any public site, read only (no uploads)
+  web-full    full Internet: any public site on ports 22, 80 and 443.
+              The VM can send data to any site
   debian      Debian's software sources, download only
 Without -network and without -allow rules, the policy gives no Internet access.
 -allow-read gives a named host read-only access (GET, HEAD and OPTIONS only;
 a request URL can still carry data). -allow-full gives full access to the
-host or address range and its ports. Every rule states its access.
+host or address range and its ports, and '*:PORT' names any public site.
+Every rule states its access.
 The policy is printed, or saved with -o. Check it with scuro policy check.
 `
 
@@ -221,5 +224,9 @@ func policyCheckRows(p *policy.Policy) [][2]string {
 			rows = append(rows, [2]string{r.Label, r.Lines[0]})
 		}
 	}
-	return append(rows, [2]string{"Internet", countText(len(p.Network.Egress))})
+	internet := countText(len(p.Network.Egress))
+	if p.Network.FullInternet() {
+		internet = policy.FullInternetNote
+	}
+	return append(rows, [2]string{"Internet", internet})
 }

@@ -36,12 +36,29 @@ func TestMakePolicyRoundTrips(t *testing.T) {
 	}
 }
 
+// The questions of scuro build keep full Internet, and only when it is asked
+// for.
+func TestMakePolicyFullInternet(t *testing.T) {
+	p, err := makePolicy("demo", policyAnswers{VCPUs: 1, Memory: 256, Full: []string{"*:22,443"}})
+	if err != nil || !p.Network.FullInternet() {
+		t.Fatalf("%v %+v", err, p)
+	}
+	again, err := makePolicy("demo", answersFromPolicy(p))
+	if err != nil || !again.Network.FullInternet() || len(again.Network.Egress) != 1 {
+		t.Errorf("%v %+v", err, again)
+	}
+	p, err = makePolicy("demo", policyAnswers{VCPUs: 1, Memory: 256, Read: []string{"*:443"}, Full: []string{"*.example.com:443"}})
+	if err != nil || p.Network.FullInternet() {
+		t.Errorf("read-only access to any site with full access to one domain: %v %+v", err, p)
+	}
+}
+
 func TestMakePolicyRejects(t *testing.T) {
 	for name, a := range map[string]policyAnswers{
 		"private cidr":   {VCPUs: 1, Memory: 256, Full: []string{"10.0.0.0/8:443"}},
 		"bad egress":     {VCPUs: 1, Memory: 256, Full: []string{"nohost"}},
 		"read-only cidr": {VCPUs: 1, Memory: 256, Read: []string{"93.184.216.0/24:443"}},
-		"full to all":    {VCPUs: 1, Memory: 256, Full: []string{"*:443"}},
+		"full to top":    {VCPUs: 1, Memory: 256, Full: []string{"*.com:443"}},
 		"gpu low mem":    {VCPUs: 1, Memory: 256, GPU: []string{"0000:01:00.0"}},
 		"zero cpus":      {Memory: 256},
 		"bad route":      {VCPUs: 1, Memory: 256, Routes: []string{"x"}},

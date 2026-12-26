@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,8 +34,8 @@ func TestPresetPolicies(t *testing.T) {
 	if err != nil || len(p.Network.Egress) != 2 || p.Network.Egress[0].Host != "pypi.org" || p.Network.Egress[0].Access != policy.AccessFull || p.Network.Egress[1].CIDR == "" {
 		t.Fatalf("full rules: %v %+v", err, p)
 	}
-	// Refused: rules with none, a typo, a read-only range, full access to
-	// every host, and the same host with both levels.
+	// Refused: rules with none, a typo, a read-only range, read-only access
+	// to every host without the preset, and the same host with both levels.
 	for _, c := range []struct {
 		preset     string
 		read, full []string
@@ -44,7 +45,8 @@ func TestPresetPolicies(t *testing.T) {
 		{"allowlist", nil, []string{"pypi.org:443"}},
 		{"", nil, []string{"nonsense"}},
 		{"", []string{"93.184.216.0/24:443"}, nil},
-		{"", nil, []string{"*:443"}},
+		{"", []string{"*:443"}, nil},
+		{"web-read", nil, []string{"*:443"}},
 		{"", []string{"pypi.org:443"}, []string{"pypi.org:80,443"}},
 	} {
 		if _, err := app.PresetPolicy("a", c.preset, c.read, c.full, 2, 1024, 0); err == nil {
@@ -271,6 +273,44 @@ func TestPolicyNewNamedReadAndVMNames(t *testing.T) {
 	}
 }
 
+// Full access to any public site: the preset, and -allow-full for more ports.
+func TestPresetPolicyFullInternet(t *testing.T) {
+	p, err := app.PresetPolicy("a", "web-full", nil, []string{"*:8443", "api.example.com:9000", "*:8443"}, 2, 1024, 0)
+	if err != nil || !p.Network.FullInternet() || len(p.Network.Egress) != 3 || !slices.Equal(p.Network.Egress[0].Ports, []int{22, 80, 443}) {
+		t.Fatalf("%v %+v", err, p)
+	}
+	show := ShowPolicy(p)
+	for _, want := range []string{
+		"Internet    Full Internet. This VM can send data to any site\n",
+		"              Full access, ports 22, 80, 443: any public site\n",
+		"              Full access, port 9000: api.example.com\n",
+	} {
+		if !strings.Contains(show, want) {
+			t.Errorf("no %q in\n%s", want, show)
+		}
+	}
+	// Read-only web access with one more port is still named what it is.
+	p, err = app.PresetPolicy("a", "web-read", nil, []string{"*:22"}, 2, 1024, 0)
+	if err != nil || !p.Network.FullInternet() {
+		t.Errorf("web-read with full access on port 22: %v %+v", err, p)
+	}
+	// No other preset and no supplied policy gives it.
+	for _, preset := range []string{"none", "web-read", "debian"} {
+		if p, err := app.PresetPolicy("a", preset, nil, nil, 2, 1024, 0); err != nil || p.Network.FullInternet() {
+			t.Errorf("%s: %v %+v", preset, err, p)
+		}
+	}
+	files, err := filepath.Glob("../../images/*/policy*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatal("no supplied policies", err)
+	}
+	for _, f := range files {
+		if p, err := policy.Load(f); err != nil || p.Network.FullInternet() {
+			t.Errorf("%s: %v, full Internet", f, err)
+		}
+	}
+}
+
 // -allow with the host, the policy's own name or every host: each gets its
 // own explanation, and nothing is written.
 func TestPolicyNewRefusesHostSelfAndEveryHost(t *testing.T) {
@@ -280,7 +320,6 @@ func TestPolicyNewRefusesHostSelfAndEveryHost(t *testing.T) {
 		{"full", "host:9090", "host:9090 does not name an Internet host", "network.host_services"},
 		{"full", "observer:9090", "observer:9090 does not name an Internet host", "The VM observer reaches its own services at 127.0.0.1"},
 		{"read", "*:443", "*:443 names every host, not a named host", "-network web-read"},
-		{"full", "*:443", "*:443 gives full access to every host", "-network web-read"},
 	}
 	for _, c := range cases {
 		read, full := []string{c.allow}, []string(nil)

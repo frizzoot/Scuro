@@ -238,10 +238,7 @@ func Validate(p *Policy) error {
 		switch {
 		case e.Host != "" && e.CIDR != "":
 			add("%s: set host or cidr, not both", where)
-		case e.Host == "*":
-			if e.Access != AccessReadOnly {
-				add("%s.host: \"*\" (any public name) is allowed only with \"access\": \"read_only\"", where)
-			}
+		case e.Host == AnyHost:
 		case e.Host == HostDomain:
 			add("%s.host: %q is this machine; use network.host_services to reach one of its ports", where, e.Host)
 		case e.Host != "":

@@ -354,6 +354,7 @@ To start from a preset instead, `scuro policy new NAME -network PRESET -o FILE` 
 |---|---|
 | `none` | Reach nothing |
 | `web-read` | Send eligible read-only requests to public websites. URLs and headers can still carry data. |
+| `web-full` | Full Internet: use any public website and Git over SSH. The VM can send data to any site. |
 | `debian` | Download from the Debian software sources, read-only |
 
 See [policy](policy.md).

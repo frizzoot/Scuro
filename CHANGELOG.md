@@ -4,6 +4,10 @@
 
 - The source install uses the newest release. The `main` branch has the unfinished next
   version, and `scuro version` says so with `-dev`.
+- A policy can give a VM full Internet: `"host": "*"` with `"access": "full"`, or
+  `scuro policy new NAME -network web-full`. The VM can then send data to any public site,
+  and Scuro says so wherever it shows the policy. It is never a default. The local
+  network, the host and other VMs stay blocked. v0.1.0-alpha.1 refuses such a policy.
 - `scuro version -json` lists the optional features of this Scuro in `capabilities`.
 - `scuro attest` compares a VM with the image build and the kernel that it started. Before,
   it reported a wrong kernel for a healthy VM whose policy sets `boot.kernel`, such as a

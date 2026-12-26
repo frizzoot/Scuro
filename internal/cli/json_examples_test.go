@@ -115,7 +115,7 @@ func (x *examples) vms() []helperipc.VMInfo {
 		OwnerUID: &uid, Owner: "user", CID: 1003, PID: 4444, Image: "cuda", Release: 2, Started: exampleTime - 30,
 		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, ExecState: "pending", Recovery: "Reconnected after daemon restart",
 		State: helperipc.StateRunning, Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting,
-		Spec: &helperipc.VMSpec{VCPUs: 4, MemoryMiB: 8192},
+		Spec: &helperipc.VMSpec{VCPUs: 4, MemoryMiB: 8192, Egress: 1, FullInternet: true},
 	}}
 }
 
@@ -514,7 +514,7 @@ func exampleDetail() *helperipc.VMDetail {
 	return &helperipc.VMDetail{Label: "Web server", SavedPolicyHash: "sha256:" + hexOf("2"), SavedChanges: []string{"- egress to example.com:443"}, LastStream: &denied,
 		Live: true, VCPUs: 2, MemoryMiB: 1024, ScratchMiB: 1024, VaultMiB: 2048, Disk: "ephemeral", MaxPIDs: 512, Tier: "native",
 		GPUMode: "vfio", GPUDevices: []string{"0000:01:00.0"}, Volumes: []string{"models -> /models"},
-		Egress: []string{"example.com 443 [read-only]"}, Routes: []string{"db:5432"}, Listen: []string{"8080 <- host,api"},
+		Egress: []string{"example.com 443 [read-only]", "*:22"}, FullInternet: true, Routes: []string{"db:5432"}, Listen: []string{"8080 <- host,api"},
 		Secrets: []string{"api-key -> api.example.com via Authorization"}, HostExec: true, ConnRate: "10/s, burst 20", InspectRPM: 60,
 		Budget: []string{"Upload 12 of 100 MiB"}, BudgetState: "ok", BudgetResets: "Midnight UTC", Denied: []helperipc.DeniedInfo{denied},
 		SecureChannel: "required", EndToEnd: "required", ScratchEnc: "required", VaultSeal: "required", BootTPM: "required", VRAMWipe: "required", Rollback: "required",
@@ -610,7 +610,8 @@ func (x *examples) report(t *testing.T) *app.ReportData {
 		Net: []helperipc.VMNet{
 			{Name: "web", Running: true, Owner: "user", E2E: true, Routes: []helperipc.NetRoute{{To: "db", Port: 5432}, {To: "gone", Port: 80}},
 				Remote: []helperipc.NetRemote{{Peer: "attic", VM: "files", Port: 445}}, HostPorts: []int{8123}, Internal: []string{"10.1.2.0/24", "10.2.3.0/24"}},
-			{Name: "db", Owner: "user", Listen: []helperipc.NetListen{{Port: 5432, From: []string{"api"}}}}},
+			{Name: "db", Owner: "user", Listen: []helperipc.NetListen{{Port: 5432, From: []string{"api"}}}},
+			{Name: "model", Running: true, Owner: "user", FullInternet: true}},
 		Cards: []helperipc.GPUCard{
 			{Addr: "0000:01:00.0", ID: "10de:2484", Group: 1, Driver: "vfio-pci", State: helperipc.CardHeld, Holder: "model", Others: []string{"0000:01:00.1"}},
 			{Addr: "0000:02:00.0", ID: "10de:2204", Group: 2, Driver: "nvidia", State: helperipc.CardHost, HoldReason: "a host program uses it", Displays: []string{"DP-1"}, Problems: []string{"the desktop runs on this card"}}},

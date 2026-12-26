@@ -799,6 +799,9 @@ func (m *dashModel) nvValue(row int) (value, note, style string) {
 			if app.NetworkChoices[i].Hosts {
 				note = strings.Join(f.allow, ", ")
 			}
+			if f.internet == "web-full" {
+				return v, "This VM can send data to any site", term.AnsiYellow
+			}
 		}
 		if added := m.nvAddedSources(); len(added) > 0 {
 			if f.internet == "none" {

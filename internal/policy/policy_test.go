@@ -363,6 +363,7 @@ func TestReadOnlyEgress(t *testing.T) {
 		"named read_only":  with(`{"host":"api.example.com","ports":[443],"access":"read_only"}`),
 		"explicit full":    with(`{"host":"api.example.com","ports":[443],"access":"full"}`),
 		"cidr full":        with(`{"cidr":"93.184.216.0/24","ports":[443],"access":"full"}`),
+		"star full":        with(`{"host":"*","ports":[22,80,443],"access":"full"}`),
 		"star with a full": with(`{"host":"*","ports":[443],"access":"read_only"},{"host":"a.example.com","ports":[443],"access":"full"}`),
 	}
 	for name, doc := range ok {
@@ -371,8 +372,11 @@ func TestReadOnlyEgress(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
-		"star without access": with(`{"host":"*","ports":[443],"access":"full"}`),
-		"star full":           with(`{"host":"*","ports":[443],"access":"full"}`),
+		"star without access": with(`{"host":"*","ports":[443]}`),
+		"star without ports":  with(`{"host":"*","access":"full"}`),
+		"star with DNS":       with(`{"host":"*","ports":[53],"access":"full"}`),
+		"star internal":       with(`{"host":"*","ports":[443],"access":"full","internal":true}`),
+		"star over UDP":       with(`{"host":"*","ports":[443],"access":"full","protocol":"udp"}`),
 		"cidr read_only":      with(`{"cidr":"93.184.216.0/24","ports":[443],"access":"read_only"}`),
 		"unknown access":      with(`{"host":"api.example.com","ports":[443],"access":"write"}`),
 		"star and cidr":       with(`{"host":"*","cidr":"93.184.216.0/24","ports":[443],"access":"read_only"}`),

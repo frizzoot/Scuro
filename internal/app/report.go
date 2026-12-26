@@ -44,6 +44,18 @@ func NetScope(r *ReportData) (routes, hostAccess string) {
 	return ScopeHost, ScopeHost
 }
 
+// FullInternetVMs are the names of the machines whose policy in force, or
+// saved for the next start, gives full access to any public site.
+func FullInternetVMs(net []helperipc.VMNet) []string {
+	var names []string
+	for _, n := range net {
+		if n.FullInternet {
+			names = append(names, n.Name)
+		}
+	}
+	return names
+}
+
 // ReportData is one read of everything the report shows.
 type ReportData struct {
 	Kernels  []KernelInfo

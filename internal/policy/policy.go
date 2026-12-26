@@ -9,6 +9,7 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 
 	"scuro/internal/credential"
@@ -428,8 +429,9 @@ const ProtoTCP Protocol = "tcp"
 // EgressRule allows TCP connections to one destination. Exactly one of
 // Host and CIDR is set.
 type EgressRule struct {
-	// Host is a DNS name, or "*.suffix" to match any name strictly below
-	// suffix. The router resolves it itself; the guest never does DNS.
+	// Host is a DNS name, "*.suffix" to match any name strictly below
+	// suffix, or AnyHost. The router resolves it itself; the guest never
+	// does DNS.
 	Host string `json:"host,omitempty"`
 	// CIDR is a public address range, for destinations without a name.
 	CIDR     string   `json:"cidr,omitempty"`
@@ -438,9 +440,8 @@ type EgressRule struct {
 	// Access is required: AccessFull (the router splices bytes it cannot
 	// read) or AccessReadOnly (the router terminates TLS for this destination
 	// and lets only GET, HEAD and OPTIONS requests without a body through).
-	// Only a host rule may be read_only, and only a read_only rule may use
-	// the host "*" (any public name). When a name matches a full rule and a
-	// read_only rule, the full rule wins.
+	// Only a host rule may be read_only. When a name matches a full rule and
+	// a read_only rule, the full rule wins.
 	Access string `json:"access"`
 	// Internal opens a cidr inside the private ranges (10/8, 172.16/12,
 	// 192.168/16, 100.64/10, fc00::/7), which are blocked for every workload
@@ -455,6 +456,23 @@ const (
 	AccessFull     = "full"
 	AccessReadOnly = "read_only"
 )
+
+// AnyHost is the EgressRule.Host that matches any public name. It never
+// matches an address, this host or another VM, and the router still refuses
+// a name that resolves to an address in netrules.
+const AnyHost = "*"
+
+// FullInternetNote is how every program of Scuro names a policy that gives
+// full access to any public name (Network.FullInternet).
+const FullInternetNote = "Full Internet. This VM can send data to any site"
+
+// FullInternet reports whether a rule gives full access to any public name,
+// so that nothing limits where the VM sends data.
+func (n *Network) FullInternet() bool {
+	return slices.ContainsFunc(n.Egress, func(e EgressRule) bool {
+		return e.Host == AnyHost && e.Access == AccessFull
+	})
+}
 
 // Default and largest values of Network.InspectRequestsPerMinute.
 const (
