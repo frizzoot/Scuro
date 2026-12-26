@@ -48,6 +48,9 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	if err != nil {
 		return info, err
 	}
+	if err := vm.Supported(p, false); err != nil {
+		return info, fmt.Errorf("helper: %w", err)
+	}
 	if err := s.resolveGPU(p); err != nil {
 		return info, err
 	}
@@ -154,6 +157,9 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		s.log.Warn("starting an older image release: rollback protection is off", "image", image, "release", img.Release, "min_release", minRel)
 	}
 	if img.Disk != nil {
+		if err := vm.Supported(p, true); err != nil {
+			return info, fmt.Errorf("helper: %w", err)
+		}
 		if err := checkDiskPolicy(p, img.Disk); err != nil {
 			return info, err
 		}

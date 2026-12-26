@@ -10,6 +10,7 @@ import (
 	"scuro/internal/fit"
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
+	"scuro/internal/vm"
 )
 
 // startPlan reads the selected boot inputs without pinning the image or
@@ -19,6 +20,9 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 	p, err := policy.Parse([]byte(req.Policy))
 	if err != nil {
 		return plan, err
+	}
+	if err := vm.Supported(p, false); err != nil {
+		return plan, fmt.Errorf("helper: %w", err)
 	}
 	if err := s.resolveGPU(p); err != nil {
 		return plan, err
@@ -72,6 +76,9 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 		VaultMiB: p.Resources.VaultMiB, ExistingVaultMiB: existingVault,
 	}
 	if img.Disk != nil {
+		if err := vm.Supported(p, true); err != nil {
+			return plan, fmt.Errorf("helper: %w", err)
+		}
 		if err := checkDiskPolicy(p, img.Disk); err != nil {
 			return plan, err
 		}

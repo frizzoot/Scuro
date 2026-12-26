@@ -513,7 +513,7 @@ func TestSandboxSpecForDiskBoot(t *testing.T) {
 	s := testServer(t)
 	s.cfg.SandboxRoot = "/run/scuro-helper/sandbox-root"
 	c := vm.Config{
-		QEMU: "/usr/bin/qemu-system-x86_64", Name: "imp", CID: 1001, VCPUs: 2, MemoryMiB: 2048,
+		Arch: "amd64", QEMU: "/usr/bin/qemu-system-x86_64", Name: "imp", CID: 1001, VCPUs: 2, MemoryMiB: 2048,
 		Disk: "/var/lib/scuro/disks/imp/disk.raw", DiskBus: vm.DiskVirtio,
 		UEFICode: "/usr/share/OVMF/OVMF_CODE_4M.fd", UEFIVars: "/var/lib/scuro/disks/imp/vars.fd",
 		AgentConfig: "/run/scuro-helper/vms/imp/agent.conf", PeerDisk: "/run/scuro-helper/vms/imp/peer.img",

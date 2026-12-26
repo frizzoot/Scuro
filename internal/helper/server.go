@@ -45,7 +45,7 @@ import (
 type Config struct {
 	Socket    string
 	DaemonUID int    // the only uid allowed to connect
-	QEMU      string // absolute path to qemu-system-x86_64
+	QEMU      string // absolute path to the program that vm.QEMUProgram names
 	ImagesDir string // root-owned, e.g. /var/lib/scuro/images
 	// VolumesDir holds signed read-only data volumes. Root-owned like the images.
 	VolumesDir string
