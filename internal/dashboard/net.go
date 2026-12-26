@@ -438,7 +438,7 @@ func (m *dashModel) netScreen(w, room int) []string {
 		return m.peerTable(w, room)
 	}
 	if m.netSec == secForwards {
-		if m.fwdErr != "" {
+		if m.fwdErr != "" && len(m.fwds) == 0 {
 			return say("Cannot list forwards: "+m.fwdErr, term.AnsiYellow)
 		}
 		if len(m.fwds) == 0 {
@@ -459,6 +459,9 @@ func (m *dashModel) netScreen(w, room int) []string {
 				}
 			}
 			rows = append(rows, []tcell{{f.Name, term.AnsiBold}, {f.Port, ""}, {app.ForwardState(f.State), term.AnsiGreen}, {f.Listen, ""}, {term.Clean(key), ""}})
+		}
+		if m.fwdErr != "" { // the list is there, and only the addresses are missing
+			return append(m.table(cols, rows, m.netSel[secForwards], w, room-1), say(term.Sentence(m.fwdErr), term.AnsiYellow)...)
 		}
 		return append(out, m.table(cols, rows, m.netSel[secForwards], w, room)...)
 	}
