@@ -18,15 +18,21 @@ func TestAttestResult(t *testing.T) {
 	defer func(old func(*helperipc.Attestation) (string, string, error)) { signedBoot = old }(signedBoot)
 	signedBoot = func(*helperipc.Attestation) (string, string, error) { return hexOf("6"), hexOf("b"), nil }
 	cmdline := `dm-mod.create="root,,,ro,0 20480 verity 1 /dev/vda /dev/vda 4096 4096 2560 2561 sha256 ` + hexOf("6") + ` 00ff" scuro.kernel_sha256=` + hexOf("b")
-	good := helperipc.Attestation{Verified: true, Image: "debian", Manifest: "sha256:" + hexOf("a"),
+	good := helperipc.Attestation{Instance: webInstance, Verified: true, Image: "debian", Manifest: "sha256:" + hexOf("a"),
 		Events: []tpm.Event{{Name: agent.EventCmdline, Value: cmdline}, {Name: agent.EventStart, Value: "/bin/x"}}}
 
 	late := good
 	late.Events = append(slices.Clone(good.Events), tpm.Event{Name: "late"})
+	early := good
+	early.Events = good.Events[:1]
+	wrong := late
+	wrong.Manifest = ""
 	stale := good
 	stale.Verified, stale.Problem = false, "the quote is stale"
 	unknown := good
 	unknown.Manifest = ""
+	alpha1 := good
+	alpha1.Instance, alpha1.Image, alpha1.Manifest = "", "", ""
 	gpu := good
 	gpu.KernelKind = "gpu"
 
@@ -38,13 +44,16 @@ func TestAttestResult(t *testing.T) {
 		status        int
 		says, notSays string
 	}{
-		"good":                     {good, false, true, imageMatched, 0, "and kernel against the signed image", "Error"},
-		"a kernel of the host":     {gpu, false, true, imageMatched, 0, "against the signed gpu kernel", "Error"},
-		"only the quote":           {good, true, true, imageSkipped, 0, "comparison was skipped", "Error"},
-		"an entry after the start": {late, false, false, imageMatched, 1, "after the workload started", "against the signed"},
-		"the same, only the quote": {late, true, false, imageSkipped, 1, "after the workload started", "against the signed"},
-		"an old quote":             {stale, false, false, imageSkipped, 1, "the quote is stale", "Verified"},
-		"a build that is unknown":  {unknown, false, true, imageFailed, 1, "ould not tell which image", "against the signed"},
+		"good":                              {good, false, true, imageMatched, 0, "and kernel against the signed image", "Error"},
+		"a kernel of the host":              {gpu, false, true, imageMatched, 0, "against the signed gpu kernel", "Error"},
+		"only the quote":                    {good, true, true, imageSkipped, 0, "comparison was skipped", "Error"},
+		"an entry after the start":          {late, false, false, imageMatched, 1, "after the workload started", "Verified"},
+		"the same, only the quote":          {late, true, false, imageSkipped, 1, "after the workload started", "Verified"},
+		"no entry for the start":            {early, false, false, imageMatched, 1, "no workload-start entry", "Verified"},
+		"a late entry and an unknown build": {wrong, false, false, imageFailed, 1, "ould not tell which image", "Verified"},
+		"an old quote":                      {stale, false, false, imageSkipped, 1, "the quote is stale", "Verified"},
+		"a build that is unknown":           {unknown, false, true, imageFailed, 1, "ould not tell which image", "against the signed"},
+		"the services of alpha 1":           {alpha1, false, true, imageFailed, 1, "Scuro services are older", "against the signed"},
 	} {
 		r := checkAttestation(&c.a, c.quoteOnly)
 		if r.Quote.Verified != c.verified || r.Image.Result != c.image || r.status() != c.status {
@@ -52,7 +61,7 @@ func TestAttestResult(t *testing.T) {
 		}
 		var out bytes.Buffer
 		writeAttestation(&out, &out, "web", &c.a, r)
-		if text := out.String(); !strings.Contains(text, c.says) || strings.Contains(text, c.notSays) {
+		if text := out.String(); !strings.Contains(text, c.says) || strings.Contains(text, c.notSays) || strings.Contains(text, "Match") != c.verified {
 			t.Errorf("%s says:\n%s", name, text)
 		}
 	}
