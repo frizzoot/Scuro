@@ -54,6 +54,11 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 	if err := CheckNeeds(req.Image, img.Needs, p); err != nil {
 		return plan, err
 	}
+	if img.Disk != nil {
+		if err := vm.Supported(p, true); err != nil {
+			return plan, fmt.Errorf("helper: %w", err)
+		}
+	}
 	if req.Reattach == helperipc.ReattachDisk && img.Disk == nil {
 		return plan, fmt.Errorf("helper: %s is not an imported disk image, so it cannot use the kept disk of %s", req.Image, p.Name)
 	}
@@ -76,9 +81,6 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 		VaultMiB: p.Resources.VaultMiB, ExistingVaultMiB: existingVault,
 	}
 	if img.Disk != nil {
-		if err := vm.Supported(p, true); err != nil {
-			return plan, fmt.Errorf("helper: %w", err)
-		}
 		if err := checkDiskPolicy(p, img.Disk); err != nil {
 			return plan, err
 		}

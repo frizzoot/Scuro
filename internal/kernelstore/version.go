@@ -39,17 +39,19 @@ func BootImage(build string) string {
 }
 
 // Version reads the version text in a kernel file. The file is only read, and
-// it can come from anywhere.
+// it can come from anywhere. The text is information. It does not say that the
+// file is complete, or who made it.
 func Version(r io.ReaderAt) (string, error) {
-	version, _, err := identify(r)
+	version, _, err := identify(r, false)
 	return version, err
 }
 
-// identify reads the version and the architecture of a kernel file.
-func identify(r io.ReaderAt) (version, arch string, err error) {
+// identify reads the version and the architecture of a kernel file. With whole,
+// it also checks that a compressed kernel is complete and has one version only.
+func identify(r io.ReaderAt, whole bool) (version, arch string, err error) {
 	var magic [2]byte
 	if _, err := r.ReadAt(magic[:], 0); err == nil && magic == [2]byte{0x1f, 0x8b} {
-		version, err = armVersion(r)
+		version, err = armVersion(r, whole)
 		return version, arm64, err
 	}
 	version, err = x86Version(r)
@@ -72,18 +74,22 @@ func x86Version(r io.ReaderAt) (string, error) {
 }
 
 // armVersion unpacks an Image.gz up to the text that Linux prints when it
-// starts. The boot header of ARM has no version.
-func armVersion(r io.ReaderAt) (string, error) {
+// starts. The boot header of ARM has no version. Other text can look like the
+// start of it, so the search goes on until there is a usable version. With
+// whole, it goes on to the end, where the checksum of the file is.
+func armVersion(r io.ReaderAt, whole bool) (version string, err error) {
 	z, err := gzip.NewReader(io.NewSectionReader(r, 0, maxKernel))
 	if err != nil {
 		return "", errors.New("not a Linux kernel boot image")
 	}
 	defer z.Close()
-	b := bufio.NewReaderSize(io.LimitReader(z, maxImage), 1<<16)
+	limited := &io.LimitedReader{R: z, N: maxImage}
+	b := bufio.NewReaderSize(limited, 1<<16)
 	if hdr, err := b.Peek(64); err != nil || string(hdr[56:60]) != "ARM\x64" {
 		return "", errors.New("not a Linux kernel boot image for 64-bit ARM")
 	}
 	banner := []byte("Linux version ")
+	var bad error // from a text that has no usable version
 	for {
 		// One window at a time. It keeps enough of its end for a text that goes
 		// on in the next one.
@@ -98,15 +104,34 @@ func armVersion(r io.ReaderAt) (string, error) {
 				break // read on first
 			}
 			if at < len(window) && window[at] >= '0' && window[at] <= '9' {
-				return versionWord(window[at:min(at+128, len(window))])
+				v, err := versionWord(window[at:min(at+128, len(window))])
+				switch {
+				case err != nil:
+					bad = err
+				case !whole:
+					return v, nil
+				case version != "" && v != version:
+					return "", fmt.Errorf("kernel boot image has two versions, %s and %s", version, v)
+				default:
+					version = v
+				}
 			}
 		}
 		if err == io.EOF {
+			switch {
+			case whole && limited.N <= 0:
+				return "", errors.New("kernel boot image is too large")
+			case version != "":
+				return version, nil
+			case bad != nil:
+				return "", bad
+			}
 			return "", errors.New("kernel boot image has no version")
 		}
 		if err != nil {
 			return "", fmt.Errorf("cannot unpack the kernel boot image: %w", err)
 		}
+		// A text in this end was not read yet, because it can go on.
 		if _, err := b.Discard(len(window) - len(banner) - 128); err != nil {
 			return "", err
 		}

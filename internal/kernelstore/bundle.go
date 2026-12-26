@@ -64,7 +64,7 @@ func Inspect(path string) (*File, error) {
 		return nil, err
 	}
 	defer f.Close()
-	v, arch, err := identify(f)
+	v, arch, err := identify(f, false)
 	if err != nil {
 		return nil, err
 	}
@@ -139,19 +139,27 @@ func hashFile(path string, limit int64) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func checkConfig(kind string, data []byte) error {
+func configOptions(data []byte) (map[string]string, error) {
 	options := map[string]string{}
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "CONFIG_") {
 			name, value, ok := strings.Cut(line, "=")
 			if !ok {
-				return errors.New("kernel: malformed configuration")
+				return nil, errors.New("kernel: malformed configuration")
 			}
 			if _, exists := options[name]; exists {
-				return errors.New("kernel: duplicate configuration option")
+				return nil, errors.New("kernel: duplicate configuration option")
 			}
 			options[name] = value
 		}
+	}
+	return options, nil
+}
+
+func checkConfig(kind string, data []byte) error {
+	options, err := configOptions(data)
+	if err != nil {
+		return err
 	}
 	required := map[string]string{"CONFIG_LOCALVERSION": `"-scuro-` + kind + `"`, "CONFIG_DM_VERITY": "y", "CONFIG_EROFS_FS": "y", "CONFIG_BLK_DEV_DM": "y", "CONFIG_DM_CRYPT": "y"}
 	if kind == "cpu" {
@@ -249,7 +257,7 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 	if err != nil {
 		return nil, err
 	}
-	version, arch, err := identify(f)
+	version, arch, err := identify(f, false)
 	f.Close()
 	if err != nil {
 		return nil, err
@@ -372,7 +380,7 @@ func Pack(out io.Writer, kind, kernel, config, certificate string, release uint6
 	if err != nil {
 		return err
 	}
-	v, arch, err := identify(f)
+	v, arch, err := identify(f, true)
 	f.Close()
 	if err != nil {
 		return err
@@ -393,7 +401,7 @@ func Pack(out io.Writer, kind, kernel, config, certificate string, release uint6
 	}
 	// Not in checkConfig: a host still starts the VMs of its older kernels,
 	// which do not have this option.
-	if !bytes.Contains(cfg, []byte("\nCONFIG_CPU_MITIGATIONS=y\n")) {
+	if options, err := configOptions(cfg); err != nil || options["CONFIG_CPU_MITIGATIONS"] != "y" {
 		return errors.New("kernel: this build has no protections against processor flaws (CONFIG_CPU_MITIGATIONS). Build the kernel again")
 	}
 	m := Manifest{Schema: 1, Kind: kind, Version: v, Architecture: arch, Release: release, KernelSHA256: kh, ConfigSHA256: sum(cfg)}

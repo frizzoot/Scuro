@@ -43,6 +43,7 @@ type UpgradeDeps struct {
 	Agent       string // identity of the guest agent of this Scuro
 	Selected    func(kind string) (*kernelstore.Info, error)
 	Bundle      func(kind, path string) (*kernelstore.Info, error)
+	CheckHost   func(k *kernelstore.Info) error // why this host cannot boot k
 	News        func(kind string, k *kernelstore.Info, offline bool) KernelNews
 	Volumes     func() []DriverVolume
 	ImageKeys   func() ([]imagesig.PublicKey, error)
@@ -91,6 +92,9 @@ func (d UpgradeDeps) withDefaults() UpgradeDeps {
 			defer f.Close()
 			return store.ReadBundle(kind, f)
 		}
+	}
+	if d.CheckHost == nil {
+		d.CheckHost = store.CheckHost
 	}
 	if d.News == nil {
 		d.News = readKernelNews
@@ -178,8 +182,17 @@ func (d UpgradeDeps) kernel(kind string, f *UpgradeFacts) upgrade.KernelFacts {
 	for _, dir := range d.ReleaseDirs {
 		path := filepath.Join(dir, kind+".tar")
 		// A bundle that does not verify against the trusted keys of this host
-		// cannot be installed, so it is not a newer kernel.
-		if b, err := d.Bundle(kind, path); err == nil && (k.Package == nil || b.Release > k.Package.Release) {
+		// cannot be installed, so it is not a newer kernel. The same is true for
+		// a kernel for another architecture, whatever its release is.
+		b, err := d.Bundle(kind, path)
+		if err != nil {
+			continue
+		}
+		if d.CheckHost(b) != nil {
+			k.Foreign = b.Architecture
+			continue
+		}
+		if k.Package == nil || b.Release > k.Package.Release {
 			k.Package = &upgrade.Build{Release: b.Release, Version: b.Version, SHA256: b.KernelSHA256, Publisher: b.KeyID}
 			f.KernelBundles[kind] = path
 		}

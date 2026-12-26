@@ -59,8 +59,20 @@ func (c *Config) arch() string {
 
 func (c *Config) machine() machine { return machines[c.arch()] }
 
+// HostSupported says why Scuro cannot run VMs on this architecture, or nil.
+func HostSupported() error {
+	return new(Config).knownMachine()
+}
+
+func (c *Config) knownMachine() error {
+	if _, ok := machines[c.arch()]; !ok {
+		return fmt.Errorf("this build is for %s, and Scuro runs VMs only on amd64 and arm64", c.arch())
+	}
+	return nil
+}
+
 // QEMUProgram is the name of the QEMU program that runs VMs on this
-// architecture.
+// architecture. Check HostSupported first.
 func QEMUProgram() string { return machines[runtime.GOARCH].qemu }
 
 // Supported says why this architecture cannot run a VM with policy p, or nil.
@@ -78,10 +90,10 @@ func Supported(p *policy.Policy, disk bool) error {
 }
 
 func (c *Config) supported() error {
-	m, ok := machines[c.arch()]
-	if !ok {
-		return fmt.Errorf("this build is for %s, and Scuro runs VMs only on amd64 and arm64", c.arch())
+	if err := c.knownMachine(); err != nil {
+		return err
 	}
+	m := c.machine()
 	var errs []error
 	if len(c.GPUs) > 0 && !m.passthrough {
 		errs = append(errs, errors.New("a VM on an ARM computer cannot have a GPU"))

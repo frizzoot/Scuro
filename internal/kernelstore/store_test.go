@@ -400,6 +400,14 @@ func TestUnknownManifestFieldsAndMissingHardeningRefuse(t *testing.T) {
 	if err := Pack(io.Discard, "cpu", kernel, config, cert, 2, key); err == nil || !strings.Contains(err.Error(), "CONFIG_CPU_MITIGATIONS") {
 		t.Fatalf("a kernel without protections against processor flaws: %v", err)
 	}
+	// The place of the option in the file does not count.
+	rest := strings.Replace(string(cfg), "CONFIG_CPU_MITIGATIONS=y\n", "", 1)
+	for _, moved := range []string{"CONFIG_CPU_MITIGATIONS=y\n" + rest, rest + "CONFIG_CPU_MITIGATIONS=y"} {
+		os.WriteFile(config, []byte(moved), 0644)
+		if err := Pack(io.Discard, "cpu", kernel, config, cert, 2, key); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestNextReleaseFollowsTheSelectionPerKind(t *testing.T) {
