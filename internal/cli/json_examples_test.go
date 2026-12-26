@@ -1,0 +1,742 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"scuro/internal/app"
+	"scuro/internal/buildinfo"
+	"scuro/internal/credential"
+	"scuro/internal/doctor"
+	"scuro/internal/firewall"
+	"scuro/internal/fit"
+	"scuro/internal/helperipc"
+	"scuro/internal/peer"
+	"scuro/internal/policy"
+	"scuro/internal/proto"
+	"scuro/internal/upgrade"
+	"scuro/internal/vaultbackup"
+)
+
+// testdata/json has one example of each JSON reply that Scuro Desktop reads.
+// Desktop has a copy of the files and reads them in its own tests. Someone can
+// use an older Desktop with this Scuro, so a name in an example is never
+// removed or renamed, and its type never changes. New names are fine.
+//
+// After a change that adds a name, write the files again:
+//
+//	go test ./internal/cli -run TestJSONExamples -update
+//
+// This refuses to remove a name or change a type.
+var updateExamples = flag.Bool("update", false, "write testdata/json again")
+
+// jsonExample is one file.
+type jsonExample struct {
+	Command []string        `json:"command"`
+	Status  int             `json:"status"`
+	Output  json.RawMessage `json:"output,omitempty"` // absent: standard output stays empty
+	Errors  string          `json:"errors,omitempty"` // standard error, for people
+}
+
+const (
+	exampleHome    = "/home/user"
+	exampleTime    = 1767225600 // 2026-01-01 00:00:00 UTC
+	webInstance    = "0123456789abcdef0123456789abcdef"
+	webDefinition  = "11111111111111111111111111111111"
+	dbDefinition   = "22222222222222222222222222222222"
+	dbLastInstance = "fedcba9876543210fedcba9876543210"
+	diskInstance   = "55555555555555555555555555555555"
+)
+
+// hexOf is a made-up SHA-256 value.
+func hexOf(digit string) string { return strings.Repeat(digit, 64) }
+
+func ptr[T any](v T) *T { return &v }
+
+func TestJSONExamples(t *testing.T) {
+	x := &examples{seen: map[reflect.Type][]bool{}, files: map[string]bool{}}
+	t.Run("lists", x.lists)
+	t.Run("host", x.host)
+	t.Run("changes", x.changes)
+	t.Run("policies", x.policies)
+	t.Run("projects", x.projects)
+	if t.Failed() {
+		return
+	}
+	x.checkSeen(t)
+	x.checkFiles(t)
+}
+
+type examples struct {
+	seen  map[reflect.Type][]bool // the fields that an example sets
+	files map[string]bool
+}
+
+// web runs and db is saved and stopped. Together with old and disk, which are
+// rare, they set every field of a VM.
+func (x *examples) vms() []helperipc.VMInfo {
+	uid := 1000
+	agent := exampleBuild("a")
+	return []helperipc.VMInfo{{
+		Name: "web", Label: "Web server", Definition: webDefinition, Instance: webInstance, OwnerUID: &uid, Owner: "user",
+		CID: 1001, PID: 4242, Image: "debian", Release: 3, Started: exampleTime - 3600, HostPorts: []int{22, 8080},
+		Kernel: "6.18.15-scuro-cpu", Manifest: hexOf("a"), KernelSHA256: hexOf("b"), VaultID: "33333333333333333333333333333333",
+		State: helperipc.StateRunning, Health: helperipc.HealthOK, ExecState: "ready",
+		Channel: "secure", ChannelKeyExchange: "X25519MLKEM768", Scratch: "encrypted", TPM: helperipc.TPMMeasured, EndToEnd: helperipc.EndToEndOn,
+		Inspect: helperipc.InspectBoth, ChecksOff: []string{helperipc.CheckDiskHash, helperipc.CheckRollback},
+		Stats: &helperipc.VMStats{ExecReady: ptr(true), AgentBuild: &agent, CPUPercent: 12, MemUsedMiB: 300, MemTotalMiB: 1024,
+			ScratchUsed: 10, ScratchTotal: 1024, VaultUsed: 200, VaultTotal: 2048, NetCheck: "isolated"},
+		Spec: &helperipc.VMSpec{VCPUs: 2, MemoryMiB: 1024, ScratchMiB: 1024, VaultMiB: 2048, Egress: 2, Routes: 1},
+	}, {
+		Name: "db", Label: "db", Definition: dbDefinition, LastInstance: dbLastInstance, OwnerUID: &uid, Owner: "user",
+		Image: "debian", State: helperipc.StateStopped, Spec: &helperipc.VMSpec{VCPUs: 1, MemoryMiB: 512},
+	}, {
+		Name: "disk", Label: "disk", Definition: "44444444444444444444444444444444", Instance: diskInstance,
+		OwnerUID: &uid, Owner: "user", CID: 1002, PID: 4343, Image: "imported", Started: exampleTime - 60, NoAgent: true, Console: true, ExecState: "paused",
+		State: helperipc.StatePaused, Spec: &helperipc.VMSpec{VCPUs: 1, MemoryMiB: 512},
+	}, {
+		Name: "model", Label: "Model", Definition: "66666666666666666666666666666666", Instance: "77777777777777777777777777777777",
+		OwnerUID: &uid, Owner: "user", CID: 1003, PID: 4444, Image: "cuda", Release: 2, Started: exampleTime - 30,
+		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, ExecState: "pending", Recovery: "Reconnected after daemon restart",
+		State: helperipc.StateRunning, Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting,
+		Spec: &helperipc.VMSpec{VCPUs: 4, MemoryMiB: 8192},
+	}}
+}
+
+func exampleBuild(digit string) buildinfo.Identity {
+	return buildinfo.Identity{Version: "0.1.0-alpha.1", Revision: strings.Repeat(digit, 40), SourceState: "clean",
+		GoVersion: "go1.27.5", GOOS: "linux", GOARCH: "amd64", SHA256: hexOf(digit), Agent: hexOf("c")}
+}
+
+func exampleVaults() []helperipc.VaultInfo {
+	boot := vaultbackup.Boot{Image: "debian", ManifestDigest: hexOf("a"), Cmdline: "console=hvc0 ro"}
+	return []helperipc.VaultInfo{{
+		Path: "/var/lib/scuro/vaults/web", ID: "33333333333333333333333333333333", Name: "web", MiB: 2048, Mode: helperipc.VaultSealed, OwnerUID: 1000, InUse: true,
+		Boot: &boot, Upgrade: helperipc.VaultUpgradeReady, UpgradeChanges: []string{"image build"}, UpgradeID: "88888888888888888888888888888888", UpgradeBoot: &boot,
+		UsedMiB: 200, TotalMiB: 2048,
+	}, {
+		Path: "/var/lib/scuro/vaults/old", ID: "99999999999999999999999999999999", Name: "old", MiB: 1024, Mode: helperipc.VaultPlain, OwnerUID: 1000,
+		Empty: true, Busy: true, UpgradeError: "the measurement failed", Error: "the record cannot be read",
+	}}
+}
+
+func exampleDisks() []helperipc.DiskInfo {
+	return []helperipc.DiskInfo{
+		{Name: "disk", ID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Image: "imported", Bytes: 8 << 30, OwnerUID: 1000, InUse: true, Ephemeral: true, Created: exampleTime - 86400},
+		{Name: "broken", Unreadable: true},
+	}
+}
+
+func exampleImages() []helperipc.ImageInfo {
+	return []helperipc.ImageInfo{{
+		Name: "debian", Tier: "native", Release: 3, MinRelease: 3, Owner: "user", Bytes: 1 << 30, StoredBytes: 400 << 20,
+		Manifest: hexOf("a"), Publisher: hexOf("d"), Kernel: "6.18.15-scuro-cpu", KernelSHA256: hexOf("b"), AgentSHA256: hexOf("c"),
+		NeedsVault: true, NeedsScratch: true, NeedsSources: []string{"deb.debian.org"}, NeedsLogin: true,
+	},
+		{Name: "imported", Tier: "fullvm", Boot: "disk", Bytes: 8 << 30, StoredBytes: 2 << 30, Manifest: hexOf("9")},
+		{Name: "broken", Error: "the signature is not valid"}}
+}
+
+// run runs a command against the backend in place and compares it with its
+// example. It returns the base value of a review.
+func (x *examples) run(t *testing.T, name string, status int, args ...string) (base string) {
+	t.Helper()
+	x.compare(t, name, status, args, func(stdout, stderr io.Writer) int {
+		var out bytes.Buffer
+		status := run(args, &out, stderr)
+		var reply struct {
+			Base string `json:"base"`
+		}
+		if json.Unmarshal(out.Bytes(), &reply) == nil {
+			base = reply.Base
+		}
+		stdout.Write(out.Bytes())
+		return status
+	})
+	return base
+}
+
+var (
+	baseField    = regexp.MustCompile(`"base": "[^"]+"`)
+	exampleRoots = map[string]string{} // temporary folder to the one in the example
+)
+
+func (x *examples) compare(t *testing.T, name string, status int, args []string, f func(stdout, stderr io.Writer) int) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	rc := f(&stdout, &stderr)
+	if rc != status {
+		t.Errorf("%s: scuro %s: status %d, want %d\n%s%s", name, strings.Join(args, " "), rc, status, &stdout, &stderr)
+		return
+	}
+	plain := func(s string) string {
+		for dir, shown := range exampleRoots {
+			s = strings.ReplaceAll(s, dir, shown)
+		}
+		return s
+	}
+	got := jsonExample{Command: []string{"scuro"}, Status: rc, Errors: plain(stderr.String())}
+	for i, a := range args {
+		if i > 0 && args[i-1] == "-base" {
+			a = hexOf("e") // it depends on the temporary folder
+		}
+		got.Command = append(got.Command, plain(a))
+	}
+	if stdout.Len() > 0 {
+		text := baseField.ReplaceAllString(plain(stdout.String()), `"base": "`+hexOf("e")+`"`)
+		if !json.Valid([]byte(text)) {
+			t.Errorf("%s: scuro %s does not write JSON: %s", name, strings.Join(args, " "), text)
+			return
+		}
+		got.Output = json.RawMessage(text)
+	}
+	var file bytes.Buffer
+	enc := json.NewEncoder(&file)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(got); err != nil {
+		t.Fatal(err)
+	}
+	x.files[name] = true
+	path := filepath.Join(testDir, "testdata/json", name+".json")
+	old, err := os.ReadFile(path)
+	if err == nil && bytes.Equal(old, file.Bytes()) {
+		return
+	}
+	if err == nil {
+		var was jsonExample
+		if err := json.Unmarshal(old, &was); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if lost := lostNames(t, was.Output, got.Output); len(lost) > 0 {
+			t.Errorf("%s: a published Scuro Desktop reads these names. Keep them, with their types:\n  %s", name, strings.Join(lost, "\n  "))
+			return
+		}
+	}
+	if !*updateExamples {
+		t.Errorf("%s: the output is not the one in testdata/json. If the change is meant, write the files again (see the top of json_examples_test.go).\ngot:\n%s", name, &file)
+		return
+	}
+	if err := os.WriteFile(path, file.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lostNames lists the names of old that current does not have, or has with
+// another type. The items of a list count as one.
+func lostNames(t *testing.T, old, current json.RawMessage) []string {
+	t.Helper()
+	was, is := namesOf(t, old), namesOf(t, current)
+	var lost []string
+	for path, kinds := range was {
+		for kind := range kinds {
+			if !is[path][kind] {
+				lost = append(lost, path+" ("+kind+")")
+			}
+		}
+	}
+	slices.Sort(lost)
+	return lost
+}
+
+func namesOf(t *testing.T, raw json.RawMessage) map[string]map[string]bool {
+	t.Helper()
+	names := map[string]map[string]bool{}
+	if len(raw) == 0 {
+		return names
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	var walk func(path string, v any)
+	walk = func(path string, v any) {
+		kind := "null"
+		switch v := v.(type) {
+		case map[string]any:
+			kind = "object"
+			for k, e := range v {
+				walk(path+"."+k, e)
+			}
+		case []any:
+			kind = "list"
+			for _, e := range v {
+				walk(path+"[]", e)
+			}
+		case string:
+			kind = "text"
+		case float64:
+			kind = "number"
+		case bool:
+			kind = "true or false"
+		}
+		if names[path] == nil {
+			names[path] = map[string]bool{}
+		}
+		names[path][kind] = true
+	}
+	walk("", v)
+	return names
+}
+
+func TestLostNames(t *testing.T) {
+	old := json.RawMessage(`{"vms": [{"name": "a", "pid": 1}, {"name": "b", "image": "c"}], "log": null}`)
+	for now, want := range map[string][]string{
+		`{"vms": [{"name": "b", "pid": 2, "image": "c", "more": true}], "log": null}`: nil,
+		`{"vms": [{"name": "b", "pid": "2"}], "log": null}`:                           {".vms[].image (text)", ".vms[].pid (number)"},
+		``: {" (object)", ".log (null)", ".vms (list)", ".vms[] (object)", ".vms[].image (text)", ".vms[].name (text)", ".vms[].pid (number)"},
+	} {
+		if got := lostNames(t, old, json.RawMessage(now)); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", now, got, want)
+		}
+	}
+}
+
+// note records which fields of Scuro's own types v sets.
+func (x *examples) note(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			x.note(v.Elem())
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			x.note(v.Index(i))
+		}
+	case reflect.Struct:
+		typ := v.Type()
+		if !strings.HasPrefix(typ.PkgPath(), "scuro/") {
+			return
+		}
+		if x.seen[typ] == nil {
+			x.seen[typ] = make([]bool, typ.NumField())
+		}
+		for i := range typ.NumField() {
+			if !v.Field(i).IsZero() {
+				x.seen[typ][i] = true
+				x.note(v.Field(i))
+			}
+		}
+	}
+}
+
+// checkSeen fails for a field that no example sets: it would be missing from
+// the files, and nobody would see that Desktop does not know it.
+func (x *examples) checkSeen(t *testing.T) {
+	for typ, set := range x.seen {
+		for i, ok := range set {
+			f := typ.Field(i)
+			tag := f.Tag.Get("json")
+			switch {
+			case ok || (tag == "" && !f.Anonymous) || tag == "-":
+			case typ == reflect.TypeFor[helperipc.Response](): // no command writes a whole reply
+			case typ == reflect.TypeFor[policy.Resources]() && f.Name == "MaxPIDs": // policies cannot set it yet
+			default:
+				t.Errorf("no example sets %s.%s. Give it a value in json_examples_test.go", typ, f.Name)
+			}
+		}
+	}
+}
+
+func (x *examples) checkFiles(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join(testDir, "testdata/json/*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if name := strings.TrimSuffix(filepath.Base(p), ".json"); !x.files[name] {
+			t.Errorf("no command writes the example %s", name)
+		}
+	}
+}
+
+// answers runs a scripted daemon that sends one reply for each operation.
+func (x *examples) answers(t *testing.T, replies map[string]helperipc.Response) {
+	t.Helper()
+	x.note(reflect.ValueOf(x.vms()))
+	for _, r := range replies {
+		x.note(reflect.ValueOf(r))
+	}
+	scriptedDaemonLists(t, func(req helperipc.Request) helperipc.Response {
+		if r, ok := replies[req.Op]; ok {
+			return r
+		}
+		if req.Op == helperipc.OpList {
+			return helperipc.Response{VMs: x.vms()}
+		}
+		return helperipc.Response{Error: "unexpected operation " + req.Op}
+	}, true)
+}
+
+// home gives the test an empty home folder.
+func home(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	exampleRoots[dir] = exampleHome
+	t.Cleanup(func() { delete(exampleRoots, dir) })
+	return dir
+}
+
+// lists are the commands that only read the daemon.
+func (x *examples) lists(t *testing.T) {
+	home(t)
+	x.answers(t, map[string]helperipc.Response{
+		helperipc.OpInfo:         {Info: exampleDetail()},
+		helperipc.OpVaults:       {Vaults: exampleVaults()},
+		helperipc.OpDisks:        {Disks: exampleDisks()},
+		helperipc.OpImages:       {Images: exampleImages()},
+		helperipc.OpForwardCheck: {ForwardCode: proto.CodeOK},
+	})
+	x.run(t, "ps", 0, "ps", "-a", "-json")
+	x.run(t, "info", 0, "info", "-json", "@web")
+	x.run(t, "vault-ls", 0, "vault", "ls", "-json")
+	x.run(t, "disk-ls", 0, "disk", "ls", "-json")
+	x.run(t, "image-ls", 0, "image", "ls", "-json")
+	x.run(t, "forward-check", 0, "forward", "check", "-json", "@web", "8080")
+
+	was := listForwards
+	t.Cleanup(func() { listForwards = was })
+	rows := exampleForwards()
+	x.note(reflect.ValueOf(rows))
+	listForwards = func() ([]app.ForwardRow, error) { return rows, nil }
+	x.run(t, "forward-ls", 0, "forward", "ls", "-json")
+
+	scriptedDaemonLists(t, func(req helperipc.Request) helperipc.Response {
+		switch req.Op {
+		case helperipc.OpList:
+			return helperipc.Response{}
+		case helperipc.OpForwardCheck:
+			return helperipc.Response{ForwardCode: proto.CodeConnectFailed, Error: "nothing in web listens on port 8080"}
+		}
+		return helperipc.Response{Error: "there is no VM called web"}
+	}, true)
+	x.run(t, "ps-empty", 0, "ps", "-a", "-json")
+	x.run(t, "info-missing", 1, "info", "-json", "@web")
+	x.run(t, "forward-check-closed", 1, "forward", "check", "-json", "@web", "8080")
+}
+
+func exampleForwards() []app.ForwardRow {
+	return []app.ForwardRow{{Unit: "scuro-forward-web-8080.service", Name: "web", Port: "8080", State: "active", Listen: "127.0.0.1:18080",
+		Key: exampleHome + "/.config/scuro/forward-web-8080.key", NeedsKey: ptr(true)}}
+}
+
+func exampleDetail() *helperipc.VMDetail {
+	denied := helperipc.DeniedInfo{Code: "policy_denied", Kind: "egress", At: exampleTime - 10, Dest: "example.org:443", Reason: "no egress rule allows it"}
+	return &helperipc.VMDetail{Label: "Web server", SavedPolicyHash: hexOf("2"), SavedChanges: []string{"- egress to example.com:443"}, LastStream: &denied,
+		Live: true, VCPUs: 2, MemoryMiB: 1024, ScratchMiB: 1024, VaultMiB: 2048, Disk: "ephemeral", MaxPIDs: 512, Tier: "native",
+		GPUMode: "vfio", GPUDevices: []string{"0000:01:00.0"}, Volumes: []string{"models -> /models"},
+		Egress: []string{"example.com 443 [read-only]"}, Routes: []string{"db:5432"}, Listen: []string{"8080 <- host,api"},
+		Secrets: []string{"api-key -> api.example.com via Authorization"}, HostExec: true, ConnRate: "10/s, burst 20", InspectRPM: 60,
+		Budget: []string{"Upload 12 of 100 MiB"}, BudgetState: "ok", BudgetResets: "Midnight UTC", Denied: []helperipc.DeniedInfo{denied},
+		SecureChannel: "required", EndToEnd: "required", ScratchEnc: "required", VaultSeal: "required", BootTPM: "required", VRAMWipe: "required", Rollback: "required",
+		PolicyHash: hexOf("1")}
+}
+
+// host are the commands that read this host. Its state is made up here.
+func (x *examples) host(t *testing.T) {
+	dir := home(t)
+
+	x.compare(t, "version", 0, []string{"version", "-json"}, func(stdout, _ io.Writer) int {
+		build := exampleBuild("a")
+		x.note(reflect.ValueOf(build))
+		if err := writeVersionJSON(stdout, build); err != nil {
+			t.Fatal(err)
+		}
+		return 0
+	})
+
+	x.compare(t, "doctor", 1, []string{"doctor", "-json"}, func(stdout, stderr io.Writer) int {
+		return writeDoctorJSON(stdout, stderr, "Debian GNU/Linux 13 (trixie)", "6.12.57+deb13-amd64", []doctor.Result{
+			{Level: doctor.OK, Msg: "KVM is available"},
+			{Level: doctor.Warn, Msg: "mkosi is not installed", Hint: "Install it to build images", Group: doctor.ImageBuilds},
+			{Level: doctor.Bad, Msg: "the scuro daemon does not run", Hint: "Start it: systemctl start scuro"},
+		})
+	})
+	x.note(reflect.ValueOf(app.DoctorFinding{Level: "ok", Message: "m", Hint: "h", Group: "required"}))
+
+	items := []upgrade.Item{
+		{Component: upgrade.Programs, Name: "scuro", State: upgrade.Current, Installed: "0.1.0-alpha.1", Action: upgrade.NoAction},
+		{Component: upgrade.Images, Name: "debian", State: upgrade.Outdated, Installed: "Release 3", Available: "Release 4", Reason: "a newer build is in the package",
+			Action: upgrade.Install, WaitsFor: []string{"web"}},
+		{Component: upgrade.Machines, Name: "web", Label: "Web server", State: upgrade.Outdated, Reason: "it uses an older kernel", Action: upgrade.Restart, NeedsRestart: true},
+		{Component: upgrade.GPU, Name: "nvidia", State: upgrade.Outdated, Installed: "595.71.05", Available: "595.80", Action: upgrade.Manual,
+			Command: "scuro build nvidia", Note: "Build the driver volume"},
+		{Component: upgrade.Kernel, Name: "cpu", State: upgrade.Outdated, Installed: "6.18.15", Available: "6.18.20", Action: upgrade.Install},
+		{Component: upgrade.Images, Name: "own", State: upgrade.Unknown, Action: upgrade.NoAction, Note: "Its build file is not on this host"},
+	}
+	x.note(reflect.ValueOf(items))
+	x.note(reflect.ValueOf(app.UpgradeItem{Item: items[0], Ready: true}))
+	check := []string{"upgrade", "-check", "-json", "-offline"}
+	upgradeCheck := func(items []upgrade.Item) func(stdout, stderr io.Writer) int {
+		return func(stdout, stderr io.Writer) int {
+			u := &upgrader{o: upgradeOptions{json: true, offline: true}, out: stdout, err: stderr, plan: upgrade.Plan{Items: items}}
+			return u.check()
+		}
+	}
+	x.compare(t, "upgrade-check", upgradeExists, check, upgradeCheck(items))
+	x.compare(t, "upgrade-check-current", 0, check, upgradeCheck(items[:1]))
+
+	store := `{"version": 2, "peers": [
+	  {"name": "attic", "address": "192.0.2.10:7443", "fingerprint": "` + hexOf("f") + `", "paired_at": "2026-01-01T00:00:00Z"},
+	  {"name": "cellar", "fingerprint": "` + hexOf("0") + `", "paired_at": "2026-01-01T00:00:00Z"}]}`
+	peers := filepath.Join(dir, "peers")
+	if err := os.Mkdir(peers, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectFile(t, filepath.Join(peers, "peers.json"), store)
+	saved, err := peer.LoadStore(peers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.note(reflect.ValueOf(saved.Peers))
+	x.compare(t, "peer-ls", 0, []string{"peer", "ls", "-json"}, func(stdout, stderr io.Writer) int {
+		return peerLs(peers, []string{"-json"}, stdout, stderr)
+	})
+
+	data := x.report(t)
+	x.note(reflect.ValueOf(data))
+	x.compare(t, "report", 0, []string{"report", "-json"}, func(stdout, stderr io.Writer) int { return writeReportJSON(stdout, stderr, data, true) })
+	unread := &app.ReportData{User: "user", UID: 1000, Host: "workstation", At: time.Unix(exampleTime, 0),
+		Missing: []string{"VMs: the daemon does not answer"}, Unread: map[string]string{"Machines": "the daemon does not answer"}}
+	x.compare(t, "report-unread", 0, []string{"report", "-json"}, func(stdout, stderr io.Writer) int { return writeReportJSON(stdout, stderr, unread, true) })
+}
+
+func (x *examples) report(t *testing.T) *app.ReportData {
+	t.Helper()
+	installed, running := exampleBuild("a"), exampleBuild("b")
+	web, err := policy.Load(accessFile(t, "web"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := &app.ReportData{
+		User: "user", UID: 1000, Host: "workstation", At: time.Unix(exampleTime, 0),
+		Kernels: []app.KernelInfo{
+			{Release: 3, KeyID: hexOf("d")[:16], Kind: "cpu", Path: "/usr/share/scuro/kernel/vmlinuz-cpu", Version: "6.18.15-scuro-cpu", Label: "managed", SHA256: hexOf("b"), Built: exampleTime - 86400},
+			{Kind: "gpu", Path: "/usr/share/scuro/kernel/vmlinuz-gpu", Error: "not found"},
+			{Kind: "custom", Path: "/opt/kernel/vmlinuz", Label: "custom", Error: "not a kernel image"}},
+		Builds: []buildinfo.Component{
+			{Component: "daemon_router", Running: &running, Installed: &installed, Status: "different", SourceDiffers: true, Note: "Restart the service"},
+			{Component: "guest_agent", VM: "web", Running: &running, Installed: &installed, Status: "matching"}},
+		VMs: x.vms(), Images: exampleImages(), Vaults: exampleVaults(), Disks: exampleDisks(), Forwards: exampleForwards(),
+		Net: []helperipc.VMNet{
+			{Name: "web", Running: true, Owner: "user", E2E: true, Routes: []helperipc.NetRoute{{To: "db", Port: 5432}, {To: "gone", Port: 80}},
+				Remote: []helperipc.NetRemote{{Peer: "attic", VM: "files", Port: 445}}, HostPorts: []int{8123}, Internal: []string{"10.1.2.0/24", "10.2.3.0/24"}},
+			{Name: "db", Owner: "user", Listen: []helperipc.NetListen{{Port: 5432, From: []string{"api"}}}}},
+		Cards: []helperipc.GPUCard{
+			{Addr: "0000:01:00.0", ID: "10de:2484", Group: 1, Driver: "vfio-pci", State: helperipc.CardHeld, Holder: "model", Others: []string{"0000:01:00.1"}},
+			{Addr: "0000:02:00.0", ID: "10de:2204", Group: 2, Driver: "nvidia", State: helperipc.CardHost, HoldReason: "a host program uses it", Displays: []string{"DP-1"}, Problems: []string{"the desktop runs on this card"}}},
+		Secrets: []helperipc.TypedSecretInfo{{SecretInfo: helperipc.SecretInfo{Name: "api-key", OwnerUID: 1000, Bytes: 40, Set: exampleTime - 86400, Sealed: true, Locked: true, UsedBy: []string{"web"}},
+			Type: credential.APIKey, Schema: 1, Revision: 2, Fields: []string{"value"}}},
+		Policies: []app.PolFile{
+			{Path: exampleHome + "/.config/scuro/policies/web.json", Dir: "~/.config/scuro/policies", File: "web.json", Text: []byte("{}"), Pol: web, Writable: true},
+			{Path: exampleHome + "/.config/scuro/policies/broken.json", Dir: "~/.config/scuro/policies", File: "broken.json", Problems: []string{"version: use 1"}}},
+		Firewall: &firewall.Settings{RouterUID: 990, VMUIDFirst: 200000, VMUIDLast: 265535, HostPorts: []int{8123}, Internal: []string{"10.1.2.0/24", "10.2.0.0/16"}},
+		Missing:  []string{"Peers: the list cannot be read"},
+		Unread:   map[string]string{"Secrets": "the store is locked"},
+	}
+	return data
+}
+
+// changes are the commands that change VMs, with the reply of a daemon that
+// did the work.
+func (x *examples) changes(t *testing.T) {
+	dir := home(t)
+	webFile := filepath.Join(dir, "web.json")
+	writeProjectFile(t, webFile, readProjectFile(t, accessFile(t, "web")))
+	// A start has a new instance.
+	started := func(i int) helperipc.Response {
+		vm := x.vms()[i]
+		vm.State, vm.Instance, vm.LastInstance, vm.Started = helperipc.StateRunning, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "", exampleTime
+		return helperipc.Response{VMs: []helperipc.VMInfo{vm}}
+	}
+	const web, db = 0, 1
+	plan := &helperipc.StartPlan{Name: "db", Image: "debian", Release: 3, Kernel: "6.18.15-scuro-cpu", KernelSHA256: hexOf("b"), DriverVolume: "nvidia-595.71.05",
+		ImportedDiskSize: 8 << 30, VaultMiB: 2048, ExistingVaultMiB: 2048, Capacity: exampleCapacity()}
+	replies := map[string]helperipc.Response{
+		helperipc.OpStartPlan:  {StartPlan: plan},
+		helperipc.OpStartSaved: started(db),
+		helperipc.OpRestart:    started(web),
+		helperipc.OpStop:       {}, helperipc.OpPause: {}, helperipc.OpResume: {}, helperipc.OpRemove: {},
+		helperipc.OpCreate: {VMs: []helperipc.VMInfo{{Name: "file-server", Definition: "cccccccccccccccccccccccccccccccc", State: helperipc.StateStopped}}},
+		helperipc.OpLabel:  {VMs: []helperipc.VMInfo{{Name: "web", Label: "Front end"}}},
+		helperipc.OpVaults: {Vaults: []helperipc.VaultInfo{{Name: "db", MiB: 2048, Mode: helperipc.VaultSealed}}},
+		helperipc.OpDisks:  {Disks: []helperipc.DiskInfo{{Name: "db", Bytes: 8 << 30}}},
+		helperipc.OpNetwork: {Net: []helperipc.VMNet{
+			{Name: "web", Running: true, Routes: []helperipc.NetRoute{{To: "db", Port: 5432}}}, {Name: "db"}}},
+	}
+	x.answers(t, replies)
+	x.run(t, "start-dry-run", 0, "start", "-dry-run", "-json", "-instance", dbLastInstance, "-definition", dbDefinition, "@db")
+	x.run(t, "start", 0, "start", "-json", "-instance", dbLastInstance, "-definition", dbDefinition, "@db")
+	x.run(t, "restart", 0, "restart", "-json", "-instance", webInstance, "@web")
+	x.run(t, "stop", 0, "stop", "-json", "-instance", webInstance, "@web")
+	x.run(t, "pause", 0, "pause", "-json", "-instance", webInstance, "@web")
+	x.run(t, "resume", 0, "resume", "-json", "-instance", diskInstance, "@disk")
+	x.run(t, "rename", 0, "rename", "-json", "-definition", webDefinition, "--", "@web", "Front end")
+	x.run(t, "rm-dry-run", 0, "rm", "-dry-run", "-json", "-definition", dbDefinition, "@db")
+	x.run(t, "rm-dry-run-refused", 1, "rm", "-dry-run", "-json", "-definition", webDefinition, "@web")
+	x.run(t, "rm", 0, "rm", "-y", "-json", "-definition", dbDefinition, "@db")
+	x.compare(t, "cp", 0, []string{"cp", "-json", "-stdin-cancel", "-transport", "agent", "-instance", webInstance, "notes.txt", "@web:/tmp/"},
+		func(stdout, stderr io.Writer) int {
+			return copyResult(cpArgs{json: true}, "web", "agent", 0, stdout, stderr)
+		})
+
+	// A new VM. Scuro makes its hostname from the label.
+	fresh := func(change func(map[string]helperipc.Response)) {
+		t.Helper()
+		all := maps.Clone(replies)
+		all[helperipc.OpStartSaved] = helperipc.Response{VMs: []helperipc.VMInfo{{
+			Name: "file-server", Label: "File server", Definition: "cccccccccccccccccccccccccccccccc", Instance: "dddddddddddddddddddddddddddddddd",
+			OwnerUID: ptr(1000), Owner: "user", CID: 1004, PID: 4545, Image: "debian", Release: 3, Started: exampleTime, State: helperipc.StateRunning,
+			Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting, Spec: &helperipc.VMSpec{VCPUs: 1, MemoryMiB: 512, Routes: 1}}}}
+		created := *plan
+		created.Name, created.DriverVolume, created.ImportedDiskSize, created.VaultMiB, created.ExistingVaultMiB = "file-server", "", 0, 0, 0
+		all[helperipc.OpStartPlan] = helperipc.Response{StartPlan: &created}
+		if change != nil {
+			change(all)
+		}
+		x.answers(t, all)
+	}
+	fresh(nil)
+	x.run(t, "create-dry-run", 0, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-dry-run", "-hostname", "file-server", "--", "File server")
+	x.run(t, "create", 0, "create", "-json", "-from", webFile, "-image", "debian", "-hostname", "file-server", "--", "File server")
+	x.run(t, "create-start", 0, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-hostname", "file-server", "--", "File server")
+	x.run(t, "create-invalid", 1, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-hostname", "Not a hostname", "--", "File server")
+
+	fresh(func(all map[string]helperipc.Response) {
+		all[helperipc.OpStartSaved] = helperipc.Response{Error: "the image debian is not valid"}
+	})
+	x.run(t, "create-start-failed", 1, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-hostname", "file-server", "--", "File server")
+
+	fresh(func(all map[string]helperipc.Response) {
+		short := *all[helperipc.OpStartPlan].StartPlan
+		short.Capacity.Problems = []string{"The host has 512 MiB of free memory. This VM needs 1024 MiB"}
+		all[helperipc.OpStartPlan] = helperipc.Response{StartPlan: &short}
+	})
+	x.run(t, "create-dry-run-short", 1, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-dry-run", "-hostname", "file-server", "--", "File server")
+
+	plan.Capacity.Problems = []string{"The host has 512 MiB of free memory. This VM needs 1024 MiB"}
+	x.answers(t, replies)
+	x.run(t, "start-dry-run-short", 1, "start", "-dry-run", "-json", "-instance", dbLastInstance, "@db")
+}
+
+func exampleCapacity() fit.Assessment {
+	return fit.Assessment{GuestMemoryMiB: 1024, QEMUOverheadMiB: 128, AvailableMemoryKiB: 8 << 20, Problems: []string{},
+		Filesystems: []fit.Filesystem{{Measured: true, FreeBytes: 100 << 30, RequiredBytes: 1 << 30, ReserveBytes: 1 << 30,
+			Disks: []fit.Disk{{Dir: "/var/lib/scuro/scratch", Bytes: 1 << 30, What: "scratch disk"}}}}}
+}
+
+// policies are the commands that read, check and replace a policy.
+func (x *examples) policies(t *testing.T) {
+	dir := home(t)
+	full := x.policyFile(t, "full")
+	folder := filepath.Join(dir, ".config/scuro/policies")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"web.json": full, "gpu.json": x.policyFile(t, "gpu"), "disk.json": x.policyFile(t, "disk"), "broken.json": `{"version": 1, "name": "web"}`} {
+		writeProjectFile(t, filepath.Join(folder, name), text)
+	}
+	file := func(name string) string { return filepath.Join(folder, name) }
+	apply := &helperipc.ApplyResult{Live: true, Changes: []string{"+ egress to example.com:443 (full)", "- route to db:5432"}, Hash: hexOf("1"),
+		SavedDiffers: true, SavedChanges: []string{"+ egress to example.com:443 (full)"}, Base: "running " + hexOf("3")}
+	x.note(reflect.ValueOf(helperipc.ApplyResult{RequiresStop: true, Closed: 2, SaveFailed: true, SavedOnlyRemoves: true, OnlyRemoves: true}))
+	x.answers(t, map[string]helperipc.Response{
+		helperipc.OpPolicies: {Policies: []helperipc.VMPolicy{{Name: "web", Running: true, Text: full, Base: "b", SavedDiffers: true, SavedText: full, SavedBase: "s"}}},
+		helperipc.OpApply:    {Apply: apply},
+	})
+	x.run(t, "policy-check", 0, "policy", "check", "-json", file("web.json"))
+	x.run(t, "policy-check-invalid", 1, "policy", "check", "-json", file("broken.json"))
+	x.run(t, "policy-show-gpu", 0, "policy", "show", "-json", file("gpu.json"))
+	x.run(t, "policy-show-disk", 0, "policy", "show", "-json", file("disk.json"))
+	x.run(t, "policy-show-vm", 0, "policy", "show", "-json", "@web")
+	x.run(t, "policy-save", 0, "policy", "save", "-json", "@web", filepath.Join(dir, "web.json"))
+	base := x.run(t, "policy-apply-dry-run", 0, "policy", "apply", "-dry-run", "-json", "@web", file("web.json"))
+	x.run(t, "policy-apply", 0, "policy", "apply", "-y", "-json", "-base", base, "@web", file("web.json"))
+
+	x.answers(t, map[string]helperipc.Response{helperipc.OpApply: {Error: "the resources of a running VM cannot change", Apply: &helperipc.ApplyResult{RequiresStop: true}}})
+	x.run(t, "policy-apply-stop-first", 1, "policy", "apply", "-dry-run", "-json", "@web", file("web.json"))
+}
+
+// policyFile reads a policy of testdata/json/policies. Together they set
+// every field that a policy has.
+func (x *examples) policyFile(t *testing.T, name string) string {
+	t.Helper()
+	text := readProjectFile(t, filepath.Join(testDir, "testdata/json/policies", name+".json"))
+	p, err := policy.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	x.note(reflect.ValueOf(p))
+	return text
+}
+
+// projects are the commands that change a project, on a real daemon with the
+// stopped VMs web, api and db.
+func (x *examples) projects(t *testing.T) {
+	projectDaemon(t)
+	dir := os.Getenv("HOME")
+	exampleRoots[dir] = exampleHome
+	t.Cleanup(func() { delete(exampleRoots, dir) })
+	folder, err := app.PersonalProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := filepath.Join(folder, "site", app.ProjectFile)
+	x.run(t, "project-ls-empty", 0, "project", "ls", "-json")
+	x.run(t, "project-create", 0, "project", "create", "-json", "site")
+	x.run(t, "project-create-taken", 1, "project", "create", "-json", "site")
+	x.run(t, "project-ls-created", 0, "project", "ls", "-json")
+
+	// change reviews a change and then makes it.
+	change := func(op string, options []string, operands ...string) {
+		t.Helper()
+		args := func(options ...string) []string {
+			return slices.Concat([]string{"project", op, "-json"}, options, []string{site}, operands)
+		}
+		base := x.run(t, "project-"+op+"-dry-run", 0, args("-dry-run")...)
+		x.run(t, "project-"+op, 0, args(append(options, "-base", base)...)...)
+	}
+	x.run(t, "project-add-changed", 1, "project", "add", "-json", "-base", hexOf("e"), site, "@web")
+	change("add", nil, "@web")
+	projectRun(t, 0, "add", site, "@api")
+	projectRun(t, 0, "add", site, "@db")
+	x.run(t, "project-ls", 0, "project", "ls", "-json")
+	change("connect", nil, "@web", "@db", "5432")
+	change("disconnect", nil, "@web", "@db", "5432")
+
+	// A policy that was changed elsewhere no longer matches the project.
+	if rc := run([]string{"policy", "apply", "-y", "@db", accessFile(t, "db-host")}, io.Discard, io.Discard); rc != 0 {
+		t.Fatal("policy apply", rc)
+	}
+	x.run(t, "project-ls-review", 0, "project", "ls", "-json")
+	change("accept", nil)
+	change("remove", []string{"-y"}, "@api")
+	change("delete", []string{"-y"})
+
+	projectRun(t, 0, "create", "site")
+	x.run(t, "project-rename", 0, "project", "rename", "-json", site, "moved")
+	if err := os.MkdirAll(filepath.Join(folder, "broken"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectFile(t, filepath.Join(folder, "broken", app.ProjectFile), "{")
+	x.run(t, "project-ls-broken", 0, "project", "ls", "-json")
+
+	// A project can have policy files as members too.
+	files := filepath.Join(folder, "broken", app.ProjectFile)
+	writeProjectFile(t, files, `{"version": 1, "members": [{"name": "web", "file": "web.json"}, {"name": "gone", "file": "gone.json"}, {"name": "db"}],
+	  "routes": [{"from": "web", "to": "db", "port": 5432}, {"from": "gone", "to": "db", "port": 5432}], "host_exec": []}`)
+	writeProjectFile(t, filepath.Join(folder, "broken", "web.json"), readProjectFile(t, accessFile(t, "web-direct")))
+	x.run(t, "project-ls-files", 0, "project", "ls", "-json")
+}

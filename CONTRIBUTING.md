@@ -51,6 +51,8 @@ variables that change what the command does.
   website's dashboard demo (`internal/dashboard/testdata/demo-frames.json`) from the
   dashboard itself, drawn for a sample host. After a change to what the dashboard shows,
   `go test ./internal/dashboard -update` remakes both.
+- `internal/cli/testdata/json` has an example of each JSON reply that Scuro Desktop reads. After a
+  new field, `go test ./internal/cli -run TestJSONExamples -update` remakes them. It refuses to remove a field.
 
 ## Add or change a command
 

@@ -21,8 +21,12 @@ func versionCmd(args []string, stdout io.Writer) error {
 	if len(args) != 1 || args[0] != "-json" {
 		return buildinfo.VersionCommand(stdout, "scuro", args)
 	}
+	return writeVersionJSON(stdout, buildinfo.Current())
+}
+
+func writeVersionJSON(stdout io.Writer, build buildinfo.Identity) error {
 	return json.NewEncoder(stdout).Encode(struct {
 		buildinfo.Identity
 		Capabilities []string `json:"capabilities"`
-	}{buildinfo.Current(), capabilities})
+	}{build, capabilities})
 }

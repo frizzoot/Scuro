@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "model",
+  "image": {"name": "cuda", "min_tier": "native"},
+  "resources": {"vcpus": 4, "memory_mib": 8192, "vault_mib": 2048, "vault_seal": "off_insecure"},
+  "gpu": {"mode": "vfio", "card": "0000:01:00.0", "vram_wipe": "required", "driver": "auto"},
+  "network": {"listen": [{"port": 8000, "from": ["host"]}]},
+  "boot": {"kernel": "gpu"}
+}
