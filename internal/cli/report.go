@@ -72,15 +72,19 @@ func report(args []string, d app.ReportDeps, stdout, stderr io.Writer) int {
 		term.UIWarn(stderr, "%s", m)
 	}
 	if *asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(reportJSON(data, !*summary)); err != nil {
-			term.UIErr(stderr, "Cannot write the report: "+term.ErrText(err))
-			return 1
-		}
-		return 0
+		return writeReportJSON(stdout, stderr, data, !*summary)
 	}
 	writeReport(stdout, data, !*summary)
+	return 0
+}
+
+func writeReportJSON(stdout, stderr io.Writer, data *app.ReportData, detail bool) int {
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(reportJSON(data, detail)); err != nil {
+		term.UIErr(stderr, "Cannot write the report: "+term.ErrText(err))
+		return 1
+	}
 	return 0
 }
 

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "disk",
+  "image": {"name": "imported", "min_tier": "fullvm", "digests": ["sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]},
+  "resources": {"vcpus": 1, "memory_mib": 512},
+  "gpu": {"mode": "vfio", "devices": ["0000:01:00.0"]},
+  "network": {},
+  "boot": {"disk": "ephemeral"}
+}

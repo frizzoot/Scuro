@@ -33,26 +33,7 @@ func doctorCmd(args []string, stdout, stderr io.Writer) int {
 		res = append(res, peerLinkFindings()...)
 	}
 	if asJSON {
-		out := []app.DoctorFinding{} // a list in the JSON, also when it is empty
-		for _, r := range res {
-			level := "error"
-			switch r.Level {
-			case doctor.OK:
-				level = "ok"
-			case doctor.Warn:
-				level = "warning"
-			}
-			out = append(out, app.DoctorFinding{Level: level, Message: term.Sentence(term.Tidy(r.Msg)), Hint: term.Sentence(term.Tidy(r.Hint)), Group: app.DoctorGroupKey(r.GroupOf())})
-		}
-		if rc := writeJSONObject(stdout, stderr, map[string]any{
-			"os": osName(), "kernel": env.Kernel, "ok": doctor.Worst(res) != doctor.Bad, "findings": out,
-		}); rc != 0 {
-			return rc
-		}
-		if doctor.Worst(res) == doctor.Bad {
-			return 1
-		}
-		return 0
+		return writeDoctorJSON(stdout, stderr, osName(), env.Kernel, res)
 	}
 	fmt.Fprintf(stdout, "%s on %s\n", osName(), env.Kernel)
 	var group doctor.Group
@@ -156,4 +137,27 @@ func peerLinkFindings() []doctor.Result {
 		}
 	}
 	return out
+}
+
+func writeDoctorJSON(stdout, stderr io.Writer, system, kernel string, res []doctor.Result) int {
+	out := []app.DoctorFinding{} // a list in the JSON, also when it is empty
+	for _, r := range res {
+		level := "error"
+		switch r.Level {
+		case doctor.OK:
+			level = "ok"
+		case doctor.Warn:
+			level = "warning"
+		}
+		out = append(out, app.DoctorFinding{Level: level, Message: term.Sentence(term.Tidy(r.Msg)), Hint: term.Sentence(term.Tidy(r.Hint)), Group: app.DoctorGroupKey(r.GroupOf())})
+	}
+	if rc := writeJSONObject(stdout, stderr, map[string]any{
+		"os": system, "kernel": kernel, "ok": doctor.Worst(res) != doctor.Bad, "findings": out,
+	}); rc != 0 {
+		return rc
+	}
+	if doctor.Worst(res) == doctor.Bad {
+		return 1
+	}
+	return 0
 }

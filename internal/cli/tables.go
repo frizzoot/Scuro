@@ -213,9 +213,12 @@ func writeForwards(w io.Writer, rows []app.ForwardRow) {
 	term.PrintCols(w, []term.PsCol{*vm, *port, *st, *listen, *key}, nil)
 }
 
+// listForwards asks systemd for the background forwards. Tests replace it.
+var listForwards = app.ListForwards
+
 // forwardList is `scuro forward ls`.
 func forwardList(asJSON bool, stdout, stderr io.Writer) int {
-	rows, err := app.ListForwards()
+	rows, err := listForwards()
 	if err != nil {
 		term.UIErr(stderr, "Cannot list background forwards: "+term.ErrText(err), "Check the user session: systemctl --user status")
 		return 1
