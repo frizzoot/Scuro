@@ -1,0 +1,28 @@
+package cli
+
+import (
+	"encoding/json"
+	"io"
+
+	"scuro/internal/buildinfo"
+)
+
+// capabilities names the optional features of this Scuro, sorted, for a
+// program that must work with several versions, such as Scuro Desktop. Add a
+// name in the change that completes the feature, with its checks, and never
+// remove or reuse one. The list only tells a program what it can offer: each
+// command still checks everything itself.
+var capabilities = []string{}
+
+// versionCmd prints the build of this program. The list of features is not
+// part of buildinfo.Identity, because other versions of Scuro read that in the
+// messages of the daemon and the helper.
+func versionCmd(args []string, stdout io.Writer) error {
+	if len(args) != 1 || args[0] != "-json" {
+		return buildinfo.VersionCommand(stdout, "scuro", args)
+	}
+	return json.NewEncoder(stdout).Encode(struct {
+		buildinfo.Identity
+		Capabilities []string `json:"capabilities"`
+	}{buildinfo.Current(), capabilities})
+}

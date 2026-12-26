@@ -58,8 +58,10 @@ Every item passes on the release revision, or the candidate is not built.
 
 ## Steps
 
-1. Put the release version in `VERSION` on a clean revision and build the
-   [release archive](#build-the-release-archive) from it.
+1. Put the release version in `VERSION`, remove "(in development)" from its heading in
+   `CHANGELOG.md`, and put its tag in the commands of the guides. `go test ./docs` finds a
+   guide with another tag. Build the [release archive](#build-the-release-archive) from this
+   clean revision.
 2. Install the archive on a fresh KVM host and run the first-run check: install,
    the Debian machine's first start, ssh login and a clean stop. Write the result
    as `result.json` ([schema below](#first-run-evidence)).
@@ -96,6 +98,8 @@ Every item passes on the release revision, or the candidate is not built.
    Then tag the revision, make a draft release
    from the tag, download its assets, verify them, publish, and verify the download
    again while signed out.
+7. On `main`, put the next version with `-dev` in `VERSION`, such as `v0.1.0-alpha.3-dev`, and
+   add its heading with "(in development)" to `CHANGELOG.md`.
 
 ## First-run evidence
 

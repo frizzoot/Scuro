@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.0-alpha.2 (in development)
+
+- The source install uses the newest release. The `main` branch has the unfinished next
+  version, and `scuro version` says so with `-dev`.
+- `scuro version -json` lists the optional features of this Scuro in `capabilities`.
+
 ## v0.1.0-alpha.1
 
 This is the first preview.

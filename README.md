@@ -85,10 +85,14 @@ If tools are missing, it lists the packages to install.
 [Source quick start](docs/getting-started.md#quick-start-from-source)
 
 ```sh
-git clone https://github.com/frizzoot/Scuro.git &&
+git clone --branch v0.1.0-alpha.1 --depth 1 https://github.com/frizzoot/Scuro.git &&
 cd Scuro &&
 sh packaging/install.sh
 ```
+
+This installs the newest release. The `main` branch has the unfinished next version, and its
+guides can describe changes that are not released. Read the
+[guides of the release](https://github.com/frizzoot/Scuro/tree/v0.1.0-alpha.1/docs) instead.
 
 ### Start your first VM
 

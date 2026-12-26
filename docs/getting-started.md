@@ -179,10 +179,13 @@ needs network access. On a host without one, use a [package](#quick-start-from-a
 ### 2. Install Scuro
 
 ```sh
-git clone https://github.com/frizzoot/Scuro.git &&
+git clone --branch v0.1.0-alpha.1 --depth 1 https://github.com/frizzoot/Scuro.git &&
 cd Scuro &&
 sh packaging/install.sh
 ```
+
+This gets the newest release. Git reports a "detached HEAD" state, which is normal for a release.
+The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.1`.
 
 The installer asks for your sudo password when it needs it, so do not put `sudo` in front.
 The installer checks the host and builds the programs. It compiles and signs the `cpu` guest kernel.
@@ -433,7 +436,17 @@ For a source or standalone install, use the uninstaller above.
 
 ### Switch installers
 
-Use the same installer for updates. Source installs use `/usr/local` and write
+Use the same installer for updates. For a source install, stop your VMs and run this in the
+Scuro folder. Set `release` to the tag of the new [release](https://github.com/frizzoot/Scuro/releases):
+
+```sh
+release='REPLACE_WITH_RELEASE_TAG' &&
+git fetch --depth 1 origin tag "$release" &&
+git checkout "$release" &&
+sh packaging/install.sh
+```
+
+Source installs use `/usr/local` and write
 units to `/etc/systemd/system`. Those units take precedence over the package's
 units, so remove the old programs and units when switching.
 
