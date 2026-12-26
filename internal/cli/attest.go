@@ -13,10 +13,95 @@ import (
 
 var attestUsage = usageOf("attest")
 
+var signedBoot = app.SignedBoot // tests replace it
+
+// attestResult is what the check found, in parts that prove different things.
+type attestResult struct {
+	Quote attestQuote `json:"quote"`
+	Image attestImage `json:"image"`
+	Host  attestHost  `json:"host"`
+}
+
+// attestQuote is the record of the boot, signed by the virtual TPM.
+type attestQuote struct {
+	Instance string      `json:"instance"`
+	Verified bool        `json:"verified"` // no problems
+	Problems []string    `json:"problems"`
+	Index    int         `json:"pcr_index"`
+	PCR      string      `json:"pcr"`
+	Events   []tpm.Event `json:"events"`
+}
+
+// attestImage compares that record with the signed image and kernel.
+type attestImage struct {
+	Result   string   `json:"result"`
+	Problems []string `json:"problems"`
+	Name     string   `json:"name"`
+	Manifest string   `json:"manifest"`
+	// Kernel is the kind that boot.kernel in the policy selects, "" for the
+	// kernel of the image.
+	Kernel       string `json:"kernel"`
+	KernelSHA256 string `json:"kernel_sha256"`
+}
+
+// attestHost is what the host says now. The TPM did not sign it.
+type attestHost struct {
+	Policy      string `json:"policy"`
+	KeyExchange string `json:"key_exchange"`
+}
+
+// attestImage.Result values.
+const (
+	imageMatched = "matched"
+	imageFailed  = "failed"
+	imageSkipped = "skipped" // -quote-only, or the record is not to be trusted
+)
+
+func checkAttestation(a *helperipc.Attestation, quoteOnly bool) attestResult {
+	r := attestResult{
+		Quote: attestQuote{Instance: a.Instance, Problems: []string{}, Index: tpm.PCR, PCR: a.PCR, Events: a.Events},
+		Image: attestImage{Result: imageSkipped, Problems: []string{}, Name: a.Image, Manifest: a.Manifest, Kernel: a.KernelKind, KernelSHA256: a.KernelSHA256},
+		Host:  attestHost{Policy: a.Policy, KeyExchange: a.ChannelKeyExchange},
+	}
+	if r.Quote.Events == nil {
+		r.Quote.Events = []tpm.Event{}
+	}
+	if !a.Verified {
+		r.Quote.Problems = append(r.Quote.Problems, a.Problem)
+		return r
+	}
+	r.Quote.Problems = append(r.Quote.Problems, app.CheckEventOrder(a.Events)...)
+	r.Quote.Verified = len(r.Quote.Problems) == 0
+	if quoteOnly {
+		return r
+	}
+	r.Image.Result = imageMatched
+	if p := app.ImageProblems(a, signedBoot); len(p) > 0 {
+		r.Image.Result, r.Image.Problems = imageFailed, p
+	}
+	return r
+}
+
+func (r attestResult) status() int {
+	if r.Quote.Verified && r.Image.Result != imageFailed {
+		return 0
+	}
+	return 1
+}
+
 func attestCmd(args []string, stdout, stderr io.Writer) int {
-	quickOnly := false
-	if len(args) == 2 && args[0] == "-quote-only" {
-		quickOnly, args = true, args[1:]
+	quoteOnly, asJSON := false, false
+	for len(args) > 1 {
+		switch args[0] {
+		case "-quote-only":
+			quoteOnly = true
+		case "-json", "--json":
+			asJSON = true
+		default:
+			fmt.Fprint(stderr, attestUsage)
+			return 2
+		}
+		args = args[1:]
 	}
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		fmt.Fprint(stderr, attestUsage)
@@ -37,6 +122,18 @@ func attestCmd(args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, "The daemon sent no result")
 		return 1
 	}
+	r := checkAttestation(a, quoteOnly)
+	if asJSON {
+		if rc := writeJSONObject(stdout, stderr, map[string]any{"name": name, "quote": r.Quote, "image": r.Image, "host": r.Host}); rc != 0 {
+			return rc
+		}
+		return r.status()
+	}
+	writeAttestation(stdout, stderr, name, a, r)
+	return r.status()
+}
+
+func writeAttestation(stdout, stderr io.Writer, name string, a *helperipc.Attestation, r attestResult) {
 	fmt.Fprintf(stdout, "Measurements of %s in TPM PCR %d\n", name, tpm.PCR)
 	rows := make([][2]string, 0, len(a.Events)+1)
 	for _, e := range a.Events {
@@ -51,7 +148,7 @@ func attestCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if !a.Verified {
 		term.UIErr(stderr, "Attestation failed: "+a.Problem, "Do not trust this VM. Stop it and look at: scuro logs "+name)
-		return 1
+		return
 	}
 	group := a.ChannelKeyExchange
 	if group == "" {
@@ -61,24 +158,15 @@ func attestCmd(args []string, stdout, stderr io.Writer) int {
 	term.UIRows(stdout, [2]string{"Quote", "Fresh"}, [2]string{"Signed by", "TPM key of " + name},
 		[2]string{"Signature", "ECDSA P-256"}, [2]string{"Measurements", "Match"}, [2]string{"Key exchange", group})
 
-	problems := app.CheckEventOrder(a.Events)
-	if quickOnly {
+	switch {
+	case r.Image.Result == imageSkipped:
 		term.UIWarn(stderr, "The image comparison was skipped. The TPM record was verified, but not that the VM started a signed image")
-	} else {
-		problems = append(problems, app.ImageProblems(a, app.SignedBoot)...)
-		if len(problems) == 0 {
-			against := "Verified the root filesystem and kernel against the signed image"
-			if a.KernelKind != "" {
-				against = "Verified the root filesystem against the signed image, and the kernel against the signed " + a.KernelKind + " kernel"
-			}
-			term.UIOK(stdout, "%s", against)
-		}
+	case r.status() == 0 && a.KernelKind != "":
+		term.UIOK(stdout, "Verified the root filesystem against the signed image, and the kernel against the signed %s kernel", a.KernelKind)
+	case r.status() == 0:
+		term.UIOK(stdout, "Verified the root filesystem and kernel against the signed image")
 	}
-	for _, p := range problems {
+	for _, p := range append(r.Quote.Problems, r.Image.Problems...) {
 		term.UIErr(stderr, p)
 	}
-	if len(problems) > 0 {
-		return 1
-	}
-	return 0
 }

@@ -45,7 +45,7 @@ func imagesPull(args []string, stdout, stderr io.Writer) int {
 // imagesManage handles `scuro image rm` and `scuro image prune`.
 func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	sub, args := args[0], args[1:]
-	yes, bound := false, false
+	yes, bound, dryRun, asJSON := false, false, false, false
 	manifest := ""
 	var names []string
 	reasons := map[string]string{} // why prune removes an image
@@ -55,6 +55,10 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		switch {
 		case a == "-y" || a == "-yes":
 			yes = true
+		case sub == "prune" && (a == "-dry-run" || a == "--dry-run"):
+			dryRun = true
+		case sub == "prune" && (a == "-json" || a == "--json"):
+			asJSON = true
 		case sub == "rm" && !bound && flagName == "-manifest":
 			if !inline && i+1 < len(args) {
 				i++
@@ -69,7 +73,7 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		}
 	}
 	// An empty or malformed digest is refused: it must never mean any build.
-	if bound && (len(names) != 1 || !validManifestDigest(manifest)) {
+	if bound && (len(names) != 1 || !validManifestDigest(manifest)) || dryRun && yes || asJSON && !dryRun {
 		fmt.Fprint(stderr, imagesUsage)
 		return 2
 	}
@@ -82,6 +86,13 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		}
 		names = app.PruneCandidates(list)
 		reasons = imageProblems(list)
+		if asJSON && (len(names) == 0 || len(names) < len(list)) {
+			return writePruneJSON(stdout, stderr, list, reasons)
+		}
+		if len(names) == 0 && dryRun {
+			term.UIOK(stdout, "Every image can start. There is nothing to remove")
+			return 0
+		}
 		if len(names) == 0 {
 			term.UIOK(stdout, "Every image can start. Nothing was removed")
 			return 0
@@ -90,6 +101,10 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 			term.UIErr(stderr, "every installed image is unusable, which points to a problem with the signing keys rather than old images",
 				"check /etc/scuro/image-keys, or remove images one by one with: scuro image rm NAME")
 			return 1
+		}
+		if dryRun {
+			fmt.Fprint(stdout, imageRemovalText(names, reasons))
+			return 0
 		}
 	default:
 		fmt.Fprint(stderr, imagesUsage)
@@ -132,6 +147,23 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		return 1
 	}
 	return 0
+}
+
+// writePruneJSON lists the images that a prune removes. A program can remove
+// each one with scuro image rm -manifest, which refuses another build.
+func writePruneJSON(stdout, stderr io.Writer, list []helperipc.ImageInfo, reasons map[string]string) int {
+	type prunable struct {
+		Name     string `json:"name"`
+		Manifest string `json:"manifest"` // "" when it cannot be read
+		Reason   string `json:"reason"`
+	}
+	var out []prunable
+	for _, im := range list {
+		if im.Error != "" {
+			out = append(out, prunable{im.Name, im.Manifest, reasons[im.Name]})
+		}
+	}
+	return writeJSON(stdout, stderr, "images", out)
 }
 
 // imageProblems says for each image why it cannot start, "" when it can.

@@ -12,7 +12,9 @@ import (
 // name in the change that completes the feature, with its checks, and never
 // remove or reuse one. The list only tells a program what it can offer: each
 // command still checks everything itself.
-var capabilities = []string{}
+var capabilities = []string{
+	"attest.json", // scuro attest -json
+}
 
 // versionCmd prints the build of this program. The list of features is not
 // part of buildinfo.Identity, because other versions of Scuro read that in the

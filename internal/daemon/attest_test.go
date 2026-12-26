@@ -39,7 +39,7 @@ func TestAttestSaysWhatTheHostStarted(t *testing.T) {
 	if r.Error != "" || r.Attest == nil {
 		t.Fatalf("%+v", r)
 	}
-	if a := r.Attest; !a.Verified || a.Image != "base" || a.Manifest != "sha256:aa" || a.KernelSHA256 != "bb" || a.KernelKind != "gpu" || a.Policy != p.Hash() {
+	if a := r.Attest; !a.Verified || a.Instance != "one" || a.Image != "base" || a.Manifest != "sha256:aa" || a.KernelSHA256 != "bb" || a.KernelKind != "gpu" || a.Policy != p.Hash() {
 		t.Errorf("the reply is %+v", a)
 	}
 

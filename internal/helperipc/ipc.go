@@ -972,6 +972,8 @@ type Attestation struct {
 	Problem  string      `json:"problem,omitempty"` // why not, when not Verified
 	Events   []tpm.Event `json:"events,omitempty"`
 	PCR      string      `json:"pcr,omitempty"` // hex, the value the events replay to
+	// Instance is the boot that made the quote. The daemon fills it in.
+	Instance string `json:"instance,omitempty"`
 	// Image, Manifest and KernelSHA256 are the image build and the kernel that
 	// the host started this boot with, as in VMInfo. KernelKind is "" when the
 	// kernel comes with the image, else the kind that the policy selects
