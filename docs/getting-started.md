@@ -109,10 +109,10 @@ version has not started yet, because it can change the saved data:
 | Fedora | `sudo dnf reinstall ./FILE` |
 | Arch Linux | `sudo pacman -U ./FILE` |
 
-If the install says that a file such as `/etc/scuro/kernel-keys/scuro-release.pub` is empty or damaged, it does
-not replace that file, because an administrator may have removed the trust. It prints the command that trusts
-the key again and the command that removes it. Run one of them, then install again. An empty key from a first
-install that did not finish is written again without a question.
+If the install says that a file such as `/etc/scuro/kernel-keys/scuro-release.pub` is empty or damaged, or that
+its folder is missing, it does not put the key back, because an administrator may have removed the trust. It
+prints the command that trusts the key again and the command that leaves it out. Run one of them, then install
+again. A first install that did not finish is completed without a question.
 
 ## Quick start from the archive
 

@@ -157,8 +157,9 @@ re-sign your images.
 
 To trust another builder, check their public key through a channel you trust, then put
 their `.pub` file in `/etc/scuro/image-keys/` as root under a name of its own (never
-overwrite an existing key). To revoke a key, delete its file. Images it signed stop
-starting at once.
+overwrite an existing key). To revoke a key, delete its file and keep the folder. Images it
+signed stop starting at once. This also works for the Scuro release key, `scuro-release.pub`:
+an upgrade does not put it back.
 
 ### Limit a key to some image names
 

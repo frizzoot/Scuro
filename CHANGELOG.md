@@ -21,6 +21,8 @@
 - `scuro vault rm -id ""` is refused, as in `scuro disk rm`.
 - A power cut or a full disk during an install leaves no empty files in `/etc/scuro`.
   The next install repairs a release key that an unfinished first install left empty.
+- An install does not trust the Scuro release keys again if their folder in `/etc/scuro`
+  was deleted on a host that already uses them. It asks what to do.
 - When a package install did not finish, `scuro start` and `scuro doctor` say so and how
   to go on.
 - When background forwards cannot be read, `scuro forward ls`, `scuro report` and the

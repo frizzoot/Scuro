@@ -12,6 +12,8 @@ root-owned, without group/other write access or symlinks. Use the Scuro hybrid p
 public keys. An optional `scope cpu gpu` line limits it to those kinds. Image signatures cannot pass as kernel release signatures.
 Use 0755 for these dedicated public-key directories and 0644 for public keys, so
 ordinary users can verify status, previews and builds. Keep private keys elsewhere.
+To stop trusting a publisher, delete its `.pub` file and keep the folder. An upgrade
+does not put a deleted key back, not even the one of the Scuro releases.
 No image signing key is trusted implicitly. A trusted signature establishes who
 published these bytes. It does not establish boot qualification or which CVEs the
 release fixes. Use the publisher's release notes to decide whether to adopt it.
