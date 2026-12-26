@@ -7,7 +7,7 @@ import (
 
 func base() Config {
 	return Config{
-		QEMU: "/usr/bin/qemu-system-x86_64", Name: "gpu-service", CID: 3, VCPUs: 4, MemoryMiB: 8192,
+		Arch: "amd64", QEMU: "/usr/bin/qemu-system-x86_64", Name: "gpu-service", CID: 3, VCPUs: 4, MemoryMiB: 8192,
 		Kernel: "/var/lib/scuro/images/vmlinuz", RootImage: "/var/lib/scuro/images/base.raw",
 		Verity:    Verity{DataBlocks: 2560, RootHash: strings.Repeat("ab", 32), Salt: "-"},
 		Scratch:   "/var/lib/scuro/vms/gpu-service/scratch.raw",
@@ -254,7 +254,7 @@ func TestArgvPeerDisk(t *testing.T) {
 
 func diskBase() Config {
 	return Config{
-		QEMU: "/usr/bin/qemu-system-x86_64", Name: "imported", CID: 4, VCPUs: 2, MemoryMiB: 2048,
+		Arch: "amd64", QEMU: "/usr/bin/qemu-system-x86_64", Name: "imported", CID: 4, VCPUs: 2, MemoryMiB: 2048,
 		Disk: "/var/lib/scuro/disks/imported/disk.raw", DiskBus: DiskVirtio,
 		QMPSocket: "/run/scuro/vms/imported/qmp.sock", ConsoleLog: "/var/log/scuro/imported.console",
 	}

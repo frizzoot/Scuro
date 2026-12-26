@@ -317,7 +317,7 @@ func TestSandboxSpec(t *testing.T) {
 	s := &Server{cfg: Config{TrustCallerOwnedFiles: true, SandboxRoot: "/run/scuro-helper/sandbox-root", KVMGid: 108, DevVFIO: "/dev/vfio"}}
 	r := &running{runDir: "/run/scuro-helper/vms/a", qmp: "/run/scuro-helper/vms/a/qmp.sock", vfio: []string{"/dev/vfio/1"}}
 	c := vm.Config{
-		QEMU: "/usr/bin/qemu-system-x86_64", Name: "a", CID: 1000, VCPUs: 2, MemoryMiB: 512,
+		Arch: "amd64", QEMU: "/usr/bin/qemu-system-x86_64", Name: "a", CID: 1000, VCPUs: 2, MemoryMiB: 512,
 		Kernel: "/var/lib/scuro/images/a/kernel", RootImage: "/var/lib/scuro/images/a/root.img",
 		Verity:     vm.Verity{DataBlocks: 1, RootHash: strings.Repeat("a", 64), Salt: "-"},
 		Scratch:    "/var/lib/scuro/vms/a/scratch.raw",

@@ -1,15 +1,16 @@
 // Package vm builds the QEMU command line for one Scuro VM.
 //
-// The machine is a minimal q35 with -nodefaults: a virtio-blk root disk
+// The machine is minimal, with -nodefaults: a virtio-blk root disk
 // (data and dm-verity hash tree in one image), an optional scratch disk,
 // vhost-vsock, an optional set of VFIO devices behind one PCIe root port,
 // and a serial console written to a file. No NIC, no display, no USB, no
 // host filesystem sharing. Every device gets a fixed PCI address so the
 // guest sees the same /dev/vdX names on every boot.
 //
-// q35 is used for every VM rather than the microvm machine type: VFIO needs
-// PCIe, and one code path is easier to audit. microvm for CPU-only guests
-// can come back once boot time and footprint are measured on real hardware.
+// What differs between x86-64 and 64-bit ARM is in machine.go. On x86-64, q35
+// is used for every VM rather than the microvm machine type: VFIO needs PCIe,
+// and one code path is easier to audit. microvm for CPU-only guests can come
+// back once boot time and footprint are measured on real hardware.
 package vm
 
 import (
@@ -45,7 +46,10 @@ type Volume struct {
 // Config is everything needed to start one VM. The privileged helper fills
 // it from a validated policy and paths it chose itself.
 type Config struct {
-	QEMU      string // absolute path to qemu-system-x86_64
+	// Arch is the architecture of the guest and the host, as Go names it.
+	// Empty: the one that this program was built for. Only tests set it.
+	Arch      string
+	QEMU      string // absolute path to the program that QEMUProgram names
 	Name      string
 	CID       uint32
 	VCPUs     int
@@ -189,7 +193,7 @@ func (c *Config) cmdline() string {
 		mounts = append(mounts, v.Name+":"+v.Mount)
 	}
 	args := []string{
-		"console=ttyS0",
+		"console=" + c.machine().console,
 		"panic=-1",
 		// Warnings and errors only: quiet enough for a fast boot, but a
 		// failing driver or a hang still leaves a trace in the console log.
@@ -303,7 +307,7 @@ func (c *Config) Argv() ([]string, error) {
 		"-no-user-config",
 		"-no-reboot",
 		"-display", "none",
-		"-machine", "q35,accel=kvm,smm=off,vmport=off",
+		"-machine", c.machine().options,
 		"-cpu", "host",
 		"-smp", strconv.Itoa(c.VCPUs),
 		"-m", strconv.Itoa(c.MemoryMiB) + "M",
@@ -348,11 +352,11 @@ func (c *Config) Argv() ([]string, error) {
 	}
 	if c.TPMSocket != "" {
 		// swtpm, a separate sandboxed process, holds the TPM; QEMU only
-		// relays commands to it. tpm-tis works with SeaBIOS and Linux alike.
+		// relays commands to it.
 		a = append(a,
 			"-chardev", "socket,id=chrtpm,path="+c.TPMSocket,
 			"-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
-			"-device", "tpm-tis,tpmdev=tpm0",
+			"-device", c.machine().tpm+",tpmdev=tpm0",
 		)
 	}
 	for i, v := range c.Volumes {
@@ -418,6 +422,9 @@ func (c *Config) consoleChardev() string {
 
 func (c *Config) validate() error {
 	var errs []error
+	if err := c.supported(); err != nil {
+		errs = append(errs, fmt.Errorf("vm: %w", err))
+	}
 	// QEMU splits option values on ',', so a comma in any path would let it
 	// inject options. Newlines and quotes have no business in these paths.
 	paths := map[string]string{"qemu": c.QEMU, "qmp socket": c.QMPSocket, "console log": c.ConsoleLog}

@@ -12,7 +12,7 @@ func alpha1Configs() map[string]*Config {
 	hash := func(s string) string { return strings.Repeat(s, 32) }
 	image := func(name string) *Config {
 		return &Config{
-			QEMU: "/usr/bin/qemu-system-x86_64", Name: name, CID: 10000, VCPUs: 2, MemoryMiB: 2048,
+			Arch: "amd64", QEMU: "/usr/bin/qemu-system-x86_64", Name: name, CID: 10000, VCPUs: 2, MemoryMiB: 2048,
 			Kernel: "/var/lib/scuro/images/.pins/vm-1/vmlinuz", RootImage: "/var/lib/scuro/images/.pins/vm-1/root.raw",
 			Verity:       Verity{DataBlocks: 51200, RootHash: hash("ab"), Salt: hash("cd")},
 			QMPSocket:    "/run/scuro/vms/" + name + "/qmp.sock",

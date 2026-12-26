@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -36,7 +37,15 @@ func TestCardState(t *testing.T) {
 	}
 }
 
+// needsGPUs skips a test where the helper refuses every GPU policy.
+func needsGPUs(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("VMs of this architecture have no GPU")
+	}
+}
+
 func TestGPUStartCleanRefusalReleasesGuard(t *testing.T) {
+	needsGPUs(t)
 	s := testServer(t)
 	writeImage(t, s.cfg.ImagesDir, goodManifest)
 	s.cfg.ImageKeysDir, s.cfg.NoTPM = t.TempDir(), true
@@ -110,6 +119,7 @@ func TestGPUStartCleanRefusalReleasesGuard(t *testing.T) {
 // A card that VMs cannot use is refused whether the policy names the card or
 // its functions, and also when the policy turns the memory wipe off.
 func TestStartRefusesAnUnsupportedCard(t *testing.T) {
+	needsGPUs(t)
 	s := testServer(t)
 	sys := t.TempDir()
 	s.cfg.Sysfs = gpu.Sysfs(sys)
