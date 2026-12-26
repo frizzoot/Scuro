@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -452,12 +454,47 @@ func parseShow(out string) map[string]string {
 	return start
 }
 
+// ErrNoUserSession: background forwards run in the systemd user session of an
+// account, which only a direct login has.
+var ErrNoUserSession = errors.New("this login has no systemd user session")
+
+var systemctl = "/usr/bin/systemctl" // tests replace it
+
+// userSystemctl returns what systemctl says of the user's own units. The error
+// has the reason in words, because systemctl itself only fails with status 1.
+func userSystemctl(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, systemctl, append([]string{"--user"}, args...)...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
+	if err == nil {
+		return string(out), nil
+	}
+	if ctx.Err() != nil {
+		return "", errors.New("the systemd user session does not answer")
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", errors.New("systemctl is not installed")
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return "", err
+	}
+	said, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n")
+	switch {
+	case strings.Contains(said, "Failed to connect to"), strings.Contains(said, "XDG_RUNTIME_DIR"):
+		return "", ErrNoUserSession
+	case said != "":
+		return "", errors.New(term.Clean(said))
+	}
+	return "", fmt.Errorf("systemctl failed: %w", err)
+}
+
 func ListForwardUnits(ctx context.Context) ([]ForwardRow, error) {
-	out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "--user", "list-units", "scuro-forward-*", "--all", "--plain", "--no-pager", "--no-legend").Output()
+	out, err := userSystemctl(ctx, "list-units", "scuro-forward-*", "--all", "--plain", "--no-pager", "--no-legend")
 	if err != nil {
 		return nil, err
 	}
-	return ParseForwardUnits(string(out)), nil
+	return ParseForwardUnits(out), nil
 }
 
 // forwardListLimit is how long the user's systemd may take to list the forwards.
@@ -469,24 +506,18 @@ func ListForwards() ([]ForwardRow, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), forwardListLimit)
 	defer cancel()
 	rows, err := ListForwardUnits(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			err = errors.New("the user session of systemd does not answer")
-		}
-		return nil, err
+	if err != nil || len(rows) == 0 {
+		return rows, err
 	}
-	if len(rows) == 0 {
-		return rows, nil
-	}
-	argv := []string{"--user", "show", "-p", "Id", "-p", "ExecStart", "--"}
+	argv := []string{"show", "-p", "Id", "-p", "ExecStart", "--"}
 	for _, r := range rows {
 		argv = append(argv, r.Unit)
 	}
-	out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", argv...).Output()
+	out, err := userSystemctl(ctx, argv...)
 	if err != nil {
 		return rows, nil // the list without the addresses
 	}
-	start := parseShow(string(out))
+	start := parseShow(out)
 	for i := range rows {
 		rows[i].ReadExecStart(start[rows[i].Unit])
 	}
