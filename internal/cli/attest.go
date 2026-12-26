@@ -25,14 +25,16 @@ type attestResult struct {
 // attestQuote is the record of the boot, signed by the virtual TPM.
 type attestQuote struct {
 	Instance string      `json:"instance"`
-	Verified bool        `json:"verified"` // no problems
+	Verified bool        `json:"verified"` // signed, fresh and in the right order
 	Problems []string    `json:"problems"`
 	Index    int         `json:"pcr_index"`
 	PCR      string      `json:"pcr"`
 	Events   []tpm.Event `json:"events"`
 }
 
-// attestImage compares that record with the signed image and kernel.
+// attestImage compares that record with the signed image and kernel. It is a
+// comparison of its own: a record that is not verified can match too, and then
+// proves nothing.
 type attestImage struct {
 	Result   string   `json:"result"`
 	Problems []string `json:"problems"`
@@ -54,7 +56,7 @@ type attestHost struct {
 const (
 	imageMatched = "matched"
 	imageFailed  = "failed"
-	imageSkipped = "skipped" // -quote-only, or the record is not to be trusted
+	imageSkipped = "skipped" // -quote-only, or the TPM did not sign the record
 )
 
 func checkAttestation(a *helperipc.Attestation, quoteOnly bool) attestResult {
@@ -146,8 +148,13 @@ func writeAttestation(stdout, stderr io.Writer, name string, a *helperipc.Attest
 	if a.Policy != "" {
 		term.UINote(stdout, "The policy row is the rule set that the router holds now. It is not part of the quote")
 	}
-	if !a.Verified {
-		term.UIErr(stderr, "Attestation failed: "+a.Problem, "Do not trust this VM. Stop it and look at: scuro logs "+name)
+	if !r.Quote.Verified {
+		for _, p := range r.Quote.Problems {
+			term.UIErr(stderr, "Attestation failed: "+p, "Do not trust this VM. Stop it and look at: scuro logs "+name)
+		}
+		for _, p := range r.Image.Problems {
+			term.UIErr(stderr, p)
+		}
 		return
 	}
 	group := a.ChannelKeyExchange
@@ -161,12 +168,13 @@ func writeAttestation(stdout, stderr io.Writer, name string, a *helperipc.Attest
 	switch {
 	case r.Image.Result == imageSkipped:
 		term.UIWarn(stderr, "The image comparison was skipped. The TPM record was verified, but not that the VM started a signed image")
-	case r.status() == 0 && a.KernelKind != "":
+	case r.Image.Result == imageFailed:
+		for _, p := range r.Image.Problems {
+			term.UIErr(stderr, p)
+		}
+	case a.KernelKind != "":
 		term.UIOK(stdout, "Verified the root filesystem against the signed image, and the kernel against the signed %s kernel", a.KernelKind)
-	case r.status() == 0:
+	default:
 		term.UIOK(stdout, "Verified the root filesystem and kernel against the signed image")
-	}
-	for _, p := range append(r.Quote.Problems, r.Image.Problems...) {
-		term.UIErr(stderr, p)
 	}
 }
