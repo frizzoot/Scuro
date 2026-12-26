@@ -89,10 +89,30 @@ If a service fails during setup, check `sudo journalctl -u scuro-firewall -u scu
 A package upgrade keeps the selected kernel, the images and the VMs. `scuro upgrade` brings
 them up to date with the new version ([Upgrading](upgrade.md)).
 
-An incomplete upgrade can leave VM admission blocked. Check `scuro version`
-and `scuro report -summary` for installed and running versions. After fixing the
-problem, retry the same package install to release the upgrade guard. Debian and Ubuntu can also
-finish an unpacked installation with `sudo dpkg --configure scuro`.
+### A package install that did not finish
+
+A full disk, a power cut or an interrupted package manager can stop an install in the middle. Then nobody
+knows which files are new, so Scuro starts no VM until the install is complete. `scuro start` and
+`scuro doctor` say "A Scuro package install is not finished". VMs, vaults and settings stay as they are.
+
+1. Correct the problem that the package manager printed. For example, free some disk space.
+2. Run the same install command again. On Debian and Ubuntu, `sudo dpkg --configure scuro` is enough if the
+   package was already unpacked.
+3. Run `scuro doctor`. `scuro version` and `scuro report -summary` show the installed and the running version.
+
+To go back to the version that was installed before, install its package file instead. Do this only if the new
+version has not started yet, because it can change the saved data:
+
+| Host | Command |
+|---|---|
+| Debian or Ubuntu | `sudo apt install --reinstall --allow-downgrades ./FILE` |
+| Fedora | `sudo dnf reinstall ./FILE` |
+| Arch Linux | `sudo pacman -U ./FILE` |
+
+If the install says that a file such as `/etc/scuro/kernel-keys/scuro-release.pub` is empty or damaged, it does
+not replace that file, because an administrator may have removed the trust. It prints the command that trusts
+the key again and the command that removes it. Run one of them, then install again. An empty key from a first
+install that did not finish is written again without a question.
 
 ## Quick start from the archive
 

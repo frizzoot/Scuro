@@ -110,6 +110,9 @@ it can continue without a backup. In a script, use `-no-backup`.
 
 ## After a failure
 
+If the install of the package itself stopped, see
+[A package install that did not finish](getting-started.md#a-package-install-that-did-not-finish).
+
 Scuro stops at the first component that fails. If that is a vault, the vaults of the other stopped VMs are
 still upgraded. Scuro lists the components that it upgraded, and those stay. Run the same command again to
 continue. A second run compares the versions again, so it does not build or install a component that is

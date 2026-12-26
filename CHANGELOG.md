@@ -5,6 +5,14 @@
 - The source install uses the newest release. The `main` branch has the unfinished next
   version, and `scuro version` says so with `-dev`.
 - `scuro version -json` lists the optional features of this Scuro in `capabilities`.
+- Scuro keeps the image build that an encrypted vault needs, also for a restored vault
+  whose VM has not started yet. Before, `scuro upgrade`, `scuro build` and
+  `scuro image rm` could delete that build. The vault then opened only with a saved copy.
+- `scuro vault rm -id ""` is refused, as in `scuro disk rm`.
+- A power cut or a full disk during an install leaves no empty files in `/etc/scuro`.
+  The next install repairs a release key that an unfinished first install left empty.
+- When a package install did not finish, `scuro start` and `scuro doctor` say so and how
+  to go on.
 
 ## v0.1.0-alpha.1
 

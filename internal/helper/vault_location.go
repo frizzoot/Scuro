@@ -173,7 +173,10 @@ func (s *Server) vaultDir(name string) string {
 // through the daemon. Claim the same stopped-VM exclusion as backup/restore.
 func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 	base := s.cfg.VaultDir
-	if !policy.ValidName(q.Name) || !filepath.IsAbs(base) || q.Owner < 0 || helperipc.UpgradeInProgress() {
+	if err := helperipc.HostChange(); err != nil {
+		return "", fmt.Errorf("vault: %w", err)
+	}
+	if !policy.ValidName(q.Name) || !filepath.IsAbs(base) || q.Owner < 0 {
 		return "", errors.New("vault: invalid name, owner or host state")
 	}
 	if q.Create && (q.MiB < 16 || int64(q.MiB) > vaultbackup.MaxDisk>>20) {
@@ -300,8 +303,8 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if helperipc.UpgradeInProgress() {
-		return "", errors.New("vault: host upgrade in progress")
+	if err := helperipc.HostChange(); err != nil {
+		return "", fmt.Errorf("vault: %w", err)
 	}
 	// External data is durable before the single atomic selection change.
 	// If interrupted, an unselected copy can remain but cannot take over.

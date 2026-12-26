@@ -11,6 +11,8 @@ import (
 // builder all start from these, so they are named once here.
 const (
 	PeerSetupMarker      = "/run/scuro-peer-setup"
+	SourceMarker         = "/run/scuro-upgrade-source"  // packaging/install.sh
+	PackageMarker        = "/run/scuro-upgrade-package" // packaging/nfpm/scripts/preinstall.sh
 	OpBuildInfo          = "build-info"
 	OpUpgradeCheck       = "upgrade-check"
 	DefaultImagesDir     = "/var/lib/scuro/images"
@@ -52,13 +54,39 @@ func HostProgram(name string) string {
 	return "/usr/local/bin/" + name
 }
 
-// UpgradeInProgress reports whether a host installer has stopped admission.
-// The markers live directly under root-owned /run and span service restarts.
-func UpgradeInProgress() bool {
-	for _, path := range []string{PeerSetupMarker, "/run/scuro-upgrade-source", "/run/scuro-upgrade-package"} {
-		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-			return true
-		}
+// InstallRunning returns why no VM may start while an installer replaces
+// Scuro's programs, or nil. The markers live directly under root-owned /run and
+// span service restarts. An installer that was cut off leaves its marker,
+// because nobody knows then which files it replaced. So say how to go on.
+func InstallRunning() error { return installRunning(marked) }
+
+// HostChange is InstallRunning, and also covers a change of the peering setting.
+func HostChange() error { return hostChange(marked) }
+
+// UpgradeInProgress reports whether a host change has stopped admission.
+func UpgradeInProgress() bool { return HostChange() != nil }
+
+func marked(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func installRunning(marked func(string) bool) error {
+	switch {
+	case marked(PackageMarker):
+		return errors.New("a Scuro package install is not finished. Wait for it, or run the same install again. See scuro help guide getting-started")
+	case marked(SourceMarker):
+		return errors.New("the Scuro installer is not finished. Wait for it, or run it again")
 	}
-	return false
+	return nil
+}
+
+func hostChange(marked func(string) bool) error {
+	if err := installRunning(marked); err != nil {
+		return err
+	}
+	if marked(PeerSetupMarker) {
+		return errors.New("a change of the peering setting is not finished. Wait for it, then retry")
+	}
+	return nil
 }

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"scuro/internal/helperipc"
 )
 
 // fakeHost builds a directory tree that looks like a capable host.
@@ -381,6 +383,22 @@ func TestExplicitPeerChecksBeforePairing(t *testing.T) {
 	for _, want := range []string{"not started with peers on", "firewall refresh is inactive", "cannot load the peer identity key"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("missing warning %q in:\n%s", want, w)
+		}
+	}
+}
+
+// An installer that was cut off blocks every start, so doctor says it first.
+func TestUnfinishedInstall(t *testing.T) {
+	for marker, want := range map[string]string{
+		helperipc.PackageMarker: "A Scuro package install is not finished. VMs cannot start",
+		helperipc.SourceMarker:  "The Scuro installer is not finished. VMs cannot start",
+	} {
+		e := fakeHost(t)
+		if err := os.MkdirAll(filepath.Join(e.Root, marker), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if rs := Run(e); rs[0].Level != Bad || rs[0].Msg != want || !strings.Contains(rs[0].Hint, "again") || rs[0].GroupOf() != Required {
+			t.Errorf("%s: doctor says %+v", marker, rs[0])
 		}
 	}
 }

@@ -188,9 +188,13 @@ func (d *Daemon) upgradeStep(sv SavedVM, text, step, upgradeID string) error {
 		hreq.TrustKey = chansec.EncodePin(d.ID.Public)
 	}
 	d.mu.Lock()
-	if helperipc.UpgradeInProgress() || d.hostStops[sv.Name] != 0 {
+	if err := helperipc.HostChange(); err != nil {
 		d.mu.Unlock()
-		return errors.New("an upgrade or stop is in progress. Retry after it finishes")
+		return err
+	}
+	if d.hostStops[sv.Name] != 0 {
+		d.mu.Unlock()
+		return errors.New("a stop of this VM is in progress. Retry after it finishes")
 	}
 	// The controls and the definition can have changed since the command began.
 	err = d.executionAllowed(sv.Owner)

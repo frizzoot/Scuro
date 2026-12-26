@@ -37,10 +37,11 @@ QEMU=$(trusted_tool qemu-system-x86_64) || fail "qemu-system-x86_64 was not foun
 NFT=$(trusted_tool nft) || fail "nft was not found in a root-owned system directory"
 setup_unit_settings "$SCURO_UID" "$KVM_GID" "$QEMU" "$NFT" || fail "Could not write the unit settings in /etc/scuro"
 
-TMP=$(mktemp -d /etc/scuro/.package.XXXXXXXX)
+rm -rf -- "$ETC"/.package.*  # left behind by an install that was cut off
+TMP=$(mktemp -d "$ETC/.package.XXXXXXXX")
 trap 'rm -rf -- "$TMP"' EXIT
 setup_release_keys "$SHARE/keys/kernel-scuro-release.pub" "$SHARE/keys/image-scuro-release.pub" >/dev/null ||
-  fail "Could not trust the Scuro release keys"
+  fail "The Scuro release keys in $ETC are not ready"
 
 # On first install, allow the person who ran the package manager through sudo.
 setup_users "$SCURO" "${SUDO_UID:-0}" || exit 1
@@ -107,7 +108,11 @@ if [ -d "$SYSTEMD_DIR" ]; then
 else
   note "When services start on the target host, verify the installed image with: sudo scuro image check debian"
 fi
-# Data that a source or archive install kept belongs to the package from now on.
+# A package manager does not always wait until its files are on the disk.
+sync -f /usr/bin "$ETC" /var/lib/scuro ||
+  fail "Could not write the installed files to the disk. Check the disk, then retry the same package install"
+# Data that a source or archive install kept belongs to the package from now on. This
+# record also says that the install was finished, so it comes last.
 setup_owner package || fail "Could not write /etc/scuro/installer"
 if [ -d /run/scuro-upgrade-package ]; then
   rmdir /run/scuro-upgrade-package
