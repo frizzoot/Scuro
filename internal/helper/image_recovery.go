@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -173,19 +174,43 @@ func (s *Server) pinReferences() func(imagework.Record) string {
 	}
 }
 
+// releaseImagePin ends the use of a build by a VM that has stopped. The build
+// stays while a vault needs it, once: as a kept pin that no longer depends on
+// the VM or on this run of the host.
 func (s *Server) releaseImagePin(pin *imagework.Dir) {
 	if pin == nil {
 		return
 	}
 	s.imageWorkMu.Lock()
 	defer s.imageWorkMu.Unlock()
-	why := s.pinReferences()(pin.Record)
-	if why != "" {
-		pin.Close()
-		s.log.Warn("retained image pin", "path", pin.Path, "reason", why)
-	} else if err := pin.Remove(); err != nil {
-		s.log.Warn("could not remove image pin", "path", pin.Path, "err", err)
+	remove := func() {
+		if err := pin.Remove(); err != nil {
+			s.log.Warn("could not remove image pin", "path", pin.Path, "err", err)
+		}
 	}
+	why := s.pinReferences()(pin.Record)
+	if why == "" {
+		remove()
+		return
+	}
+	defer pin.Close()
+	if left, err := groupPopulated(s.cfg.CgroupRoot, pin.Record.Group); err != nil || left {
+		s.log.Warn("retained image pin", "path", pin.Path, "reason", why)
+		return
+	}
+	root := s.cfg.requireRoot()
+	copies, err := samePins(s.cfg.ImagesDir, pin.Path, pin.Record.Digest, root)
+	if err == nil && slices.ContainsFunc(copies, func(p string) bool { return imagework.IsKept(p, root) }) {
+		s.pinUse.Lock()
+		remove()
+		s.pinUse.Unlock()
+		return
+	}
+	if err := pin.Keep(); err != nil {
+		s.log.Warn("could not mark image pin as kept", "path", pin.Path, "err", err)
+		return
+	}
+	s.log.Info("kept image build", "path", pin.Path, "reason", why)
 }
 
 // recoverImages never touches installed images, signing trust, vault files or

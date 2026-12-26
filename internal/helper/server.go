@@ -172,11 +172,14 @@ type Server struct {
 
 	// imageWorkMu precedes mu; cleanup must not hold mu during filesystem walks.
 	imageWorkMu sync.Mutex
-	mu          sync.Mutex
-	vms         map[string]*running
-	slots       []bool
-	holds       map[string]string
-	gpus        map[string]string // PCI address -> VM name
+	// pinUse is held for reading while a start finds the build of a vault and
+	// links it, and for writing while a pin that is there twice goes away.
+	pinUse sync.RWMutex
+	mu     sync.Mutex
+	vms    map[string]*running
+	slots  []bool
+	holds  map[string]string
+	gpus   map[string]string // PCI address -> VM name
 	// consoles names, for each VM name, the boot that wrote the console log
 	// there. It outlives the boot, so that its last text can still be read.
 	consoles map[string]consoleBoot

@@ -3,14 +3,17 @@ package helper
 import (
 	"archive/tar"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"scuro/internal/helperipc"
 	"scuro/internal/imagepublish"
 	"scuro/internal/imagesig"
+	"scuro/internal/imagework"
 	"scuro/internal/vaultbackup"
 )
 
@@ -238,5 +241,132 @@ func TestRemoveImageSaysWhatStays(t *testing.T) {
 	}
 	if r := remove(s); r.Error != "" || r.ImageKept || keptBuilds(t, s) != 0 {
 		t.Fatalf("a damaged build: %+v", r)
+	}
+}
+
+// An image with another name can have the same manifest. Its signature is for
+// that name, so a kept copy of it does not open the vault.
+func TestSameManifestUnderAnotherName(t *testing.T) {
+	keys := []imagesig.PublicKey{testKey.pub}
+	for way, change := range map[string]func(*Server) error{
+		"replace": func(s *Server) error { return replaceImage(t, s, releaseManifest("2")) },
+		"sign":    signAgain,
+		"remove":  removeInstalled,
+	} {
+		t.Run(way, func(t *testing.T) {
+			s, img := restoredVault(t)
+			other := filepath.Join(s.cfg.ImagesDir, "other")
+			if err := os.CopyFS(other, os.DirFS(filepath.Join(s.cfg.ImagesDir, "base"))); err != nil {
+				t.Fatal(err)
+			}
+			sig := imagesig.Sign(testKey.priv, "other", []byte(releaseManifest("1")))
+			if err := os.WriteFile(filepath.Join(other, "manifest.sig"), sig, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			build, err := LoadImage(s.cfg.ImagesDir, "other", false, keys)
+			if err != nil || build.ManifestDigest != img.ManifestDigest {
+				t.Fatalf("the two images differ: %v", err)
+			}
+			pin, err := keepBuild(s.cfg.ImagesDir, "other", build, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pin.Close()
+			// The publisher has no trust now, and gets it back later.
+			trusted := filepath.Join(s.cfg.ImageKeysDir, "test.pub")
+			if way == "remove" {
+				if err := os.Rename(trusted, trusted+".off"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := change(s); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.loadVaultBootImage("base", img.ManifestDigest, keys); err != nil {
+				t.Fatalf("the vault has lost its build: %v", err)
+			}
+			if _, err := s.loadVaultBootImage("other", img.ManifestDigest, keys); err != nil {
+				t.Fatalf("the other image has lost its build: %v", err)
+			}
+		})
+	}
+}
+
+// VMs that stop leave one copy of a build that a vault needs. It depends on the
+// vault only, so it also goes after a restart of the host.
+func TestStoppedVMsLeaveOneKeptBuild(t *testing.T) {
+	keys := []imagesig.PublicKey{testKey.pub}
+	s, img := restoredVault(t)
+	pin := func(vm string) *imagework.Dir {
+		t.Helper()
+		build, err := s.loadVaultBootImage("base", img.ManifestDigest, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := pinNativeImage(s.cfg.ImagesDir, "base", filepath.Join(s.cfg.CgroupRoot, "scuro-test-none", vm), build, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	first, second := pin("one"), pin("two")
+	s.releaseImagePin(first)
+	if !imagework.IsKept(first.Path, false) || keptBuilds(t, s) != 2 {
+		t.Fatalf("%d builds after the first stop", keptBuilds(t, s))
+	}
+	s.releaseImagePin(second)
+	s.releaseImagePin(pin("three"))
+	if _, err := os.Stat(second.Path); err == nil || keptBuilds(t, s) != 1 {
+		t.Fatalf("%d builds after all stops", keptBuilds(t, s))
+	}
+	if err := replaceImage(t, s, releaseManifest("2")); err != nil || keptBuilds(t, s) != 1 {
+		t.Fatalf("%d builds after the new image: %v", keptBuilds(t, s), err)
+	}
+	if r := s.recoverImages(""); r.Error != "" || keptBuilds(t, s) != 1 {
+		t.Fatalf("cleanup removed a build that a vault needs: %+v", r)
+	}
+	if _, err := s.loadVaultBootImage("base", img.ManifestDigest, keys); err != nil {
+		t.Fatal(err)
+	}
+	setVaultBuild(t, s, "sha256:"+strings.Repeat("0", 64))
+	if r := s.recoverImages(""); r.Error != "" || keptBuilds(t, s) != 0 {
+		t.Fatalf("cleanup left a build that no vault needs: %+v", r)
+	}
+}
+
+// VMs start and stop while the image is replaced. No start loses its build
+// between the search and the link, and the vault can always open.
+func TestStartsStopsAndNewImages(t *testing.T) {
+	keys := []imagesig.PublicKey{testKey.pub}
+	s, img := restoredVault(t)
+	var wg sync.WaitGroup
+	for vm := range 4 {
+		wg.Go(func() {
+			for range 40 {
+				s.pinUse.RLock()
+				build, err := s.loadVaultBootImage("base", img.ManifestDigest, keys)
+				if err != nil {
+					s.pinUse.RUnlock()
+					t.Error(err)
+					return
+				}
+				d, err := pinNativeImage(s.cfg.ImagesDir, "base", filepath.Join(s.cfg.CgroupRoot, "scuro-test-none", fmt.Sprint(vm)), build, false)
+				s.pinUse.RUnlock()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				s.releaseImagePin(d)
+			}
+		})
+	}
+	for release := 2; release < 12; release++ {
+		if err := replaceImage(t, s, releaseManifest(fmt.Sprint(release))); err != nil {
+			t.Error(err)
+		}
+	}
+	wg.Wait()
+	if _, err := s.loadVaultBootImage("base", img.ManifestDigest, keys); err != nil {
+		t.Fatal(err)
 	}
 }

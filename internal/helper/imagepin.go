@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -88,6 +89,10 @@ func keepBuild(images, name string, img *Image, root bool) (*imagework.Dir, erro
 // start keeps its build itself, so this is for a vault that was restored and
 // never started. If it cannot be told what a vault needs, the build is kept.
 //
+// A build that is kept already is enough only with the same signature: images
+// with different names can have the same manifest, and a vault opens only with
+// the build that was signed for its image.
+//
 // The signature is not checked here: a key that the host does not trust now
 // can be trusted again. A build with missing or damaged files is not kept,
 // because it opens no vault.
@@ -113,24 +118,46 @@ func KeepForVault(images, vaults, name string, root bool) (kept bool, err error)
 	if err != nil {
 		return false, nil
 	}
-	pins := filepath.Join(images, ".pins")
-	ents, err := os.ReadDir(pins)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	copies, err := samePins(images, dir, build, root)
+	if err != nil {
 		return false, err
 	}
-	for _, e := range ents {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), imagework.Pin) {
-			continue
-		}
-		if _, err := buildFiles(filepath.Join(pins, e.Name()), build, root); err == nil {
-			return true, nil // from a VM or an earlier replacement
-		}
+	if len(copies) > 0 {
+		return true, nil // from a VM or an earlier replacement
 	}
 	pin, err := keepBuild(images, name, img, root)
 	if err != nil {
 		return false, fmt.Errorf("helper: an encrypted vault needs the installed build of %s, and it could not be kept: %w", name, err)
 	}
 	return true, pin.Close()
+}
+
+// samePins lists the complete pins of the signed build in dir: the same manifest
+// with the same signature. dir itself is not in the list.
+func samePins(images, dir, build string, root bool) ([]string, error) {
+	pins := filepath.Join(images, ".pins")
+	ents, err := os.ReadDir(pins)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	sig, err := readOwned(filepath.Join(dir, "manifest.sig"), imagesig.MaxSignatureFile, root)
+	if err != nil {
+		return nil, err
+	}
+	var same []string
+	for _, e := range ents {
+		pin := filepath.Join(pins, e.Name())
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), imagework.Pin) || pin == dir {
+			continue
+		}
+		if s, err := readOwned(filepath.Join(pin, "manifest.sig"), imagesig.MaxSignatureFile, root); err != nil || !bytes.Equal(s, sig) {
+			continue
+		}
+		if _, err := buildFiles(pin, build, root); err == nil {
+			same = append(same, pin)
+		}
+	}
+	return same, nil
 }
 
 // buildFiles finds the files of the native build in dir. It refuses another

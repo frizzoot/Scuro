@@ -14,6 +14,8 @@
 - Scuro keeps the image build that an encrypted vault needs, also for a restored vault
   whose VM has not started yet. Before, `scuro upgrade`, `scuro build` and
   `scuro image rm` could delete that build. The vault then opened only with a saved copy.
+  Each start of a VM with an encrypted vault also left one more entry for its image build.
+  Now one stays for each build that a vault needs.
 - The guest kernels have the protections of Linux against processor flaws such as Spectre
   and Meltdown. They were missing in v0.1.0-alpha.1: a program without root rights
   could possibly read other memory of the same VM. The host does not depend on them.

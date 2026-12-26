@@ -16,6 +16,8 @@ import (
 
 	"scuro/internal/helperipc"
 	"scuro/internal/imagepublish"
+	"scuro/internal/imagesig"
+	"scuro/internal/imagework"
 	"scuro/internal/trust"
 )
 
@@ -30,27 +32,9 @@ func manifestDigest(data []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// findBuild returns the directory holding the build of image with this
-// manifest digest: the installed image, or a build the helper kept.
-func findBuild(imagesDir, image, digest string) (string, error) {
-	dirs := []string{filepath.Join(imagesDir, image)}
-	pins, _ := filepath.Glob(filepath.Join(imagesDir, ".pins", "vm-*"))
-	for _, dir := range append(dirs, pins...) {
-		f, err := os.Open(filepath.Join(dir, "manifest.json"))
-		if err != nil {
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(f, 64<<10+1))
-		f.Close()
-		if err == nil && len(data) <= 64<<10 && manifestDigest(data) == digest {
-			return dir, nil
-		}
-	}
-	return "", fmt.Errorf("the image build the vault is sealed to (%s, %s) is not on this host", image, digest)
-}
-
 // SaveVaultImage writes the build of image with this manifest digest to the
-// new file out. An existing file is never overwritten.
+// new file out. An existing file is never overwritten. Only a build with a
+// signature that this host trusts is saved: another one opens no vault.
 func SaveVaultImage(image, digest, out string) error {
 	if !helperipc.ValidImageName(image) {
 		return fmt.Errorf("invalid image name %q", image)
@@ -62,9 +46,13 @@ func SaveVaultImage(image, digest, out string) error {
 	if lock != nil {
 		defer lock.Close()
 	}
-	dir, err := findBuild(helperipc.DefaultImagesDir, image, digest)
+	keys, err := imagesig.LoadDir(helperipc.DefaultImageKeysDir, nil)
 	if err != nil {
 		return err
+	}
+	dir, _, err := imagework.SignedBuild(helperipc.DefaultImagesDir, image, digest, keys)
+	if err != nil {
+		return fmt.Errorf("cannot save the image build that the vault is sealed to (%s, %s): %w", image, digest, err)
 	}
 	return saveBundle(dir, digest, out)
 }

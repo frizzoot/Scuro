@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -105,6 +106,9 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 			return info, err
 		}
 	}
+	s.pinUse.RLock()
+	pinned := sync.OnceFunc(s.pinUse.RUnlock)
+	defer pinned()
 	var img *Image
 	if boot != nil {
 		img, err = s.loadVaultBootImage(image, boot.ManifestDigest, keys)
@@ -137,6 +141,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 			}
 		}()
 	}
+	pinned()
 	// After the pin: it keeps the image's own files, and the store keeps
 	// the selected kernel's generation.
 	kernelSHA, driverVolume := boot.Parts()
