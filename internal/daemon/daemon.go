@@ -654,13 +654,25 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			return fail(fmt.Errorf("%s is not running", req.Name))
 		}
 		// The guest answers in its own time, so no lock is held. The boot is
-		// named, and only its key can make a quote that passes.
+		// named, and only its key can make a quote that passes. What the host
+		// started is asked for the same boot, because the installed image and
+		// the selected kernel can be newer.
+		booted, up, err := d.helperVM(req.Name)
+		if err != nil {
+			return fail(err)
+		}
+		if !up || booted.Instance != v.Instance {
+			return fail(fmt.Errorf("%s stopped or restarted", req.Name))
+		}
 		a, err := d.Attest(req.Name, v.Instance)
 		if err != nil {
 			return fail(err)
 		}
-		if v.Pol() != nil && a != nil {
-			a.Policy = v.Pol().Hash()
+		if a != nil {
+			a.Image, a.Manifest, a.KernelSHA256 = booted.Image, booted.Manifest, booted.KernelSHA256
+			if p := v.Pol(); p != nil {
+				a.Policy, a.KernelKind = p.Hash(), p.Boot.Kernel
+			}
 		}
 		return helperipc.Response{Attest: a}
 	case helperipc.OpGPUs:

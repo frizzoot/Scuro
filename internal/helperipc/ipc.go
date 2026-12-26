@@ -972,6 +972,14 @@ type Attestation struct {
 	Problem  string      `json:"problem,omitempty"` // why not, when not Verified
 	Events   []tpm.Event `json:"events,omitempty"`
 	PCR      string      `json:"pcr,omitempty"` // hex, the value the events replay to
+	// Image, Manifest and KernelSHA256 are the image build and the kernel that
+	// the host started this boot with, as in VMInfo. KernelKind is "" when the
+	// kernel comes with the image, else the kind that the policy selects
+	// (boot.kernel). The daemon fills them in. They are not part of the quote.
+	Image        string `json:"image,omitempty"`
+	Manifest     string `json:"manifest,omitempty"`
+	KernelSHA256 string `json:"kernel_sha256,omitempty"`
+	KernelKind   string `json:"kernel_kind,omitempty"`
 	// Policy is the hash of the policy the router holds for the VM now
 	// (policy.Policy.Hash). The daemon fills it in; it is a name for the rules,
 	// not part of the quote.

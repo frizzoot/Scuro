@@ -5,6 +5,9 @@
 - The source install uses the newest release. The `main` branch has the unfinished next
   version, and `scuro version` says so with `-dev`.
 - `scuro version -json` lists the optional features of this Scuro in `capabilities`.
+- `scuro attest` compares a VM with the image build and the kernel that it started. Before,
+  it reported a wrong kernel for a healthy VM whose policy sets `boot.kernel`, such as a
+  GPU VM, and a wrong image after the image was replaced while the VM ran.
 - Scuro keeps the image build that an encrypted vault needs, also for a restored vault
   whose VM has not started yet. Before, `scuro upgrade`, `scuro build` and
   `scuro image rm` could delete that build. The vault then opened only with a saved copy.

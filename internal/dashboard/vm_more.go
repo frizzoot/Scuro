@@ -98,7 +98,7 @@ func (m *dashModel) vmMoreKey(r rune, v helperipc.VMInfo) (act *app.DashAction, 
 			// A quote makes the guest's TPM sign something: more than looking.
 		default:
 			return m.start(&app.DashAction{Req: helperipc.Request{Op: opAttest, Name: v.Name}, Local: true,
-				Argv: []string{v.Image}, Busy: "attesting " + name, Done: "Attested " + name,
+				Busy: "attesting " + name, Done: "Attested " + name,
 				Tgt: app.Target{Name: v.Name, State: st, Pid: v.PID}}), true
 		}
 		return nil, true
@@ -108,7 +108,7 @@ func (m *dashModel) vmMoreKey(r rune, v helperipc.VMInfo) (act *app.DashAction, 
 
 // attestVerdict words the outcome of an attestation for the status line. The
 // image comparison is not skipped: when it cannot be made, that is a failure.
-func attestVerdict(name string, a *helperipc.Attestation, image string, signed func(string) (string, string, error)) (string, bool) {
+func attestVerdict(name string, a *helperipc.Attestation, signed func(*helperipc.Attestation) (string, string, error)) (string, bool) {
 	if a == nil {
 		return "The daemon sent no result", false
 	}
@@ -116,7 +116,7 @@ func attestVerdict(name string, a *helperipc.Attestation, image string, signed f
 		return "Attestation of " + term.Clean(name) + " failed: " + term.Clean(a.Problem), false
 	}
 	problems := app.CheckEventOrder(a.Events)
-	problems = append(problems, app.ImageProblems(a.Events, image, signed)...)
+	problems = append(problems, app.ImageProblems(a, signed)...)
 	if len(problems) > 0 {
 		return "Attestation of " + term.Clean(name) + " failed: " + term.Clean(problems[0]), false
 	}
@@ -124,7 +124,7 @@ func attestVerdict(name string, a *helperipc.Attestation, image string, signed f
 }
 
 // runAttest asks the daemon for the quote and checks it, as `scuro attest`.
-func runAttest(be app.Backend, name, image string) (string, bool, error) {
+func runAttest(be app.Backend, name string) (string, bool, error) {
 	resp, err := be(helperipc.Request{Op: helperipc.OpAttest, Name: name})
 	if err != nil {
 		return "", false, err
@@ -132,6 +132,6 @@ func runAttest(be app.Backend, name, image string) (string, bool, error) {
 	if resp.Error != "" {
 		return "", false, errors.New(resp.Error)
 	}
-	msg, ok := attestVerdict(name, resp.Attest, image, app.SignedImage)
+	msg, ok := attestVerdict(name, resp.Attest, app.SignedBoot)
 	return msg, ok, nil
 }

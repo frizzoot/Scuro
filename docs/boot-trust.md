@@ -11,7 +11,9 @@ It prints the measurements, then confirms two things:
 - **Verified the TPM quote.** The record is fresh (a new random nonce every time), signed by this VM's own TPM key, and the
   TPM's register matches the record entry by entry.
 - **Verified the root filesystem and kernel.** The dm-verity root hash and kernel hash in the record are the
-  ones in the installed image's signed manifest.
+  ones in the signed manifest of the image build that the VM started. After an image update, a VM that still
+  runs is compared with the earlier build. When the policy sets `boot.kernel`, the kernel must be a signed
+  `cpu` or `gpu` kernel of the host.
 
 The `policy` row is the hash of the policy the policy router holds for the VM right now. It names the rules, so you
 can compare two VMs or check that a policy file is the one in force. The TPM did not sign it, and `policy apply` changes

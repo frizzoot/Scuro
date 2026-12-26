@@ -61,16 +61,16 @@ func TestCloneAndEditLabel(t *testing.T) {
 
 func TestAttestVerdict(t *testing.T) {
 	events := []tpm.Event{{Name: "cmdline", Value: "x"}, {Name: "start", Value: "y"}}
-	okImg := func(string) (string, string, error) { return "", "", nil }
-	if msg, ok := attestVerdict("web", nil, "base", okImg); ok || msg == "" {
+	okImg := func(*helperipc.Attestation) (string, string, error) { return "", "", nil }
+	if msg, ok := attestVerdict("web", nil, okImg); ok || msg == "" {
 		t.Error("no result must fail")
 	}
-	if msg, ok := attestVerdict("web", &helperipc.Attestation{Problem: "bad signature"}, "base", okImg); ok || !strings.Contains(msg, "bad signature") {
+	if msg, ok := attestVerdict("web", &helperipc.Attestation{Problem: "bad signature"}, okImg); ok || !strings.Contains(msg, "bad signature") {
 		t.Errorf("unverified: %q", msg)
 	}
 	// A quote that verifies but whose image cannot be compared is a failure,
 	// not an "ok" about a check that was not made.
-	if msg, ok := attestVerdict("web", &helperipc.Attestation{Verified: true, Events: events}, "", okImg); ok {
+	if msg, ok := attestVerdict("web", &helperipc.Attestation{Verified: true, Events: events}, okImg); ok {
 		t.Errorf("no image: %q", msg)
 	}
 	_ = okImg
