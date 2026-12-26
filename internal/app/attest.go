@@ -1,13 +1,8 @@
 package app
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -81,8 +76,14 @@ func signedBoot(a *helperipc.Attestation, images, keysDir string, kernels *kerne
 	if err != nil {
 		return "", "", err
 	}
-	m, err := signedBuild(images, a.Image, a.Manifest, keys)
+	// An image that was replaced while the VM runs is in the copy that the
+	// helper keeps.
+	_, data, err := imagework.SignedBuild(images, a.Image, a.Manifest, keys)
 	if err != nil {
+		return "", "", err
+	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
 		return "", "", err
 	}
 	if a.KernelKind == "" {
@@ -94,36 +95,4 @@ func signedBoot(a *helperipc.Attestation, images, keysDir string, kernels *kerne
 		return "", "", err
 	}
 	return m.Verity.RootHash, k.KernelSHA256, nil
-}
-
-// signedBuild reads the manifest with this digest and checks its signature. An
-// image that was replaced while the VM runs is in the copy that the helper keeps.
-func signedBuild(images, name, digest string, keys []imagesig.PublicKey) (*Manifest, error) {
-	dirs := []string{filepath.Join(images, name)}
-	kept, err := filepath.Glob(filepath.Join(images, ".pins", imagework.Pin+"*"))
-	if err != nil {
-		return nil, err
-	}
-	for _, dir := range append(dirs, kept...) {
-		data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
-		if err != nil {
-			continue
-		}
-		if sum := sha256.Sum256(data); "sha256:"+hex.EncodeToString(sum[:]) != digest {
-			continue
-		}
-		sig, err := os.ReadFile(filepath.Join(dir, "manifest.sig"))
-		if err != nil {
-			return nil, err
-		}
-		if _, err := imagesig.Verify(keys, name, data, sig); err != nil {
-			return nil, err
-		}
-		var m Manifest
-		if err := json.Unmarshal(data, &m); err != nil {
-			return nil, err
-		}
-		return &m, nil
-	}
-	return nil, errors.New("the build that the VM started is not on this host")
 }

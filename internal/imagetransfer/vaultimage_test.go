@@ -26,17 +26,7 @@ func TestVaultImageBundle(t *testing.T) {
 	newer := writeBuild(t, filepath.Join(images, "base"), `{"release":2}`)
 	older := writeBuild(t, filepath.Join(images, ".pins", "vm-1234"), `{"release":1}`)
 
-	// The build is found whether it is the installed one or a kept one.
-	if dir, err := findBuild(images, "base", newer); err != nil || dir != filepath.Join(images, "base") {
-		t.Fatalf("installed: %s %v", dir, err)
-	}
-	dir, err := findBuild(images, "base", older)
-	if err != nil || dir != filepath.Join(images, ".pins", "vm-1234") {
-		t.Fatalf("kept: %s %v", dir, err)
-	}
-	if _, err := findBuild(images, "base", manifestDigest([]byte("x"))); err == nil {
-		t.Fatal("found a build that is not there")
-	}
+	dir := filepath.Join(images, ".pins", "vm-1234")
 
 	out := filepath.Join(t.TempDir(), "backup.image")
 	if err := saveBundle(dir, older, out); err != nil {

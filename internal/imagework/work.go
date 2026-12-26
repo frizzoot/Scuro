@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"scuro/internal/helperipc"
+	"scuro/internal/imagesig"
 )
 
 const (
@@ -208,6 +209,71 @@ func (d *Dir) Committing(digest string) error {
 	return d.write()
 }
 
+// Keep turns the pin of a VM into a kept one. The caller has checked that no
+// process of the VM is left: from now on only vaults decide about the pin, also
+// after a restart of the host. A write that stops in the middle leaves a damaged
+// record, and the pin of such a record always stays.
+func (d *Dir) Keep() error {
+	if d.Record.Kind != Pin {
+		return errors.New("not an image pin")
+	}
+	d.Record.Group = KeptGroup
+	return d.write()
+}
+
+// IsKept reports whether the pin at path is a kept one that nobody works on.
+func IsKept(path string, root bool) bool {
+	f, _, record, err := openRecord(path, Pin, root)
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return record.Group == KeptGroup
+}
+
+// SignedBuild finds the build of image with this manifest digest that one of keys
+// has signed: the installed image, or a build that the helper keeps. Images with
+// different names can have the same manifest, and each has a signature of its own.
+// So a build with a wrong signature does not end the search.
+func SignedBuild(images, image, digest string, keys []imagesig.PublicKey) (dir string, manifest []byte, err error) {
+	if !helperipc.ValidImageName(image) {
+		return "", nil, fmt.Errorf("invalid image name %q", image)
+	}
+	kept, err := filepath.Glob(filepath.Join(images, ".pins", Pin+"*"))
+	if err != nil {
+		return "", nil, err
+	}
+	why := errors.New("that build is not on this host")
+	for _, dir := range append([]string{filepath.Join(images, image)}, kept...) {
+		data, err := readSmall(filepath.Join(dir, "manifest.json"), 64<<10)
+		if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != digest {
+			continue
+		}
+		sig, err := readSmall(filepath.Join(dir, "manifest.sig"), imagesig.MaxSignatureFile)
+		if err == nil {
+			_, err = imagesig.Verify(keys, image, data, sig)
+		}
+		if err == nil {
+			return dir, data, nil
+		}
+		why = err
+	}
+	return "", nil, why
+}
+
+func readSmall(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = fmt.Errorf("%s is too large", path)
+	}
+	return data, err
+}
+
 // Sync makes completed hard links durable before a VM can use them.
 func (d *Dir) Sync() error { return syncDir(d.Path) }
 
@@ -373,6 +439,57 @@ func safeContents(path string, record Record, root bool) error {
 	return nil
 }
 
+var errActive = errors.New("image work is in use")
+
+// openRecord takes the lease of the work directory at path without waiting and
+// reads its record. Close the file to give the lease back.
+func openRecord(path, kind string, root bool) (*os.File, os.FileInfo, Record, error) {
+	lease := filepath.Join(path, leaseName)
+	if err := owned(lease, false, root); err != nil {
+		return nil, nil, Record{}, fmt.Errorf("unrecognized work directory: %w", err)
+	}
+	f, err := os.OpenFile(lease, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, Record{}, err
+	}
+	info, record, err := readRecord(f, path, kind)
+	if err != nil {
+		f.Close()
+		return nil, nil, Record{}, err
+	}
+	return f, info, record, nil
+}
+
+func readRecord(f *os.File, path, kind string) (info os.FileInfo, record Record, err error) {
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == syscall.EWOULDBLOCK {
+		return nil, record, errActive
+	} else if err != nil {
+		return nil, record, err
+	}
+	if info, err = f.Stat(); err != nil {
+		return nil, record, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxRecord {
+		return nil, record, errors.New("invalid image work lease")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxRecord+1))
+	if err != nil {
+		return nil, record, err
+	}
+	if len(data) > maxRecord {
+		return nil, record, errors.New("oversized image work record")
+	}
+	var stored diskRecord
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return nil, record, errors.New("unreadable image work record")
+	}
+	canonical, _ := encodeRecord(stored.Record, filepath.Base(path))
+	if !stored.Record.valid() || stored.Record.Kind != kind || !bytes.Equal(data, canonical) {
+		return nil, record, errors.New("unknown or damaged image work record")
+	}
+	return info, stored.Record, nil
+}
+
 func recoverOne(path, kind, image string, root bool, keep func(Record) string, resolve func(string, Record) (string, error)) Result {
 	retained := func(err error) Result { return Result{Path: path, State: "retained", Reason: err.Error()} }
 	if err := owned(path, true, root); err != nil {
@@ -382,43 +499,15 @@ func recoverOne(path, kind, image string, root bool, keep func(Record) string, r
 	if err != nil {
 		return retained(err)
 	}
-	lease := filepath.Join(path, leaseName)
-	if err := owned(lease, false, root); err != nil {
-		return retained(fmt.Errorf("unrecognized work directory: %w", err))
+	f, info, record, err := openRecord(path, kind, root)
+	if errors.Is(err, errActive) {
+		return Result{Path: path, State: "active"}
 	}
-	f, err := os.OpenFile(lease, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return retained(err)
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == syscall.EWOULDBLOCK {
-		return Result{Path: path, State: "active"}
-	} else if err != nil {
-		return retained(err)
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return retained(err)
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxRecord {
-		return retained(errors.New("invalid image work lease"))
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxRecord+1))
-	if err != nil {
-		return retained(err)
-	}
-	if len(data) > maxRecord {
-		return retained(errors.New("oversized image work record"))
-	}
-	var stored diskRecord
-	if err := json.Unmarshal(data, &stored); err != nil {
-		return retained(errors.New("unreadable image work record"))
-	}
-	record := stored.Record
-	canonical, _ := encodeRecord(record, filepath.Base(path))
-	if !record.valid() || record.Kind != kind || !bytes.Equal(data, canonical) {
-		return retained(errors.New("unknown or damaged image work record"))
-	}
+	lease := filepath.Join(path, leaseName)
 	if image != "" && record.Image != image {
 		return Result{Path: path, State: "other"}
 	}
