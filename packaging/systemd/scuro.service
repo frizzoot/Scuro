@@ -1,0 +1,48 @@
+# Scuro daemon and router. Runs as the unprivileged scuro user.
+# The users who may run the scuro CLI are listed in /etc/scuro/users
+# (sudo scuro user add|rm NAME); the daemon reads it again when it changes.
+[Unit]
+Description=Scuro daemon and router
+# The router must never run without the host firewall behind it.
+Requires=scuro-helper.service scuro-firewall.service
+After=scuro-helper.service scuro-firewall.service
+
+[Service]
+Type=notify
+User=scuro
+Group=scuro
+ExecStart=/usr/local/bin/scuro daemon
+Restart=on-failure
+RuntimeDirectory=scuro
+RuntimeDirectoryMode=0755
+# Saved VMs (scuro start NAME), daemon-only: /var/lib/scuro-daemon.
+StateDirectory=scuro-daemon
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# Go uses route netlink to discover host interface addresses. The router
+# refuses outside traffic if that inventory cannot be refreshed. AF_NETLINK
+# permits discovery; the empty capability set still denies network administration.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_VSOCK AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+# The daemon needs ordinary process, file and network calls only. A denied call
+# returns EPERM; the process is not killed.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

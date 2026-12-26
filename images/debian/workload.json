@@ -1,0 +1,6 @@
+{
+  "root": "vault",
+  "argv": ["/bin/sh", "-c", "mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -D -e"],
+  "uid": 0,
+  "gid": 0
+}

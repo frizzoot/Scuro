@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = scuro
+
+[Action]
+Description = Checking that Scuro machines are stopped before upgrading
+When = PreTransaction
+Exec = /usr/libexec/scuro/package-preinstall
+AbortOnFail

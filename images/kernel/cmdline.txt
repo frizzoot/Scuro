@@ -1,0 +1,1 @@
+slab_nomerge init_on_alloc=1 randomize_kstack_offset=on vsyscall=none page_alloc.shuffle=1 mitigations=auto panic=-1

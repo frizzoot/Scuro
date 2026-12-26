@@ -1,0 +1,5 @@
+# Scuro: this machine's kernel comes from Scuro, signed, outside the machine.
+# A Debian kernel installed here would never boot, so apt does not offer one.
+Package: linux-image-* linux-headers-* linux-kbuild-* grub-* systemd-boot*
+Pin: release *
+Pin-Priority: -1

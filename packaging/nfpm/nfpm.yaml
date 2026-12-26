@@ -1,0 +1,99 @@
+# Package definition for .deb, .rpm and Arch packages. Build with
+# tools/release/build-packages.sh, which stages the payload in $SCURO_STAGE first.
+name: scuro
+arch: amd64
+platform: linux
+version: ${SCURO_VERSION}
+release: "1"
+section: admin
+priority: optional
+maintainer: frizzoot <183940208+frizzoot@users.noreply.github.com>
+description: |
+  Lightweight, security-focused microVM engine for Linux.
+  Includes the programs, a signed CPU guest kernel and a signed Debian machine image.
+homepage: https://scuro.io/
+license: Apache-2.0
+disable_globbing: true
+rpm:
+  buildhost: scuro-release
+
+depends:
+  - qemu-system-x86
+  - nftables
+  - swtpm
+  - cryptsetup-bin
+  - e2fsprogs
+  - openssh-client
+  - kmod
+  - util-linux
+  - iproute2
+  - sudo
+overrides:
+  deb:
+    scripts:
+      preinstall: packaging/nfpm/scripts/preinstall.sh
+      postinstall: packaging/nfpm/scripts/postinstall.sh
+      preremove: packaging/nfpm/scripts/preremove.sh
+      postremove: packaging/nfpm/scripts/postremove.sh
+  rpm:
+    scripts:
+      preinstall: packaging/nfpm/scripts/preinstall.sh
+      postinstall: packaging/nfpm/scripts/postinstall.sh
+      preremove: packaging/nfpm/scripts/preremove.sh
+    depends:
+      - qemu-system-x86-core
+      - nftables
+      - swtpm
+      - cryptsetup
+      - e2fsprogs
+      - openssh-clients
+      - kmod
+      - util-linux
+      - iproute
+      - sudo
+  archlinux:
+    depends:
+      - qemu-system-x86
+      - nftables
+      - swtpm
+      - cryptsetup
+      - e2fsprogs
+      - openssh
+      - kmod
+      - util-linux
+      - iproute2
+      - sudo
+
+contents:
+  - src: ${SCURO_STAGE}/bin/
+    dst: /usr/bin/
+    type: tree
+  - src: ${SCURO_STAGE}/libexec/
+    dst: /usr/libexec/scuro/
+    type: tree
+  - src: ${SCURO_STAGE}/systemd/
+    dst: /usr/lib/systemd/system/
+    type: tree
+  - src: ${SCURO_STAGE}/share/
+    dst: /usr/share/scuro/
+    type: tree
+  - src: ${SCURO_STAGE}/doc/
+    dst: /usr/share/doc/scuro/
+    type: tree
+  - src: ${SCURO_STAGE}/completions/scuro.bash
+    dst: /usr/share/bash-completion/completions/scuro
+  - src: ${SCURO_STAGE}/completions/scuro.zsh
+    dst: /usr/share/zsh/site-functions/_scuro
+  - src: ${SCURO_STAGE}/completions/scuro.fish
+    dst: /usr/share/fish/vendor_completions.d/scuro.fish
+  - src: ${SCURO_STAGE}/modules-load.conf
+    dst: /usr/lib/modules-load.d/scuro.conf
+  - src: ${SCURO_STAGE}/50-scuro-before-upgrade.hook
+    dst: /usr/share/libalpm/hooks/50-scuro-before-upgrade.hook
+    packager: archlinux
+  - src: ${SCURO_STAGE}/50-scuro-before-remove.hook
+    dst: /usr/share/libalpm/hooks/50-scuro-before-remove.hook
+    packager: archlinux
+  - src: ${SCURO_STAGE}/90-scuro-after-install.hook
+    dst: /usr/share/libalpm/hooks/90-scuro-after-install.hook
+    packager: archlinux

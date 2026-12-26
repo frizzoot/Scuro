@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Remove
+Type = Package
+Target = scuro
+
+[Action]
+Description = Checking and stopping Scuro services before removal
+When = PreTransaction
+Exec = /usr/libexec/scuro/package-preremove remove
+AbortOnFail

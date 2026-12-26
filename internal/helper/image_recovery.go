@@ -1,0 +1,214 @@
+package helper
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"scuro/internal/helperipc"
+	"scuro/internal/imagework"
+	"scuro/internal/policy"
+)
+
+// groupPopulated accepts only a kernel cgroup beneath the configured mount.
+// Missing means no process can still belong to it; unreadable is uncertainty.
+func groupPopulated(root, group string) (bool, error) {
+	rel, err := filepath.Rel(root, group)
+	if err != nil || !filepath.IsAbs(group) || !filepath.IsAbs(root) || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.Clean(group) != group {
+		return false, errors.New("VM cgroup reference is outside the configured cgroup root")
+	}
+	st, err := os.Lstat(group)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !st.IsDir() {
+		return false, errors.New("VM cgroup reference is not a real directory")
+	}
+	f, err := os.OpenFile(filepath.Join(group, "cgroup.events"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil {
+		return false, err
+	}
+	if len(data) > 4096 {
+		return false, errors.New("VM cgroup status exceeds bound")
+	}
+	seen, populated := false, false
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == "populated" {
+			if seen || len(fields) != 2 || (fields[1] != "0" && fields[1] != "1") {
+				return false, errors.New("VM cgroup status is ambiguous")
+			}
+			seen, populated = true, fields[1] == "1"
+		}
+	}
+	if !seen {
+		return false, errors.New("VM cgroup status is missing")
+	}
+	return populated, nil
+}
+
+func knownBootDigest(s string) bool {
+	if len(s) != 71 || !strings.HasPrefix(s, "sha256:") {
+		return false
+	}
+	_, err := hex.DecodeString(s[7:])
+	return err == nil && strings.ToLower(s) == s
+}
+
+// imageWorkMu serializes reclamation with vault-operation admission. The
+// expensive metadata walk never holds the VM-control mutex. A nil-to-known boot
+// record can only add a reference while its creator still holds a pin lease.
+func (s *Server) vaultImageReferences() (map[string]string, string) {
+	refs := map[string]string{}
+	if s.cfg.VaultDir == "" {
+		return refs, ""
+	}
+	if err := checkOwned(s.cfg.VaultDir, true, s.cfg.requireRoot()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, "vault root is unsafe or unreadable"
+	}
+	dir, err := os.Open(s.cfg.VaultDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return refs, ""
+	}
+	if err != nil {
+		return nil, "cannot inspect vault boot requirements"
+	}
+	defer dir.Close()
+	for total := 0; ; {
+		entries, err := dir.ReadDir(64)
+		if err != nil && err != io.EOF {
+			return nil, "cannot inspect vault boot requirements"
+		}
+		for _, entry := range entries {
+			total++
+			if total > 4096 {
+				return nil, "vault inventory exceeds recovery bound"
+			}
+			if strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			if !policy.ValidName(entry.Name()) {
+				return nil, "vault inventory contains an unrecognized entry"
+			}
+			if err := checkOwned(s.vaultDir(entry.Name()), true, s.cfg.requireRoot()); err != nil {
+				return nil, "vault directory ownership is uncertain"
+			}
+			if err := checkOwned(filepath.Join(s.vaultDir(entry.Name()), "vault.json"), false, s.cfg.requireRoot()); err != nil {
+				return nil, "vault metadata ownership is uncertain"
+			}
+			m, err := readVaultMeta(s.vaultDir(entry.Name()))
+			if err != nil {
+				return nil, "vault metadata is unreadable; boot requirements are uncertain"
+			}
+			if !m.Sealed {
+				continue
+			}
+			if m.Boot == nil || !knownBootDigest(m.Boot.ManifestDigest) || !helperipc.ValidImageName(m.Boot.Image) {
+				return nil, "an encrypted vault has unknown boot requirements"
+			}
+			refs[m.Boot.ManifestDigest] = entry.Name()
+			if m.Pending != nil {
+				refs[m.Pending.Boot.ManifestDigest] = entry.Name()
+			}
+		}
+		if err == io.EOF {
+			return refs, ""
+		}
+	}
+}
+
+// Build references lazily, once per sweep, and check each kernel cgroup fresh.
+// Callers hold imageWorkMu; new restores cannot appear between the snapshot and
+// deletion. Active creation/VM leases independently protect new vault software.
+func (s *Server) pinReferences() func(imagework.Record) string {
+	loaded := false
+	var refs map[string]string
+	var why string
+	return func(record imagework.Record) string {
+		populated, err := groupPopulated(s.cfg.CgroupRoot, record.Group)
+		if err != nil {
+			return "cannot confirm VM cgroup is empty: " + err.Error()
+		}
+		if populated {
+			return "VM cgroup still contains processes"
+		}
+		if !loaded {
+			loaded = true
+			s.mu.Lock()
+			busy := len(s.vaultBusy) > 0
+			s.mu.Unlock()
+			if busy {
+				why = "a vault operation is in progress"
+			} else {
+				refs, why = s.vaultImageReferences()
+			}
+		}
+		if why != "" {
+			return why
+		}
+		if name := refs[record.Digest]; name != "" {
+			return "image is required by encrypted vault " + name
+		}
+		return ""
+	}
+}
+
+func (s *Server) releaseImagePin(pin *imagework.Dir) {
+	if pin == nil {
+		return
+	}
+	s.imageWorkMu.Lock()
+	defer s.imageWorkMu.Unlock()
+	why := s.pinReferences()(pin.Record)
+	if why != "" {
+		pin.Close()
+		s.log.Warn("retained image pin", "path", pin.Path, "reason", why)
+	} else if err := pin.Remove(); err != nil {
+		s.log.Warn("could not remove image pin", "path", pin.Path, "err", err)
+	}
+}
+
+// recoverImages never touches installed images, signing trust, vault files or
+// release floors. The lease and reference checks authorize only private work.
+func (s *Server) recoverImages(image string) helperipc.Response {
+	if image != "" && !helperipc.ValidImageName(image) {
+		return helperipc.Response{Error: "invalid image name"}
+	}
+	s.imageWorkMu.Lock()
+	defer s.imageWorkMu.Unlock()
+	var out helperipc.Response
+	for _, location := range []struct {
+		base, kind string
+		keep       func(imagework.Record) string
+	}{
+		{s.cfg.ImagesDir, imagework.Stage, nil},
+		{filepath.Join(s.cfg.ImagesDir, ".pins"), imagework.Pin, s.pinReferences()},
+	} {
+		rows, err := imagework.Recover(location.base, location.kind, image, s.cfg.requireRoot(), location.keep)
+		for _, row := range rows {
+			rel, rerr := filepath.Rel(s.cfg.ImagesDir, row.Path)
+			if rerr != nil {
+				rel = filepath.Base(row.Path)
+			}
+			out.ImageRecovery = append(out.ImageRecovery, helperipc.ImageRecovery{Path: rel, State: row.State, Reason: row.Reason})
+		}
+		if err != nil {
+			out.Error = fmt.Sprintf("image work recovery stopped. Completed results are included: %v", err)
+			return out
+		}
+	}
+	return out
+}

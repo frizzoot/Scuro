@@ -1,0 +1,285 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"scuro/internal/app"
+	"scuro/internal/imagebuild"
+)
+
+func srcTree(t *testing.T) (root, kernel string) {
+	root = t.TempDir()
+	os.MkdirAll(filepath.Join(root, "images/mkosi"), 0o755)
+	os.WriteFile(filepath.Join(root, "images/mkosi/mkosi.conf"), []byte("Release=x\n"), 0o644)
+	kernel = filepath.Join(root, "vmlinuz")
+	os.WriteFile(kernel, []byte("k"), 0o644)
+	return
+}
+
+func TestBuildDryRunFromFlags(t *testing.T) {
+	root, kernel := srcTree(t)
+	t.Setenv("SCURO_KERNEL", "/absent-environment-kernel") // explicit flag wins
+	var out, errb bytes.Buffer
+	rc := buildCmd([]string{"-root", root, "-y", "-dry-run", "-name", "demo", "-kernel", kernel,
+		"-package", "curl", "-repo", "non-free", "-save"}, strings.NewReader(""), &out, &errb)
+	if rc != 0 {
+		t.Fatalf("rc=%d out=%s err=%s", rc, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), "-package curl") || !strings.Contains(out.String(), "Dry run") {
+		t.Errorf("out: %s", out.String())
+	}
+	// The saved spec builds the same thing, and flags add to it.
+	spec := filepath.Join(root, "images/demo/spec.json")
+	s, err := imagebuild.LoadSpec(spec)
+	if err != nil || s.Name != "demo" || len(s.Packages) != 1 || s.Repos[0] != "non-free" {
+		t.Fatalf("saved spec %+v, %v", s, err)
+	}
+	out.Reset()
+	rc = buildCmd([]string{"-root", root, "-y", "-dry-run", "-package", "git", "demo"}, strings.NewReader(""), &out, &errb)
+	if rc != 0 || !strings.Contains(out.String(), "-package curl") || !strings.Contains(out.String(), "-package git") {
+		t.Fatalf("rc=%d out=%s err=%s", rc, out.String(), errb.String())
+	}
+}
+
+func TestBuildGPUSelectionOverridesTemplate(t *testing.T) {
+	root, kernel := srcTree(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SCURO_POLICY_PATH", "")
+	base := []string{"-root", root, "-y", "-dry-run", "-name", "demo", "-kernel", kernel}
+	for _, tt := range []struct {
+		name, selection, want, omit string
+		flags                       []string
+	}{
+		{"choose card", `"devices":["0000:01:00.0"]`, "-gpu-card auto", "-gpu-device", []string{"-gpu-card", "auto"}},
+		{"choose devices", `"card":"auto"`, "-gpu-device 0000:02:00.1", "-gpu-card", []string{"-gpu-device", "0000:02:00.0", "-gpu-device", "0000:02:00.1"}},
+		{"replace devices", `"devices":["0000:01:00.0"]`, "-gpu-device 0000:02:00.0", "0000:01:00.0", []string{"-gpu-device", "0000:02:00.0"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			template := filepath.Join(t.TempDir(), "template.json")
+			data := `{"version":1,"name":"template","image":{"min_tier":"native"},"resources":{"vcpus":2,"memory_mib":1024},"gpu":{"mode":"vfio",` + tt.selection + `}}`
+			if err := os.WriteFile(template, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			args := append(append([]string{}, base...), "-policy-from", template)
+			args = append(args, tt.flags...)
+			var out, stderr bytes.Buffer
+			if rc := buildCmd(args, strings.NewReader(""), &out, &stderr); rc != 0 ||
+				!strings.Contains(out.String(), tt.want) || strings.Contains(out.String(), tt.omit) {
+				t.Fatalf("status %d, stdout %s, stderr %s", rc, &out, &stderr)
+			}
+		})
+	}
+	var out, stderr bytes.Buffer
+	args := append(base, "-gpu-card", "auto", "-gpu-device", "0000:02:00.0")
+	if rc := buildCmd(args, strings.NewReader(""), &out, &stderr); rc == 0 ||
+		!strings.Contains(stderr.String(), "either -gpu-card or -gpu-device") {
+		t.Fatalf("status %d, stdout %s, stderr %s", rc, &out, &stderr)
+	}
+}
+
+func TestBuildManagedSpecAllowsExplicitCustomEnvironment(t *testing.T) {
+	root, kernel := srcTree(t)
+	t.Setenv("SCURO_KERNEL", kernel)
+	path := filepath.Join(root, "managed.json")
+	if err := os.WriteFile(path, []byte(`{"name":"demo","kernel":"cpu"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if rc := buildCmd([]string{"-root", root, "-y", "-dry-run", "-spec", path}, strings.NewReader(""), &out, &errb); rc != 0 {
+		t.Fatalf("explicit custom environment did not override shipped managed default: %d %s", rc, &errb)
+	}
+}
+
+func TestBuildNoInputMissing(t *testing.T) {
+	root, _ := srcTree(t)
+	var out, errb bytes.Buffer
+	if rc := buildCmd([]string{"-root", root, "-y", "-dry-run"}, strings.NewReader(""), &out, &errb); rc != 1 ||
+		!strings.Contains(errb.String(), "No image name") {
+		t.Fatalf("rc=%d err=%s", rc, errb.String())
+	}
+}
+
+func TestBuildBadChecksumFails(t *testing.T) {
+	root, kernel := srcTree(t)
+	prog := filepath.Join(root, "p")
+	os.WriteFile(prog, []byte("x"), 0o755)
+	var out, errb bytes.Buffer
+	rc := buildCmd([]string{"-root", root, "-y", "-dry-run", "-name", "a", "-kernel", kernel,
+		"-file", prog + ":/usr/bin/p:" + strings.Repeat("0", 64)}, strings.NewReader(""), &out, &errb)
+	if rc != 1 || !strings.Contains(errb.String(), "checksum") {
+		t.Fatalf("rc=%d err=%s", rc, errb.String())
+	}
+}
+
+func TestParseFileFlag(t *testing.T) {
+	f, err := parseFileFlag("/a:/b:" + strings.Repeat("a", 64))
+	if err != nil || f.Src != "/a" || f.Dest != "/b" || len(f.SHA256) != 64 {
+		t.Errorf("%+v %v", f, err)
+	}
+	if _, err := parseFileFlag("nodest"); err == nil {
+		t.Error("accepted")
+	}
+}
+
+func newAsker(in string) (*prompter, *bytes.Buffer) {
+	var out bytes.Buffer
+	return &prompter{in: bufio.NewReader(strings.NewReader(in)), out: &out}, &out
+}
+
+func TestAskSpecFresh(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SCURO_KERNEL", "")
+	d := filepath.Join(root, "build/nvidia/595.99.02")
+	os.MkdirAll(d, 0o755)
+	os.WriteFile(filepath.Join(d, "nvidia.ko"), nil, 0o644)
+	os.WriteFile(filepath.Join(d, "nvidia-uvm.ko"), nil, 0o644)
+	os.MkdirAll(filepath.Join(root, "images/gpu"), 0o755)
+	os.WriteFile(filepath.Join(root, "images/gpu/workload-x.json"), []byte("{}"), 0o644)
+	k := filepath.Join(root, "vmlinuz")
+	os.WriteFile(k, []byte("k"), 0o644)
+	os.MkdirAll(filepath.Join(root, "images/mkosi"), 0o755)
+	os.WriteFile(filepath.Join(root, "images/mkosi/mkosi.conf"), []byte("[Content]\nPackages=\n        curl\n        e2fsprogs\n"), 0o644)
+	// name (bad, then good), kernel path (missing, then real), packages (bad, good),
+	// components 2, GPU 2, workload 2, no files, no dirs, ssh yes
+	in := "Bad Name\nllm\n/nope\n" + k + "\nBAD!\ncurl git\n2\n2\n2\nn\nn\ny\n"
+	pr, out := newAsker(in)
+	s := &imagebuild.Spec{}
+	if err := askSpec(pr, s, askEnv{root: root, installedDir: filepath.Join(root, "none")}, false); err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "llm" || s.Kernel != k || len(s.Packages) != 2 || s.Repos[0] != "non-free" ||
+		s.NVIDIA != "595.99.02" || s.Workload != "images/gpu/workload-x.json" || s.LoginHome != "/scratch" {
+		t.Errorf("%+v", s)
+	}
+	for _, want := range []string{"What should the image be called?", "Which kernel should the VM boot?", "NVIDIA 595.99.02",
+		"images/gpu/workload-x.json", "not a valid name", "no such kernel file", "Already included", "pinned Debian snapshot"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestAskSpecStartsFromSavedSpec(t *testing.T) {
+	root, kernel := srcTree(t)
+	os.MkdirAll(filepath.Join(root, "images/box"), 0o755)
+	os.WriteFile(filepath.Join(root, "images/box/spec.json"),
+		[]byte(`{"version":1,"name":"box","kernel":"`+kernel+`","packages":["git"]}`), 0o644)
+	pr, out := newAsker("2\nn\n") // saved spec box, change nothing
+	s := &imagebuild.Spec{}
+	if err := askSpec(pr, s, askEnv{root: root, installedDir: filepath.Join(root, "none")}, false); err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "box" || s.Packages[0] != "git" || !strings.Contains(out.String(), "saved spec box") {
+		t.Errorf("%+v\n%s", s, out.String())
+	}
+}
+
+func TestAskSpecListsInstalledNames(t *testing.T) {
+	root, kernel := srcTree(t)
+	inst := filepath.Join(root, "inst")
+	os.MkdirAll(filepath.Join(inst, "pi-box"), 0o755)
+	os.WriteFile(filepath.Join(inst, "pi-box/manifest.sig"), nil, 0o644)
+	pr, out := newAsker("") // end of input: only defaults
+	s := &imagebuild.Spec{Kernel: kernel}
+	askSpec(pr, s, askEnv{root: root, installedDir: inst}, false)
+	if !strings.Contains(out.String(), "Already installed") || !strings.Contains(out.String(), "pi-box") {
+		t.Errorf("%s", out.String())
+	}
+}
+
+func TestDescribeSpec(t *testing.T) {
+	d := describeSpec("", &imagebuild.Spec{Name: "a", Kernel: "/k", NVIDIA: "595.99.02"})
+	if !strings.Contains(d, "yes, NVIDIA 595.99.02") || !strings.Contains(d, "packages") {
+		t.Error(d)
+	}
+}
+
+func TestBuildFlagsAfterName(t *testing.T) {
+	root, kernel := srcTree(t)
+	var out, errb bytes.Buffer
+	rc := buildCmd([]string{"demo", "-root", root, "-y", "-dry-run", "-kernel", kernel, "-no-policy"},
+		strings.NewReader(""), &out, &errb)
+	if rc != 0 {
+		t.Fatalf("rc=%d stderr=%s", rc, errb.String())
+	}
+	rc = buildCmd([]string{"a", "b", "-root", root, "-y", "-dry-run"}, strings.NewReader(""), &out, &errb)
+	if rc == 0 {
+		t.Fatal("two names were accepted")
+	}
+}
+
+func TestBuildKernelChoiceRespectsOverridesAndGPURequirements(t *testing.T) {
+	for _, tc := range []struct {
+		kernel, nvidia, custom string
+		explicit               bool
+		want                   string
+	}{
+		{"", "", "", false, "cpu"},
+		{"", "595.99.02", "", false, "gpu"},
+		{"cpu", "595.99.02", "", false, "gpu"},
+		{"cpu", "595.99.02", "", true, "cpu"},
+		{"cpu", "595.99.02", "/custom", false, "/custom"},
+		{"gpu", "595.99.02", "/custom", true, "gpu"},
+		{"/explicit", "595.99.02", "/custom", false, "/explicit"},
+	} {
+		if got := chooseBuildKernel(tc.kernel, tc.nvidia, tc.custom, tc.explicit); got != tc.want {
+			t.Errorf("%+v: got %s", tc, got)
+		}
+	}
+}
+
+func TestDebianBuildUsesShippedPolicy(t *testing.T) {
+	root, kernel := srcTree(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// A policy directory that holds the shipped debian policy.
+	policyDir := t.TempDir()
+	if data, err := os.ReadFile("../../images/debian/policy.json"); err != nil || os.WriteFile(filepath.Join(policyDir, "debian.json"), data, 0o644) != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SCURO_POLICY_PATH", "")
+	if path, err := app.FindPolicy("debian", app.PolicyDirs()); err == nil {
+		t.Skipf("fresh-policy case needs a host without %s", path)
+	}
+	for _, name := range []string{"images/debian/spec.json", "images/mkosi/mkosi.conf",
+		"images/debian/workload.json", "images/debian/policy.json"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dest, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "images/debian/tree"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errb bytes.Buffer
+	args := []string{"debian", "-root", root, "-kernel", kernel, "-y", "-dry-run"}
+	if rc := buildCmd(args, strings.NewReader(""), &out, &errb); rc != 0 {
+		t.Fatalf("rc=%d, stdout=%s, stderr=%s", rc, &out, &errb)
+	}
+	for _, want := range []string{"Policy, written to", "Debian trixie into the vault", "host user's key at first start", "2048 MiB", "6144 MiB, TPM-sealed", "On, required", "deb.debian.org", "22:host"} {
+		if !strings.Contains(strings.ToLower(out.String()), strings.ToLower(want)) {
+			t.Errorf("missing %q in %s", want, &out)
+		}
+	}
+
+	t.Setenv("SCURO_POLICY_PATH", policyDir)
+	out.Reset()
+	if rc := buildCmd(args, strings.NewReader(""), &out, &errb); rc != 0 ||
+		!strings.Contains(out.String(), "using the existing") {
+		t.Fatalf("existing policy was not selected: rc=%d, stdout=%s, stderr=%s", rc, &out, &errb)
+	}
+}

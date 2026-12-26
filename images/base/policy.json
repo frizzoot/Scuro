@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "base",
+  "image": { "min_tier": "native" },
+  "resources": { "vcpus": 1, "memory_mib": 256, "scratch_mib": 256 },
+  "gpu": { "mode": "none" },
+  "network": {
+    "egress": [ { "host": "example.com", "ports": [443], "access": "full" } ]
+  }
+}

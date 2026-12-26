@@ -1,0 +1,385 @@
+# Dashboard
+
+The terminal dashboard gives you a live view of your Scuro host and its VMs. You can manage VMs, policies, network access, images, vaults and GPUs from the same interface. Check which protections Scuro has verified, see why the policy router denied a connection, or review a policy change before you apply it.
+
+Run `scuro dashboard` in a terminal on the host. To inspect the host without changing settings or VM state, run `scuro dashboard -read-only`. For remote access, replace `HOST` with the host's SSH name or address:
+
+```sh
+ssh -t HOST scuro dashboard
+```
+
+The `-t` option allocates the terminal the dashboard needs.
+
+## Move around
+
+Press a number key to open a screen. Press Tab or Shift-Tab for the next or previous screen. Press Left, Right, `[` or `]` to select a section of the screen. Press `?` to see the keys of the current screen. Press `q` to quit. The VMs keep running.
+
+| Key | Screen | Sections |
+| --- | --- | --- |
+| `1` | Home | Inventory (one row per kind of resource), Projects, Attention, Activity (what this dashboard did and saw this session) |
+| `2` | Machines | the VM list, showing Active, All or Stopped |
+| `3` | Network | Routes, Host Access, Forwards, Peers, Interfaces |
+| `4` | Assets | Images, Kernels, Vaults, Disks |
+| `5` | Access | VM Rules, Policy Files, Secrets, Refusals |
+| `6` | Host | Overview, GPUs, Drives, Trust, Doctor, and Controls. Press `!` to open Controls. |
+| `7` | Settings | Dashboard preferences |
+
+The header has three rows. The first row shows the title, the host, your user and the time of the last read. The second row shows the screens. The third row shows the sections of the screen, or where you are in a page (`Machines › web › Details`). The current screen and section are in square brackets.
+
+The bottom row shows the keys you can use now, and the result of the last action. Green is a finished action, yellow needs a look, and red is an error. Red is also the color of an action that you cannot undo. Press `m` to see all that the bottom row said in this session.
+
+You can use the mouse in most terminals. Click a screen or a section to open it. Click a row to select it, and click it again to open it. Click a key in the bottom row to use it. Use the wheel to move or scroll. To use only the keyboard, set **Settings › Mouse** to **Off**. Most terminals let you hold Shift to select text while the mouse is on.
+
+These keys work on every screen:
+
+<!-- keys: General -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| General | `1 to 7` | Screens | Go to a Screen by Its Number |
+| General | `!` | Controls | Host › Controls: Network Block and VM Pause |
+| General | `Tab, Shift-Tab` | Next, Previous | Next or Previous Screen |
+| General | `←→, [ ]` | Sections | Sections of the Current Screen |
+| General | `↑↓, j k` | Select | Move the Selection |
+| General | `m` | Activity | What the Bottom Line Said This Session |
+| General | `Esc` | Back | Close a Page or Clear a Message |
+| General | `q` | Quit | Leave the Dashboard (VMs Keep Running) |
+<!-- end of keys -->
+
+## Home
+
+**Inventory** is the summary of `scuro report`: one row for each kind of resource, with its count and a short breakdown. Press Enter to open the screen that lists that kind. Press `i` to split the count into its groups (for example, Running, Paused and Stopped), then open one resource. **Visibility** says whose data the row covers: your own, the host, both, or one project.
+
+**Projects** lists the projects you can open, with the result of each project check. Open a project to see its members, its routes and each problem of the check. See [Projects](projects.md).
+
+**Attention** lists only what needs a look, errors first: a VM whose health check fails or whose protections are not as intended, an image or kernel that cannot be verified, an invalid policy file, a GPU that is Quarantined or Dirty, and a vault or disk kept without a VM (**Retained**). The line under the list says what the item affects and where Enter goes.
+
+**Activity** lists what this dashboard did and saw in this session.
+
+Press `p` on Home to show one project or all of them. The project selection changes only what Home shows, never what an action changes.
+
+<!-- keys: Home -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| Home | `p` | Project | Show One Project or All on Inventory, Attention and Activity |
+| Home | `Esc` | Back | After Enter, Return From the List to Where You Were |
+| Inventory | `Enter` | Open | List of the Selected Kind of Resource |
+| Inventory | `i` | Breakdown | Split the Count Into Its Groups, Then Open One Resource |
+| Inventory | `r` | Refresh | Read the Inventory Again, Verifying Kernels |
+| Projects | `Enter` | Open | Members, Routes and the Check |
+| Projects | `o` | Open Folder | Check a Project by Path |
+| Projects | `n` | New | Create an Empty Project |
+| Projects | `d` | Delete | Delete a Project File, Keeping Its VMs, Policies and Other Files |
+| Projects | `r` | Check | Check Again |
+| Project | `p` | Use Project | Show This Project on Home |
+| Project | `n` | New VM | Create a VM That Joins the Project |
+| Project | `a` | Add VM | Add a Saved VM |
+| Project | `c` | Connect | Let One Member Reach Another on a Port |
+| Project | `x` | Disconnect | Stop One Member From Reaching Another |
+| Project | `A` | Review Project Changes | Review the Changes That Make the Project Match the Policies, Then Accept Them |
+| Project | `d` | Remove Member | Remove a Member, Keeping the VM and Its Policy |
+| Project | `R` | Rename | Rename the Project |
+| Project | `D` | Delete Project | Delete the Project File, Keeping Its VMs, Policies and Other Files |
+| Attention | `Enter` | Open | Go to the Affected Resource |
+| Attention | `i` | Affected VMs | VMs That Use the Selected Image |
+| Attention | `f` | Show | All, Errors, Warnings or Unchecked (Kept From an Earlier Read) |
+| Attention | `r` | Recheck | Read the Inventory Again |
+| Activity | `↑↓, PgUp/PgDn` | Select | Older and Newer Entries |
+| Activity | `Enter` | Details | Time, Result, Target, Projects and Each Step of the Entry |
+| Activity | `f` | Show | All, Problems, Actions, Changes or Messages |
+| Activity | `End` | Latest | Follow the Newest Entry Again |
+| Activity | `Enter (Details)` | Open in Machines | The Entry's VM, When the Same VM Is Listed. Not a Newer VM of the Same Name |
+| Activity | `↑↓, PgUp/PgDn (Details)` | Scroll | A Long Entry. Its Result Stays in View |
+<!-- end of keys -->
+
+## Machines
+
+The VM list shows each VM with its state, health, uptime, processor and memory use, protections (SECURITY) and image. Left and Right show **Active** (running and paused VMs), **All** or **Stopped** VMs. Under the list, the selected VM shows its vCPUs and memory, and how much memory and processor time it uses on the host.
+
+Press `o` to log in to the selected VM over SSH in this terminal: **Open Terminal** on a running VM, **Start and Connect** on a stopped one. The session goes to the boot that the row shows; when the VM restarted or was replaced since, it stops with an error. When the session ends, the dashboard comes back, and the VM keeps running.
+
+Press `a` to see every action for the selected VM, with its key. Press `/` to filter the list by label, hostname, image, state or owner. Press `l` to see the console log, also of a stopped VM.
+
+<!-- keys: Machines -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| Show | `←→, [ ]` | Active, All, Stopped | Which Machines the List Shows (Active Is Running and Paused) |
+| View | `Enter, i` | Details | Overview, Reach, Security, Resources and Logs |
+| View | `a` | Actions | Menu of Everything That Fits the Selected VM |
+| View | `l` | Console Log | Recent Console Output of a Running or Stopped VM |
+| View | `/` | Filter | By Label, Hostname, Image, State or Owner (Esc Clears) |
+| View | `f` | Forwards | Background Forwards on the Network Screen |
+| Lifecycle | `b` | Start | Start a Stopped Saved VM |
+| Lifecycle | `p` | Pause/Resume | Pause a Running VM or Resume a Paused VM |
+| Lifecycle | `s` | Stop | Request Shutdown, Power Off if It Fails |
+| Lifecycle | `S` | Force Stop | Power Off Immediately Without a Clean Shutdown |
+| Lifecycle | `r` | Restart | Stop and Start Again (Asks First) |
+| Lifecycle | `d` | Remove | Remove the Saved VM and Keep Its Storage |
+| Connect | `o` | Open Terminal | Log In Over SSH in This Terminal. A Stopped VM Starts First |
+| Manage | `n` | New | New VM, Filled In: Change Any Setting, Then Create |
+| Manage | `c` | Clone | Same Image and Policy, New Empty Storage |
+| Manage | `R` | Edit Label | Change the Label. The Hostname Stays |
+| Manage | `P` | Apply Policy File | Choose a Policy File, Review the Changes, Then Apply |
+| Manage | `v` | VM Rules | What This VM Can Do Now, in Access › VM Rules |
+| Manage | `t` | Attest | Verify Measured Boot of a Running VM |
+<!-- end of keys -->
+
+To use a saved VM in more than one project, add it to each project on Home › Projects:
+it stays one VM. Clone makes a separate VM with the same image and policy and empty
+storage. [Projects](projects.md)
+
+### Details
+
+Press Enter or `i` to open the details of the selected VM. The details have five sections:
+
+- **Overview**: four panels. STATUS shows the state, health, uptime, image and owner. SECURITY shows each protection now, next to what the policy asks for. RESOURCES and NETWORK show what the VM got and its network rules.
+- **Reach**: first an ACCESS summary, one row for each kind of access: Internet destinations, VM routes, incoming connections, host exec, storage and what a stop clears, credentials by name, what changes at the next start, and what is not known yet. An imported disk keeps changes after a stop unless its policy asks for a fresh copy each run. On Restart says No Change only when the saved and running policies are both known and the same. It names things and gives no overall verdict. A read-only web rule still sends data in request addresses and headers. Then the details: what the VM can reach (other VMs, internet destinations, host ports) and who can reach it, in plain words, with the recent refusals of the policy router.
+- **Security**: each protection (secure channel, measured boot, end-to-end encryption, scratch encryption) as the VM reports it now, and why one is off.
+- **Resources**: vCPUs, memory, scratch disk, vault and GPU.
+- **Logs**: the console log.
+
+Up and Down show the previous or next VM in the same section, so you can compare two VMs.
+
+<!-- keys: Machine Details -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| View | `←→, [ ]` | Sections | Overview, Reach, Security, Resources and Logs |
+| View | `↑↓` | Switch | Previous or Next VM, Same Section |
+| View | `PgUp/PgDn, Home/End` | Scroll | Scroll a Section Longer Than the Window |
+| View | `End` | Latest | Newest Console Output (Logs) |
+| Manage | `a` | Actions | Menu of Everything That Fits This VM |
+| Connect | `o` | Open Terminal | Log In Over SSH in This Terminal. A Stopped VM Starts First |
+| Lifecycle | `b` | Start | Start a Stopped Saved VM |
+| Lifecycle | `p` | Pause/Resume | Pause a Running VM or Resume a Paused VM |
+| Lifecycle | `s` | Stop | Request Shutdown, Power Off if It Fails |
+| Lifecycle | `S` | Force Stop | Power Off Immediately Without a Clean Shutdown |
+| Lifecycle | `r` | Restart | Stop and Start Again (Asks First) |
+| Lifecycle | `d` | Remove | Remove the Saved VM and Keep Its Storage |
+| Manage | `c` | Clone | Same Image and Policy, New Empty Storage |
+| Manage | `R` | Edit Label | Change the Label. The Hostname Stays |
+| Manage | `P` | Apply Policy File | Choose a Policy File, Review the Changes, Then Apply |
+| Manage | `v` | VM Rules | What This VM Can Do Now, in Access › VM Rules |
+| Manage | `t` | Attest | Verify Measured Boot (Security) |
+<!-- end of keys -->
+
+### New VM
+
+Press `n` on Machines to make a new VM. The form comes filled in: the installed `debian` image, its saved policy, and a free label and hostname made from the image (Debian, then Debian 2 and so on). When the `debian` image is not installed, the form says so and **Image** waits for a choice. The label is the name you see, and you can change it here or later with `R`. Scuro makes the hostname from the label. Other VMs, the policy router and `scuro ssh` use the hostname. It does not change after you save the VM.
+
+The settings are in groups: **Policy**, **Resources**, **Storage**, **Network**, **Access** and **Checks**. Each group line sums up its settings. Press Enter or Right on a group to open it, and Left to close it. Each change updates the policy of the new VM:
+
+- **Image**: the installed image the VM boots. **Start From** then shows the policy named like the image, if there is one.
+- **Start From**: a blank policy, or a saved policy to start from. A policy that names an image (`image.name`) fills in **Image** when no image is chosen yet. An image chosen on the form stays, and **Image** says that it replaces the policy's.
+- **Project**: a project the VM joins, or none.
+- **vCPUs**, **Memory**, **Vault** and **Scratch**: the resources of the VM.
+- **Internet**, **Image Sources** and **Host SSH**: what the VM may reach, and whether this host may log in with SSH.
+- **GPU**: a graphics card for the VM. The list has only [supported GPUs](gpu.md#supported-gpus).
+- **Export File**: also save the policy as a file for later VMs.
+
+**Settings** shows **Valid** when the settings make a valid policy, or what is missing.
+
+Under the groups, the form says what stays after a stop. Then come the actions:
+
+- **Create and Connect** (`c`): save the VM, start it, then log in over SSH in this terminal. The session goes to the boot that started. When the session ends, the dashboard comes back to Machines, and the VM keeps running. The form leaves this action out, and says why, when the policy gives this host no SSH port or no `ssh` client is installed. It comes first only when the policy opens port 22 or 2222 to this host. With one other port, SSH is not certain, so **Create and Start** comes first and Create and Connect stays available. Ctrl-C while the session waits cancels the login, and nothing is stopped. After a failed login, `o` tries again only when the same boot of the same VM is running and selected.
+- **Create and Start** (`y`): save the VM and start it, then show its console.
+- **Save Stopped** (`s`): save the VM and do not start it.
+
+When a capacity check (`p`) for the same settings found a shortfall, Create and Connect and Create and Start are refused, and the message names the shortfall. Check again with `p`, or choose Save Stopped. A check made before a setting changed neither blocks nor allows a start.
+
+The policy named after the image is read again when the form opens, and again at the action, so a file that changed is never used from an old copy. Choices made on the form (vCPUs, Memory, Internet, Image Sources, Host SSH) stay when the image changes or the files are read again. When a personal copy of the policy is used in place of the installed one and the VM it makes differs from the VM the installed policy would make with the same form choices, the actions first list each change, with what it was and what it becomes, and ask: **Cancel**, **Review Changes**, **Use Installed Policy** or **Use Personal Policy**. Differences in the files that the form's settings replace are listed apart as not used. Sizes are not compared. **Review Changes** shows the two policies line by line. A difference that the list cannot name is shown in full in the question. Every line must be shown before a choice other than **Cancel** counts. The choice holds only for that exact text of both files and the changes listed.
+
+Press `v` to review the complete policy. Press `p` to check memory, storage and boot inputs on this host. Esc leaves the form and saves nothing.
+
+<!-- keys: New VM -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| Settings | `↑↓` | Setting | Choose a Setting, a Group or the Actions |
+| Settings | `Enter` | Change | Change the Setting, Open or Close a Group, or Run the Selected Action |
+| Settings | `←→` | Open or Close | Open or Close a Group. On the Actions, Choose an Action |
+| Settings | `v` | Review Policy | Open the Complete Policy |
+| Settings | `p` | Capacity | Check Memory, Storage, and Boot Inputs on This Host Now |
+| Actions | `c` | Create and Connect | Create and Start the VM, Then Log In Over SSH in This Terminal |
+| Actions | `y` | Create and Start | Save the VM and Start It |
+| Actions | `s` | Save Stopped | Save the VM, Stopped, When the Settings Are Valid |
+| Settings | `Esc` | Cancel | Leave Without Saving |
+<!-- end of keys -->
+
+## Network
+
+The Network screen shows who can reach what.
+
+- **Routes** shows each connection between two VMs. A route needs a `routes` entry in the policy of the caller and a `listen` entry in the policy of the other VM. **Allowed** means both policies agree and both VMs run. **Waiting** means both policies agree and a VM does not run. **Blocked** means one side is missing, and the note says which. Press `n` to connect two VMs, or `x` to remove the rules of a route.
+- **Host Access** shows the host ports and private address ranges that policies ask for, and whether the host firewall allows them.
+- **Forwards** shows the ports of VMs that are open on this machine (`scuro forward`).
+- **Peers** shows the other Scuro hosts that this host is paired with.
+- **Interfaces** shows the network links of the host.
+
+The tables show permissions. They do not test a connection.
+
+<!-- keys: Network -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| Routes | `Enter` | Details | Both Ends, the Port and Why the Route Is Open or Not |
+| Routes | `x` | Remove Rule | Review What Each VM Loses, Then Remove the Rules of the Route |
+| Routes | `n` | Connect | Choose Two VMs and a Port, Review, Then Allow the Route on Both |
+| Routes | `f` | Show | All, Needs Review, Waiting, Remote or Host Forwards |
+| Host Access | `a` | Allow in Firewall | Review Who Asks for It, Then Allow the Port or Range |
+| Host Access | `d` | Remove Allowance | Review Who Loses It, Then Remove the Firewall Rule |
+| Forwards | `Enter` | Details | Local Address, VM Port and State |
+| Forwards | `n` | New | Forward a VM Port to This Machine |
+| Forwards | `d` | Close | Close the Selected Forward |
+| Peers, Interfaces | `Enter` | Details | The Selected Paired Host or Host Interface |
+<!-- end of keys -->
+
+## Assets
+
+The Assets screen shows what Scuro keeps on this host to build and boot VMs.
+
+- **Images**: the installed images, who signed each one and which VMs use it. An image that can start shows **Ready**. Other images show why they cannot start, for example an unsigned image or an untrusted publisher.
+- **Kernels**: the CPU and GPU guest kernels, and how many images boot each one.
+- **Vaults**: the encrypted disks that keep the data of VMs. You can back up, verify, restore and upgrade a vault here. See [Storage](storage.md).
+- **Disks**: the disks of VMs made from imported images. See [Importing](import.md).
+
+A vault or disk without a VM shows **Retained**. It can hold data you want to keep, so the dashboard never suggests that you remove it. Removing a vault or disk asks you to type the name of its VM.
+
+<!-- keys: Assets -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| Vaults | `Enter` | Details | Protection, Usage and Recorded Boot |
+| Vaults | `g` | Recovery Keys | Generate a Private and a Public Recovery Key |
+| Vaults | `b` | Back Up | Save a Stopped Encrypted Vault and Its Encrypted TPM Package |
+| Vaults | `v` | Verify Backup | Check a Backup With a Private Identity File. Guest Unlock Is Not Tested |
+| Vaults | `r` | Restore | Restore a Backup Under Its Original Name (No VM Starts) |
+| Vaults | `u` | Upgrade | Let the Vault Open With the New Kernel, Image and Settings (Press Again to Confirm) |
+| Vaults | `B` | Start Previous Boot Once | Start Once With the Boot Recorded Before the Upgrade |
+| Images | `r` | New VM | Open New VM With This Image |
+| Images | `s` | Sign | Sign the Image With the Local Signing Key |
+| Images | `p` | Review Unusable | Review, Then Remove, Every Image That Cannot Start |
+| Images | `d` | Remove | Remove the Image |
+| Vaults, Disks | `d` | Remove | Remove Permanently (Asks for the VM Name) |
+<!-- end of keys -->
+
+## Access
+
+The Access screen shows what each VM may do, and the files that say it.
+
+- **VM Rules** lists each VM with its rules: **In Effect Now** for a running VM, **Saved for Next Start** for a stopped VM. Press `P` to apply a policy file to the VM, or `s` to save the rules of the VM as a new policy file.
+- **Policy Files** lists the policy files you can use as templates, from the same folders as `scuro create -from`. Each file shows **Valid** or its problems. Press Enter to see the rules of a file in plain words. A file is not a VM: when you change a file, no VM changes.
+- **Secrets** lists the credentials stored on this host for [credential swap](secrets.md): their names, types and the VMs that use them. The value of a secret is never shown. Press `n` to add a secret. The value does not show as you type it.
+- **Refusals** lists what the policy router refused for your running VMs, newest first. Many refusals are expected. Press Enter to see what a refusal means for the policy of the VM.
+
+To change what a VM may reach, apply a policy file to it: press `a` on a file or `P` on a VM. Choose the VM or the file, then read the review. The review shows each rule that the VM gets or loses, and whether the VM must restart. The VM gets a copy of the file with its own hostname. The file does not change. Press `y` to apply.
+
+<!-- keys: Access -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| VM Rules | `Enter` | Details | The VM's Reach Details in Machines |
+| VM Rules | `P` | Apply Policy File | Choose a Policy File, Review the Changes, Then Apply |
+| VM Rules | `P` | Compare With File | Read-Only Mode: How a Policy File Differs From the VM's Policy |
+| VM Rules | `s` | Save Policy As | Save the VM's Rules as a New Personal Policy File |
+| VM Rules | `o` | Show Routes | The VM's Routes in Network |
+| Policy Files | `Enter` | View File | Path, Hostname in the File and Rules in Plain Words |
+| Policy Files | `a` | Apply to VM | Choose a VM, Review the Changes, Then Apply. The File Stays As It Is |
+| Policy Files | `a` | Compare With VM | Read-Only Mode: How the File Differs From a VM's Policy |
+| Policy Files | `n` | New File | File Name, Then Level of Internet Access |
+| Policy Files | `e` | Edit File | Open the File in the Text Editor ($EDITOR). Changes No VM. A Read-Only File Offers a Personal Copy |
+| Policy Files | `c` | Copy File | Save the Same Settings Under a New File Name |
+| Policy Files | `r` | New VM | Open New VM With This File as Its Template |
+| Policy Files | `PgUp/PgDn` | Scroll | Scroll an Open Policy or Secret |
+| Secrets | `Enter` | Open | Details of the Selected Secret |
+| Secrets | `n` | New Secret | General, API Key or Login |
+| Secrets | `e` | Change Value | Replace the Stored Value |
+| Secrets | `u` | Used By | The VMs Whose Policies Name the Open Secret |
+| Secrets | `d` | Remove | Remove the Open Secret |
+| Refusals | `Enter` | Details | What the Refusal Means, With Its VM Rules and Route |
+| Refusals | `f` | Show | Every Refusal, One VM or One Destination |
+| Refusals | `r` | Refresh | Recent Observations, Cleared on Router Restart. Many Are Expected |
+<!-- end of keys -->
+
+## Host
+
+The Host screen shows the host and its resources.
+
+- **Overview**: the threads, memory and storage not promised to VMs, and the processor, memory, graphics cards, drives and network links of the host.
+- **GPUs**: each graphics card and its state. VMs cannot use a card that is **Unsupported**. Press `t` to give a card to the VMs, and `g` to give it back to the host. See [GPUs](gpu.md).
+- **Drives**: the physical drives of the host.
+- **Trust**: each protection of each VM, green when it holds and yellow when it is off or not proven, with the last attestation (`t` on Machines).
+- **Doctor**: the checks of `scuro doctor`, in the groups Required, Image Builds and Optional.
+- **Controls**: the incident controls. Press `!` on any screen to open them.
+
+Controls block the network of the workloads or pause the VMs. Choose a control and press Enter to see what it does, then press `y` to apply it. The default scope is your own workloads. The administrator can choose the whole host. The header shows each restriction while it is active. See [pause the workloads](running-vms.md#pause-the-workloads).
+
+<!-- keys: Host -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| Overview | `↑↓, PgUp/PgDn` | Scroll | Scroll When the Panels Do Not Fit |
+| GPUs | `t` | Take for VMs | Hand the GPU to VMs. The Desktop Can Stop |
+| GPUs | `g` | Give Back to Host | Return the GPU to the Host |
+| Controls | `Enter` | Review | Review the Selected Action Before Confirming |
+| Controls | `Enter` | Change Scope | Whole Host Needs Administrator Access |
+| Controls | `y` | Apply | Apply the Reviewed Action |
+| Controls | `Other Key` | Cancel | Leave Workloads Unchanged |
+<!-- end of keys -->
+
+## Settings
+
+Settings holds your preferences. A change applies at once.
+
+| Setting | Values | Description |
+| --- | --- | --- |
+| Theme | **Terminal**, or one of 10 themes | the colors of the dashboard |
+| Time Format | **24-Hour**, 12-Hour | how times of day are written |
+| Startup Screen | Home, **Machines**, Network, Assets, Access, Host | the screen the dashboard opens on |
+| Default Machine View | **Active**, All | the VMs the Machines screen shows first |
+| Machine Sort Order | **As Listed**, Hostname, State, Uptime | the order of the Machines list |
+| After VM Start | **Console Log**, List | what follows the start of a new VM |
+| Refresh Interval | 1, **2**, 5, 10, 30 seconds | how often the lists are read again |
+| Message Duration | 3, **6**, 12, 30 seconds | how long a result stays on the bottom line |
+| Progress Spinner | **On**, Off | the turning mark while something runs or loads |
+| Mouse | **On**, Off | the mouse wheel and the left button |
+| Read-Only Mode | **Off**, On | nothing can be changed except these settings |
+| Read-Only After Inactivity | **Off**, 5, 15, 30, 60 minutes | read-only after this long without a key. Press `u` to continue |
+
+Defaults are in bold. The dashboard keeps your choices in `~/.config/scuro/dashboard.json`. A theme draws the whole screen in its own colors, with enough contrast for each color. `NO_COLOR` turns colors off.
+
+<!-- keys: Settings -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| Settings | `Enter` | Change | Choose a Value From the List |
+| Settings | `u` | Resume Editing | End Read-Only After Inactivity |
+<!-- end of keys -->
+
+## Questions
+
+The dashboard asks before it changes something. Press `y` to confirm. Press any other key to cancel. A review, such as **Review Policy Change**, is a list of choices instead: select one and press Enter. **Back** changes nothing. A red question is for an action that you cannot undo, such as removing a secret or forcing a VM to stop. To remove a vault or a disk, type the name of its VM.
+
+## Read-only mode
+
+`scuro dashboard -read-only`, or **Settings › Read-Only Mode**, shows everything and changes nothing. The header says READ ONLY, and the bottom row shows only the keys that work. Use it on a shared screen. It prevents mistakes. It is not a security boundary: the owner checks of the daemon are the authority.
+
+## Common tasks
+
+**Start the Debian machine.** On Machines, press `n`. The form comes filled in with the `debian` image and policy. Press `c` (Create and Connect) to log in when it is ready, or `y` (Create and Start) to follow the console.
+
+**Change what a VM may reach.** On Access › Policy Files, press `n` for a new file or `e` to edit one. Then press `a` and choose the VM. Read the review to its end, select **Apply Now** (**Save for Next Start** for a stopped VM) and press Enter.
+
+**Find why a connection failed.** On Access › Refusals, select the refusal and press Enter. The details show the rule that is missing and the route, if there is one.
+
+**See which policy allows a connection.** A route between two VMs needs a rule in the policy of each VM. On Access › VM Rules, select a VM: the rows under the list count what its own policy allows (outgoing and incoming routes, Internet, host access). Press `o` to see its routes in Network, or `P` to apply another policy file to it.
+
+**Remove a route to a VM that is gone.** On Network › Routes, a route whose other end this account cannot read shows **Unavailable**. Select it and press `x`. Read what each VM loses, select **Remove Rule** and press Enter.
+
+**Connect two VMs.** On Network › Routes, press `n`, choose the two VMs and the port, and read the review. Select **Connect** and press Enter. Both policies get the rule.
+
+**Back up a vault.** Stop the VM. On Assets › Vaults, press `g` once to make a recovery key pair, then `b` to back up the vault and `v` to verify the backup.
+
+**Give a GPU to a VM.** On Host › GPUs, press `t`. Then start a VM whose policy asks for a GPU. Press `g` to give the card back to the host when the VM stops.
+
+**Stop all network traffic of your VMs now.** Press `!`, select **Block Networking** and press Enter. Read the question and press `y`.
+
+## Security
+
+- Each action is the same daemon request as the matching command, such as `scuro stop`. You can only change the VMs you own. The dashboard has no extra privilege.
+- Text that a VM can change, such as names and console output, is shown in the dashboard with its control characters replaced by `?`. An SSH session that the dashboard opens, such as **Open Terminal**, is the guest's own output and is not cleaned.
+- The dashboard restores the terminal when you quit, when the SSH connection closes and on SIGTERM.
+
+`scuro ssh` and `scuro cp` need your terminal, so the dashboard does not start them.

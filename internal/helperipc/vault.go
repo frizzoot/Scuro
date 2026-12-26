@@ -1,0 +1,73 @@
+package helperipc
+
+import (
+	"errors"
+	"net"
+	"reflect"
+	"time"
+
+	"scuro/internal/policy"
+	"scuro/internal/vaultbackup"
+)
+
+// ErrNoVault is the one answer a caller other than root gets for a vault
+// name that it cannot show, back up or restore to: no vault, another
+// account's vault, a vault whose record cannot be read, or one whose storage
+// is offline. The same name gets the same answer in each case, so the answer
+// does not tell whether a vault of that name exists. Only a restore differs
+// for a name with no vault, because it may make one.
+var ErrNoVault = errors.New("vault: no vault with that name is available to this account")
+
+// ValidateVaultRequest keeps the privileged streaming surface small. Owner is
+// supplied by the daemon from peer credentials, never accepted from the CLI.
+func ValidateVaultRequest(r Request) error {
+	allowed := Request{Op: r.Op, Name: r.Name, Owner: r.Owner}
+	if !policy.ValidName(r.Name) || r.Owner < 0 {
+		return errors.New("vault: a valid original vault name is required")
+	}
+	switch r.Op {
+	case OpVaultShow:
+	case OpVaultBackup:
+		if !vaultbackup.ValidRecipient(r.BackupRecipient) {
+			return errors.New("vault: use a Scuro public recovery key")
+		}
+		allowed.BackupRecipient = r.BackupRecipient
+	case OpVaultRestore:
+		if err := vaultbackup.ValidateIdentity(r.BackupIdentity); err != nil {
+			return err
+		}
+		allowed.BackupIdentity = r.BackupIdentity
+	default:
+		return errors.New("vault: unsupported operation")
+	}
+	if !reflect.DeepEqual(r, allowed) {
+		return errors.New("vault: unexpected fields for this operation")
+	}
+	return nil
+}
+
+// VaultConn bounds idle transfers and total operation time, while allowing
+// large disk copies to make steady progress without an arbitrary short timeout.
+type VaultConn struct {
+	net.Conn
+	End time.Time
+}
+
+func NewVaultConn(c net.Conn) *VaultConn {
+	return &VaultConn{Conn: c, End: time.Now().Add(6 * time.Hour)}
+}
+func (c *VaultConn) deadline() time.Time {
+	d := time.Now().Add(30 * time.Second)
+	if c.End.Before(d) {
+		return c.End
+	}
+	return d
+}
+func (c *VaultConn) Read(p []byte) (int, error) {
+	c.Conn.SetReadDeadline(c.deadline())
+	return c.Conn.Read(p)
+}
+func (c *VaultConn) Write(p []byte) (int, error) {
+	c.Conn.SetWriteDeadline(c.deadline())
+	return c.Conn.Write(p)
+}

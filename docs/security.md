@@ -1,0 +1,160 @@
+# Security and what you trust
+
+Scuro’s security model covers what a VM boots, what it can access, and how it handles credentials and data. The root helper checks the VM’s policy and verifies signed boot files before startup. KVM isolates each VM, and the QEMU sandbox limits what its process can access on the host. The policy router enforces network rules for guests with the Scuro guest agent.
+
+Native guests can use a verified root filesystem, measured boot, and encrypted storage for temporary or persistent data. The policy router can use host-held credentials for supported HTTPS requests. The guest profile determines which protections are available. The VM’s policy can require those protections.
+
+Scuro relies on a trusted host and trusted image publishers. The host’s root user can read guest memory, keys, and data.
+
+The default Debian policy requires a virtual TPM to record boot measurements and a secure channel between the guest and host. Scuro verifies the bootstrap image, then installs a writable Debian system into an encrypted vault. The [guest profile comparison](architecture.md#guest-profiles) explains what each profile protects.
+
+The trust boundary includes the host kernel, KVM, and QEMU. For native images, it also includes the guest kernel and guest agent.
+
+To report a vulnerability, see the [security policy](../SECURITY.md).
+
+
+## Post-quantum protections
+
+| Protection | Where Scuro uses it |
+|---|---|
+| Hybrid key exchange | Authenticated Scuro links require TLS 1.3 with `X25519MLKEM768`. This combines X25519 with ML-KEM-768 to protect session keys against attacks on either algorithm alone. Both ends require the group before they exchange application data. |
+| Post-quantum authentication | Scuro uses ML-DSA-65 certificates on its authenticated TLS links. This covers the guest agent, the policy router, end-to-end VM links, and the Scuro link between paired hosts. |
+| Hybrid signatures | Scuro requires both Ed25519 and ML-DSA-65 signatures on guest images, kernels, read-only volumes, and release checksums. |
+| Vault recovery | X-Wing combines X25519 and ML-KEM-768 to protect the copy of the virtual TPM state used to recover a stopped vault. |
+
+External HTTPS sessions and SSH carry their own cryptographic settings. The SSH
+transport between hosts is separate from the Scuro TLS link it carries. TPM
+quotes also use separate keys. These protections rely on a trusted host and
+trusted publishers. See [Secure channels](channels.md), [Vault backups](storage.md#back-up-a-vault),
+and [Release verification](release.md#verify-the-release-tag).
+
+## What a guest cannot do
+
+These checks describe the default native workload profile. Debian vault-root
+machines and imported disks have different boundaries. See
+[guest profiles](architecture.md#guest-profiles).
+
+| It cannot | Because |
+|---|---|
+| Reach the network except through the policy router | There is no network card. The only path is vsock to the policy router, which applies the policy ([policy](policy.md)) |
+| Reach the host's own services | The host's addresses are closed unless both the policy and the host firewall allow a port ([host access](host-access.md)) |
+| Take over its own channel identity | The policy router pins the first key a VM presents and refuses a second one ([channels](channels.md)) |
+| Read credentials used for router-side HTTPS swaps | The workload gets a placeholder. The policy router substitutes the value for the configured destination over verified TLS. VM-to-VM swaps can supply the real credential to the caller's agent. Rules with `verify: true` give it to the receiving workload ([secrets](secrets.md)) |
+| Read the TPM, scratch key or vault key | They belong to the guest agent, and the workload runs as another user ([boot trust](boot-trust.md), [storage](storage.md)) |
+| Skip the memory wipe or the hardening | The guest agent applies them before the workload runs ([hardening](hardening.md), [GPUs](gpu.md#memory-wipe)) |
+
+## What the router sees
+
+| Traffic | The policy router sees |
+|---|---|
+| Opaque egress rules | Destination, port, timing and size, not the content |
+| `read_only` rules | The plain text of requests and responses. The policy router terminates TLS with a per-VM CA that only that VM trusts |
+| Swapped credentials | The real value, in memory, while it swaps |
+| VM-to-VM with end-to-end on | Which VMs talk, on which port, when and how much. Not the content |
+| VM-to-VM without end-to-end | The plain text between its two TLS sessions |
+| Across paired hosts, end-to-end on in both | The same metadata, on both hosts. Not the content |
+| `forward`, `ssh`, `cp` | The host is an endpoint. When routed through Scuro, these operations use its guest-to-host channel |
+
+The daemon holds the inspection keys and usable credentials. By default the root helper holds the policy router's private key,
+so a compromised daemon cannot copy it out. It can still request handshakes and change policy while it runs, so the
+daemon remains part of what you trust.
+
+## What the host can read
+
+Root on the host can read every guest's memory, keys and secrets, and anyone who can run as the `scuro` user can read
+stored secrets. Measured boot shows what a guest booted. It does not show that the host is honest. Only
+confidential-computing hardware (AMD SEV-SNP, Intel TDX) closes this, and Scuro does not support it yet.
+
+| Thing | Exposed to host root? |
+|---|---|
+| Guest memory and keys | Yes |
+| Vault data | Yes: root can read the vTPM state or guest memory |
+| Stored secrets | Yes. When enabled, TPM sealing protects against a copied disk. Without a usable TPM, unsealed secrets can be stored as private plaintext files |
+| Attestation | The host runs the TPM, so a quote proves a boot, not the host |
+
+## Paired hosts
+
+Pairing is trust in a whole host ([peers](peers.md)). It grants no access by itself: a stream also needs the caller's
+`network.remote` rule and the callee's `listen.from` rule.
+
+- A paired host's helper can vouch for false end-to-end keys for its own VMs, so a VM that calls one of them can be
+  fooled. Pair only hosts you control.
+- A paired host's root reads everything its own VMs get, as on this host.
+- A compromised daemon or router on either host carries only ciphertext for end-to-end streams. It can drop or delay
+  streams but cannot make a certificate.
+- The link between hosts is encrypted and authenticated, but its timing, volume and endpoints are visible to anyone on
+  the path.
+- If a paired host is later compromised, its key stays trusted until you remove it on every host
+  (`scuro peer rm NAME`). There is no automatic revocation.
+
+## What you rely on being correct
+
+- **The image.** A signature proves who built it and that it was not changed. It does not prove the contents are safe
+  ([images](images.md#signing-and-trust)).
+- **DNS.** Answers are not authenticated. The policy router refuses private, loopback, link-local and metadata addresses in
+  every answer, and re-reads the host's networks every 30 seconds. For opaque rules the guest's own TLS check still
+  applies.
+- **Your own switches.** Every `off_insecure` and `-insecure-...` setting removes a protection on purpose and is logged
+  as a warning at start.
+
+## When something fails, it refuses
+
+Checks that cannot be completed deny, rather than allow. A malformed policy is rejected whole, with nothing partly
+applied. A router decision with no matching rule, a bad name, a resolver error, a denied address or a failed dial is
+refused. A missing, unsigned or mismatched image or volume does not start. A failed hardening step stops the workload
+before it runs. An unreadable rollback record, a failed attestation or a vault whose boot changed is refused, not
+guessed. The root helper never reads a malformed reply as success.
+
+Exceptions are listed here so they do not surprise you:
+
+- `boot.tpm` left unset means "use a TPM if possible". With no `swtpm` the VM starts unmeasured, and the root helper logs why.
+  Set `boot.tpm: required` to refuse instead.
+- A first start of an image counts as release 0 for rollback. Failing to write a new rollback record is only a warning
+  unless the policy requires protection.
+- Stored secrets may be plaintext when the host has no usable TPM. `-require-secret-seal` makes that an error.
+- Memory locking and dump exclusion for keys are best effort.
+
+### When a service dies
+
+| What dies | What happens |
+|---|---|
+| The daemon (it hosts the policy router) | Open streams drop and VMs keep running. A restarted daemon reconnects to VMs it can prove are alive. Nothing is allowed that was not before ([running VMs](running-vms.md#if-the-daemon-restarts)) |
+| The root helper | QEMU is tied to it and is killed, so its VMs stop. You start them again |
+| One VM's QEMU | Only that VM stops |
+
+`install.sh` refuses to restart services while VMs run unless you pass `--force`.
+
+### Switches that turn protection off
+
+These settings use `off_insecure` or `-insecure-...`. Scuro keeps them off by default.
+At startup, it logs a warning for each enabled setting. A policy can require a protection even if the host disables it.
+
+| Switch | What it allows |
+|---|---|
+| `network.secure_channel: off_insecure`, daemon `-insecure-no-secure-channel` | Plain vsock to the policy router |
+| `network.end_to_end: off_insecure` | The policy router can read VM-to-VM streams |
+| `image.rollback_protection: off_insecure`, helper `-insecure-allow-image-rollback` | Older signed builds |
+| `gpu.vram_wipe: off_insecure`, helper `-insecure-no-vram-wipe` | GPU memory left for the next user |
+| `resources.scratch_encryption: off_insecure`, helper `-insecure-no-scratch-encryption` | A plain scratch disk |
+| `resources.vault_seal: off_insecure` | An unencrypted vault |
+| `boot.tpm: off`, helper `-insecure-no-vtpm` | No measured boot |
+| helper `-insecure-no-qemu-sandbox` | QEMU without its namespaces |
+| daemon `-insecure-no-vm-owners` | Any allowed user can manage any VM |
+
+## Check the protections
+
+| To check | Use |
+|---|---|
+| What a VM booted | `scuro attest NAME` ([boot trust](boot-trust.md)) |
+| Security state of each VM | `scuro ps` |
+| Host setup and firewall | `scuro doctor`, `scuro firewall ls` |
+| Every image, as a start would check it | `scuro image ls` |
+| Key exchange on a VM’s secure channel | `scuro attest NAME` shows the `Key exchange` row after enrollment. `scuro report -json` shows the required group separately. |
+| A package before installation | [Verify the signed download](release.md) |
+| What is in the build | [Supply chain](supply-chain.md) |
+
+Kernel publishers are trusted separately from image signers. Administrators
+authorize public keys in `/etc/scuro/kernel-keys`. Default native builds verify
+that trust and the signed bytes. A signature authenticates the publisher's
+release, not boot qualification or freedom from vulnerabilities. Preview changes
+with `scuro kernel install -dry-run KIND BUNDLE.tar`. See [Guest kernels](kernel.md).

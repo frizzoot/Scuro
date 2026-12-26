@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "llm-client",
+  "image": { "min_tier": "native" },
+  "resources": { "vcpus": 1, "memory_mib": 256 },
+  "gpu": { "mode": "none" },
+  "network": {
+    "routes": [ { "to": "gpu-llm-server", "port": 8080 } ]
+  }
+}

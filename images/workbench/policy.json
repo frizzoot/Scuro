@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "workbench",
+  "image": { "min_tier": "native" },
+  "resources": { "vcpus": 2, "memory_mib": 2048, "scratch_mib": 4096 },
+  "gpu": { "mode": "none" },
+  "network": {
+    "host_exec": true
+  }
+}

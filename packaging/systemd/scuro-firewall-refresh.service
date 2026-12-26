@@ -1,0 +1,26 @@
+# Makes the host firewall again with the address and port of each paired host
+# and reapplies it (scuro firewall refresh). Only the root-owned
+# settings and the administrator-managed peer list are read; nothing else is opened.
+[Unit]
+Description=Update the Scuro firewall for paired hosts
+After=scuro-firewall.service
+Wants=scuro-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/scuro firewall refresh
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/scuro
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+SystemCallArchitectures=native

@@ -1,0 +1,15 @@
+# Hands one of the host's graphics cards to Scuro VMs while active, and back when
+# stopped. The instance name is the card's PCI address, as in
+# scuro-gpu@0000:01:00.0.service. Started and stopped by `scuro gpu take` and
+# `give`, never at boot. It takes no input beyond that name, which the script
+# checks, and runs a root-owned script that packaging/install.sh installs.
+[Unit]
+Description=Scuro GPU hand-over for %i (stops the desktop while active)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/scuro/gpu-host.sh take %i
+ExecStop=/usr/local/libexec/scuro/gpu-host.sh give %i
+TimeoutStartSec=2min
+TimeoutStopSec=2min

@@ -1,0 +1,11 @@
+// Installed by packaging/gpu-passwordless.sh. Remove with: gpu-passwordless.sh off
+polkit.addRule(function(action, subject) {
+    var unit = action.lookup("unit") || "";
+    var gpuUnit = /^scuro-gpu@[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\.service$/.test(unit) || unit == "scuro-gpu-revert.timer";
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        gpuUnit &&
+        (action.lookup("verb") == "start" || action.lookup("verb") == "stop") &&
+        [SCURO_GPU_USERS].indexOf(subject.user) >= 0) {
+        return polkit.Result.YES;
+    }
+});

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Scuro: shutdown -r reboots (the host starts the machine again, fresh);
+# anything else powers off. Times and messages are ignored: it happens now.
+for a in "$@"; do
+	case $a in
+	-r | --reboot) exec /usr/sbin/reboot ;;
+	esac
+done
+exec /usr/sbin/poweroff

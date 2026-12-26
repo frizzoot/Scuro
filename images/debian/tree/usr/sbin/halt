@@ -1,0 +1,9 @@
+#!/bin/sh
+# Scuro: this machine's first program is Scuro's agent; this asks it to
+# power the machine off. Start it again from the host: scuro start NAME.
+if [ "$(id -u)" != 0 ]; then
+	echo "$(basename "$0"): must be root (sudo $(basename "$0"))" >&2
+	exit 1
+fi
+sync
+exec kill -USR2 1

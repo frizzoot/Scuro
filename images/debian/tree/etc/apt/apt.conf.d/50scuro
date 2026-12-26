@@ -1,0 +1,7 @@
+// Scuro: this machine has no network card. Its agent's proxy carries
+// downloads to the host, where the machine's policy decides what is allowed.
+Acquire::http::Proxy "http://127.0.0.1:3128";
+Acquire::https::Proxy "http://127.0.0.1:3128";
+// The machine's CA certificates, plus Scuro's inspection CA when the policy
+// reads the downloads (download-only rules). Rebuilt at every start.
+Acquire::https::CAInfo "/run/scuro-ca/ca-bundle.pem";

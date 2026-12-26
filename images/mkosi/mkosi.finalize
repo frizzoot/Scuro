@@ -1,0 +1,32 @@
+#!/bin/sh
+# Remove what records when or in what order the image was built, so two builds
+# of the same package snapshot give the same tree. None of it is needed at run
+# time: the root filesystem is read-only.
+set -eu
+cd "$BUILDROOT"
+rm -f var/log/alternatives.log var/log/dpkg.log var/log/bootstrap.log
+rm -rf var/log/apt
+rm -f var/cache/ldconfig/aux-cache
+# openssh-server makes random host keys on install. A guest makes its own at boot.
+rm -f etc/ssh/ssh_host_*
+rm -f var/cache/debconf/*-old var/lib/dpkg/*-old etc/passwd- etc/group- etc/shadow- etc/gshadow-
+find usr -type d -name __pycache__ -prune -exec rm -rf {} +
+# nvidia-smi: NVIDIA's and Debian's packages do not agree where the program lives,
+# and Debian links it into /usr/bin through update-alternatives, which a build without
+# the alternative packages leaves out. Make /usr/bin/nvidia-smi work from wherever the
+# package put it. The builder checks the selected workload after adding its files.
+if [ -e var/lib/dpkg/info/nvidia-smi.list ] && [ ! -e usr/bin/nvidia-smi ]; then
+	smi=
+	for p in $(grep '/nvidia-smi$' var/lib/dpkg/info/nvidia-smi.list); do
+		p=${p#/}
+		if [ -f "$p" ] && [ ! -L "$p" ]; then smi=$p; break; fi
+	done
+	[ -n "$smi" ] || smi=$(find usr -name nvidia-smi -type f 2>/dev/null | sort | head -1)
+	if [ -n "$smi" ]; then
+		rm -f usr/bin/nvidia-smi
+		ln -s "/$smi" usr/bin/nvidia-smi
+	else
+		echo "mkosi.finalize: warning: nvidia-smi is installed but its program was not found; the package lists:" >&2
+		sed 's/^/    /' var/lib/dpkg/info/nvidia-smi.list >&2
+	fi
+fi

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Scuro: this machine's first program is Scuro's agent. A reboot stops the
+# machine and the host starts it again, fresh: a new boot of the same image,
+# with the same disk.
+if [ "$(id -u)" != 0 ]; then
+	echo "reboot: must be root (sudo reboot)" >&2
+	exit 1
+fi
+sync
+exec kill -TERM 1

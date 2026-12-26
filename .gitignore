@@ -1,0 +1,9 @@
+/bin/
+/dist/
+/build/
+/images/mkosi*/mkosi.output/
+/images/mkosi*/mkosi.extra/usr/lib/scuro/agent
+/images/mkosi*/rootfs/
+*.key
+/scuro
+/cmd/scuro/scuro

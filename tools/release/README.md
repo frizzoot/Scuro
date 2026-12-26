@@ -1,0 +1,188 @@
+# Making a release
+
+This page is for the maintainer. Users verify and install a release with
+[docs/release.md](../../docs/release.md) and [docs/getting-started.md](../../docs/getting-started.md).
+
+A CPU release has seven content assets, listed with their SHA-256 in
+`SHA256SUMS` and signed in `SHA256SUMS.sig` and `SHA256SUMS.sshsig`:
+
+| Asset | Made by |
+|---|---|
+| `scuro-cpu-x86_64.tar.gz` | `tools/release/package-release.sh` |
+| `scuro_….deb`, `scuro-….rpm`, `scuro-….pkg.tar.zst` (one each) | `tools/release/build-packages.sh` |
+| `linux-KVERSION-scuro-cpu-source.tar.xz` | The kernel.org source tarball the CPU kernel was built from, renamed |
+| `scuro-kernel-cpu-KVERSION.config` | The `.config` of that kernel build |
+| `scuro-release-materials.tar.gz` | The maintainer: provenance, the [SBOM](#list-the-components), third-party notices, and source or source-delivery instructions for the kernel and the guest packages |
+
+`KVERSION` is the Linux version of the CPU kernel, such as `6.18.60`.
+
+## Keys (once)
+
+Use three separate hybrid (Ed25519 and ML-DSA-65) keys: the kernel publisher
+(scope `cpu gpu`), the image publisher (scope `debian`) and the release
+checksums. Make each pair offline, in its own directory, with
+`scuro image keygen -dir DIR`, and back up the private halves off the machine.
+
+The public halves go in `packaging/keys` as `kernel-publisher.pub`,
+`image-publisher.pub` and `release-publisher.pub` on the release branch
+([packaging/keys/README.md](../../packaging/keys/README.md)). Sign the source tag
+with a separate SSH maintainer key. Publish that public key and its fingerprint in
+"Release signing key" on Scuro.io (`#guides-key`). The guides send readers there.
+
+## Before a release candidate
+
+Every item passes on the release revision, or the candidate is not built.
+
+1. `make check` (format, vet, unit tests, race tests, shell syntax). CI runs the same.
+2. `shellcheck -x` on every tracked `*.sh`, and `govulncheck ./...` with network access.
+3. Two builds of the programs from clean checkouts give the same SHA-256.
+4. Every relative link in `docs/` and `README.md` resolves.
+5. `scuro help` and every `-h` fit 80 columns (part of `make check`).
+6. On the reference host, run `sh tools/check/hardware-check.sh -install -backup` as the normal
+   user on a host with Python 3. It installs from the checkout and starts a Debian VM under an
+   unused name. It checks ssh, both copy directions, a live policy change (one destination
+   refused, then opened, then refused again), the vault across a restart, and a vault backup
+   and restore. It runs `scuro uninstall -check`, then uses the recorded identities to remove its
+   VM definition and vault. If the check cannot confirm an identity, it leaves the resource
+   in place for inspection. Run `scuro uninstall` afterwards on a host you can spare.
+   Before the uninstall, run `sh tools/check/project-check.sh`. It checks the project commands on
+   policy files and on saved VMs that it never starts, then removes what it made.
+7. On a fresh GPU host with the package installed, run `scuro gpu setup`, then
+   `sh tools/check/hardware-check.sh -gpu` over SSH (add `-card ADDR` when the host has several cards).
+   The desktop on that card stops, so log out of it first. The check
+   hands that one card over, starts the `debian-gpu` machine on it, runs `nvidia-smi`, stops
+   it and gives the same card back. On a package install the removal check is a dry run of
+   the package manager instead of `scuro uninstall -check`. Confirm by hand that the helper
+   refuses a GPU start with a selection that cannot verify.
+8. Use disposable vault data to check a CPU or RAM change, first initialization after an interrupted start, explicit reuse after removing the VM definition, an interrupted key upgrade, recovery of a missing boot record, and a verified backup restored on a second host. Read the expected files after each recovery or restore.
+
+## Steps
+
+1. Put the release version in `VERSION` on a clean revision and build the
+   [release archive](#build-the-release-archive) from it.
+2. Install the archive on a fresh KVM host and run the first-run check: install,
+   the Debian machine's first start, ssh login and a clean stop. Write the result
+   as `result.json` ([schema below](#first-run-evidence)).
+3. Build the [packages](#build-the-packages) from that archive twice, from clean
+   checkouts of the same revision in independent build environments. Both
+   `SHA256SUMS` files must be identical (`diff A/SHA256SUMS B/SHA256SUMS`); do not
+   publish if they differ.
+4. Put the seven assets in a clean upload directory. Sign on the maintainer's
+   machine with the first-run result:
+
+   ```sh
+   sh tools/release/sign-release.sh sign-qualified UPLOAD_DIR RELEASE_KEY result.json
+   ```
+
+   The signer refuses unless the result passed, the archive and kernel config are
+   the ones that were tested, and the directory holds exactly the seven assets.
+   Then sign the same list with the SSH key that signs the tags. This adds
+   `SHA256SUMS.sshsig`, which users can check with `ssh-keygen` alone:
+
+   ```sh
+   sh tools/release/sign-release.sh sign-ssh UPLOAD_DIR TAG_SIGNING_KEY
+   ```
+
+5. Check it as a user would, with only the published public keys:
+
+   ```sh
+   sh tools/release/sign-release.sh verify UPLOAD_DIR packaging/keys/release-publisher.pub
+   sh tools/release/sign-release.sh verify-ssh UPLOAD_DIR ALLOWED_SIGNERS
+   ```
+
+   `ALLOWED_SIGNERS` holds one line, `frizzoot` followed by the public tag-signing key.
+
+6. Install the signed packages on fresh Ubuntu, Debian, Fedora and Arch hosts. Run doctor, start the Debian VM, log in over SSH, test the two network decisions, stop, and restart. Stop the VM and remove Scuro with the package manager. Use `scuro uninstall -check` and `scuro uninstall` for the source and standalone routes.
+   Then tag the revision, make a draft release
+   from the tag, download its assets, verify them, publish, and verify the download
+   again while signed out.
+
+## First-run evidence
+
+`sign-qualified` reads one JSON object. Other fields are allowed and ignored:
+
+| Field | Value |
+|---|---|
+| `result` | `"pass"` |
+| `official_release` | `true`: the archive was built with the release publisher keys |
+| `first_run` | `true`: a fresh host, nothing installed before |
+| `resumed_from` | `null`: the run was not resumed after a failure |
+| `kernel` | The CPU kernel's release string, `KVERSION-scuro-cpu` |
+| `archive_sha256` | SHA-256 of the `scuro-cpu-x86_64.tar.gz` that was installed |
+| `kernel_config_sha256` | SHA-256 of `scuro-kernel-cpu-KVERSION.config` |
+
+For example:
+
+```json
+{
+  "result": "pass",
+  "official_release": true,
+  "first_run": true,
+  "resumed_from": null,
+  "kernel": "6.18.60-scuro-cpu",
+  "archive_sha256": "…64 hex digits…",
+  "kernel_config_sha256": "…64 hex digits…"
+}
+```
+
+Keep `result.json` with the release records. Record for each tested host the
+distribution, the package digest, `scuro version` and `scuro kernel ls`.
+`tools/check/hardware-check.sh` writes the host, kernel, Scuro version, kernel ls and the
+pass counts to `report.txt` in its work folder. Keep that file with the records.
+
+## Build the release archive
+
+Start from the release checkout with the qualified CPU kernel selected. The
+builder needs Go, make, debootstrap, the Debian archive keyring, erofs-utils with
+`dump.erofs --cat`, veritysetup and sudo.
+
+```sh
+make build &&
+bin/scuro build -y -no-install -no-policy -kernel cpu \
+  -key /path/to/image-publisher.key debian &&
+sh tools/release/package-release.sh /path/to/qualified-cpu.tar \
+  build/images/debian build/scuro-cpu-x86_64.tar.gz
+```
+
+`SCURO_RELEASE_KERNEL_PUB` and `SCURO_RELEASE_IMAGE_PUB` name the public keys if
+they are not in `packaging/keys`. The packer checks both signatures and that the
+Debian image holds the agent and workload of this checkout, then prints the
+archive's size and SHA-256. It warns above 50 MB.
+
+## Build the packages
+
+```sh
+sh tools/release/build-packages.sh build/scuro-cpu-x86_64.tar.gz build/packages
+```
+
+The packages trust the publisher keys in `packaging/keys`. `SCURO_PKG_KERNEL_PUB` and
+`SCURO_PKG_IMAGE_PUB` name other public key files.
+
+The build machine needs Python 3, Go, make, `veritysetup`, `dump.erofs` and
+[nfpm](https://nfpm.goreleaser.com). Use the same nfpm version for both builds:
+`go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0`. The builder compiles the
+programs from the checkout, which must have no changes. It takes only the signed kernel
+and image from the archive, and checks both signatures.
+`SOURCE_DATE_EPOCH` fixes file times, so equal inputs give equal packages.
+
+## List the components
+
+Run this in the checkout that built the release archive. It lists the packages of the
+Debian image in `build/images`, which must verify with the image publisher key:
+
+```sh
+mkdir build/sbom-keys && cp packaging/keys/image-publisher.pub build/sbom-keys/ &&
+make sbom SBOM_FLAGS="-image-dir build/images -image-keys build/sbom-keys -local-builds"
+```
+
+Put `bin/sbom.cdx.json` in the release materials. Without `SBOM_FLAGS`, `make sbom` reads
+the image that is installed on the host, which can be another build.
+
+## Other tools here
+
+| Tool | Use |
+|---|---|
+| `build-stamp.sh` | Build provenance for the programs' build ID (run by `make`) |
+| `extract-package-payload.py` | Reads the fixed payload files out of a release archive (run by `build-packages.sh`) |
+| `stage-licenses.sh` | Copies the license texts into a package or archive |
+| `sbom/` | `make sbom`: the CycloneDX list of programs, host tools and image packages ([use](#list-the-components)) |

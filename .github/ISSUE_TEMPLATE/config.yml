@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/frizzoot/Scuro/security/advisories/new
+    about: Report it in private. Do not open an issue.
+  - name: Problem with Scuro Desktop
+    url: https://github.com/frizzoot/Scuro-Desktop/issues
+    about: If the same command works in a terminal, report it to Scuro Desktop.

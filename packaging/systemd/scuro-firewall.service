@@ -1,0 +1,19 @@
+# Host firewall for Scuro: VM processes get no IP traffic, and the router
+# (the scuro daemon) may only reach public TCP addresses and the host's DNS
+# resolvers. The installer writes /etc/scuro/firewall.nft with
+# `scuro firewall`, and the trusted nft path in the nft.conf drop-in; re-run
+# it if this host's resolvers change.
+[Unit]
+Description=Scuro host firewall
+Before=network-pre.target scuro-helper.service scuro.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/scuro/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/scuro/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet scuro
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+{
+  "argv": ["/usr/bin/sleep", "infinity"],
+  "env": ["HOME=/scratch"],
+  "uid": 1000,
+  "gid": 1000,
+  "dir": "/scratch"
+}

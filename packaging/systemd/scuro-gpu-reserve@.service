@@ -1,0 +1,19 @@
+# Keeps one graphics card for Scuro VMs from boot: it moves the card to vfio-pci
+# before the desktop starts, so the host never uses it. The instance name is the
+# card's PCI address. Enabled by `scuro gpu reserve`, disabled by `unreserve`.
+# Stopping the unit (scuro gpu give) gives the card back to the host.
+[Unit]
+Description=Scuro: keep graphics card %i for VMs
+After=systemd-modules-load.service systemd-udev-settle.service
+Before=display-manager.service nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/scuro/gpu-host.sh reserve %i
+ExecStop=/usr/local/libexec/scuro/gpu-host.sh give %i
+TimeoutStartSec=2min
+TimeoutStopSec=2min
+
+[Install]
+WantedBy=multi-user.target

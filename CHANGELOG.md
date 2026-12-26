@@ -1,0 +1,38 @@
+# Changelog
+
+## v0.1.0-alpha.1
+
+This is the first preview.
+
+- Install Scuro from a Debian, RPM or Arch package, from an archive, or from source.
+  A release includes the programs, a signed CPU guest kernel and a signed Debian image.
+- Create a VM with a label and log in with `scuro create -connect LABEL`. The Debian
+  machine keeps its system and your files in an encrypted vault.
+- Start, stop, restart, pause, resume, rename, clone and remove VMs. Copy files, run
+  commands, open SSH and forward ports.
+- Give each VM a policy. It sets the resources, the Internet destinations, the
+  connections to other VMs and the protections that the VM requires. Preview a
+  change before you apply it.
+- Run one task in a temporary VM with `scuro try` and copy the result out.
+- Group VMs in projects and check that their policies allow only the listed connections.
+- Keep credentials on the host. The policy router adds them to the HTTPS requests of a
+  VM.
+- Back up a vault, verify the backup and restore it.
+- Upgrade the guest kernels, images, GPU driver and VMs of a host with one command,
+  `scuro upgrade`. `scuro upgrade -check` lists what is out of date.
+- Build and sign images, or import a container image or a VM disk.
+- Use the same functions in the terminal dashboard. AI agents can use them through the
+  MCP server, within the limits that you set.
+- Scuro channels, signatures and vault backups combine classical and post-quantum
+  cryptography. The [security model](docs/security.md) says what this covers.
+
+Known limits:
+
+- Peers, WSL2, GPU passthrough and `scuro agent install` are experimental.
+- GPU VMs need an NVIDIA GPU of the Turing generation (GTX 16, RTX 20) or newer. Scuro
+  refuses other GPUs. CPU VMs do not use the GPU, so they run on any host.
+- The host must be an x86-64 Linux system with systemd. macOS and ARM are not supported.
+- The host administrator can read the memory, keys and data of every VM.
+
+See the [feature list and use cases](docs/features.md) and the
+[installation instructions](docs/getting-started.md).

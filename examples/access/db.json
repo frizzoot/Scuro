@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "db",
+  "image": {"min_tier": "native"},
+  "resources": {"vcpus": 1, "memory_mib": 512},
+  "gpu": {"mode": "none"},
+  "network": {"listen": [{"port": 5432, "from": ["api"]}]}
+}

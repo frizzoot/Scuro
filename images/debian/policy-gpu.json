@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "debian-gpu",
+  "image": { "name": "debian", "min_tier": "native", "rollback_protection": "required" },
+  "resources": { "vcpus": 4, "memory_mib": 8192, "vault_mib": 20480, "scratch_mib": 128, "scratch_encryption": "required" },
+  "boot": { "tpm": "required", "kernel": "gpu" },
+  "gpu": { "mode": "vfio", "card": "auto", "driver": "auto" },
+  "network": {
+    "secure_channel": "required",
+    "listen": [ { "port": 22, "from": ["host"] } ],
+    "egress": [
+      { "host": "deb.debian.org", "ports": [443], "access": "read_only" },
+      { "host": "snapshot.debian.org", "ports": [443], "access": "read_only" }
+    ]
+  }
+}

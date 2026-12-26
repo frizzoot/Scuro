@@ -1,0 +1,639 @@
+package packaging
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+// shellScripts are the files these tests run in a shell, from this folder.
+// Go caches a test result and checks only the files the test itself reads,
+// not those a shell reads. TestShellScriptsExist reads them, so a changed or
+// moved script makes the tests run again.
+var shellScripts = []string{"host-setup.sh", "nfpm/scripts/postremove.sh", signRelease, buildKernel, checkConfig, buildVolume, "ui.sh"}
+
+var (
+	signRelease = filepath.Join("..", "tools", "release", "sign-release.sh")
+	buildKernel = filepath.Join("..", "images", "kernel", "build-kernel.sh")
+	checkConfig = filepath.Join("..", "images", "kernel", "check-config.sh")
+	buildVolume = filepath.Join("..", "images", "build-volume.sh")
+)
+
+func TestShellScriptsExist(t *testing.T) {
+	for _, s := range shellScripts {
+		if _, err := os.ReadFile(s); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// runHostSetup sources packaging/host-setup.sh in a shell where systemctl is a
+// stub, and runs script. systemd says whether the host has systemd running.
+func runHostSetup(t *testing.T, systemctl string, systemd bool, script string) (string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	stubs := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(stubs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stubs, "systemctl"), []byte("#!/bin/sh\n"+systemctl+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := filepath.Join(dir, "run-systemd")
+	if systemd {
+		if err := os.MkdirAll(run, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("sh", "-c", ". ./host-setup.sh\n"+script)
+	cmd.Env = append(os.Environ(), "PATH="+stubs+":"+os.Getenv("PATH"), "SCURO_SYSTEMD_RUN_DIR="+run, "SU=false")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// A new long-term series on kernel.org must not change what a source install
+// builds before Scuro was tested with it.
+func TestKernelBuildStaysInSeries(t *testing.T) {
+	dir := t.TempDir()
+	stubs := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(stubs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// curl lists the releases and records every other download, which fails.
+	curl := `#!/bin/sh
+for url; do :; done
+case "$url" in
+  */releases.json) cat <<'EOF'
+{"releases": [
+  {"moniker": "stable", "version": "6.18.99"},
+  {"moniker": "longterm", "version": "7.3.11"},
+  {"moniker": "longterm", "version": "6.18.9"},
+  {"moniker": "longterm", "version": "6.18.71"},
+  {"moniker": "longterm", "version": "6.180.1"},
+  {"moniker": "longterm", "version": "6.12.117"}
+]}
+EOF
+  ;;
+  *) echo "$url" >> "$STUB_LOG"; exit 22 ;;
+esac
+`
+	for _, tool := range []string{"xz", "gcc", "make", "flex", "bison", "bc", "zstd", "gpg"} {
+		if err := os.WriteFile(filepath.Join(stubs, tool), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(stubs, "curl"), []byte(curl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "downloads")
+	cmd := exec.Command("sh", buildKernel, "cpu")
+	cmd.Env = append(os.Environ(), "PATH="+stubs+":"+os.Getenv("PATH"), "SCURO_KERNEL_DIR="+filepath.Join(dir, "work"), "STUB_LOG="+log)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("a build without a download passed:\n%s", out)
+	}
+	got, _ := os.ReadFile(log)
+	if want := "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.71.tar.sign\n"; string(got) != want {
+		t.Fatalf("downloads %q, want %q\n%s", got, want, out)
+	}
+}
+
+// scuro gpu setup uses a finished kernel again only if a new build would have
+// the same version and options.
+func TestKernelBuildIsCurrent(t *testing.T) {
+	dir := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	releases := filepath.Join(dir, "releases.json")
+	write(filepath.Join(dir, "bin", "curl"), "#!/bin/sh\nexec cat '"+releases+"'\n")
+	options, err := exec.Command("sh", checkConfig, "--fragment", "6", "gpu").Output()
+	if err != nil || !strings.Contains(string(options), "CONFIG_MODULE_SIG_FORCE=y\n") {
+		t.Fatalf("options: %v\n%s", err, options)
+	}
+	build := filepath.Join(dir, "build")
+	write(filepath.Join(build, "include", "config", "kernel.release"), "6.18.71-scuro-gpu\n")
+	for _, c := range []struct {
+		name, newest, options string
+		args                  []string
+		exit                  int
+		says                  string
+	}{
+		{"same", "6.18.71", string(options), nil, 0, "unchanged"},
+		{"newer release", "6.18.72", string(options), nil, 3, "Linux 6.18.72 replaces 6.18.71"},
+		{"other options", "6.18.71", string(options) + "CONFIG_MORE=y\n", nil, 3, "options changed"},
+		{"no release in the series", "7.3.1", string(options), nil, 1, "Cannot find"},
+		{"newer release, offline", "6.18.72", string(options), []string{"--offline"}, 0, "options of Linux 6.18.71 are unchanged"},
+		{"other options, offline", "6.18.72", string(options) + "CONFIG_MORE=y\n", []string{"--offline"}, 3, "options changed"},
+	} {
+		write(releases, `{"releases": [{"moniker": "longterm", "version": "`+c.newest+`"}]}`)
+		write(filepath.Join(build, "fragment.config"), c.options)
+		cmd := exec.Command("sh", append([]string{buildKernel, "gpu", "--current", build}, c.args...)...)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "SCURO_KERNEL_DIR="+filepath.Join(dir, "work"))
+		out, _ := cmd.CombinedOutput()
+		if got := cmd.ProcessState.ExitCode(); got != c.exit || !strings.Contains(string(out), c.says) {
+			t.Errorf("%s: exit %d, want %d\n%s", c.name, got, c.exit, out)
+		}
+	}
+}
+
+// Without systemd, systemctl cannot answer. That must not stop a person from
+// removing a half-installed Scuro on a default WSL distribution or in a container.
+func TestAdmissionCheckWithoutSystemd(t *testing.T) {
+	if _, err := os.Stat("/run/scuro/daemon.sock"); err == nil {
+		t.Skip("a Scuro daemon runs on this host")
+	}
+	if out, err := runHostSetup(t, "exit 1", false, "check_admission"); err != nil {
+		t.Fatalf("no systemd, no services: %v\n%s", err, out)
+	}
+	// With systemd up the strict path stays: a unit that cannot be read is an error.
+	out, err := runHostSetup(t, "exit 1", true, "check_admission")
+	if err == nil || !strings.Contains(out, "Could not check scuro.service") {
+		t.Fatalf("systemd up, systemctl failing: %v\n%s", err, out)
+	}
+	// Stopped services pass.
+	if out, err := runHostSetup(t, "echo inactive", true, "check_admission"); err != nil {
+		t.Fatalf("stopped services: %v\n%s", err, out)
+	}
+	// A running service must be confirmed by the daemon. SU=false stands for a daemon that refuses.
+	out, err = runHostSetup(t, "echo active", true, "check_admission")
+	if err == nil || !strings.Contains(out, "Could not confirm that VMs are stopped") {
+		t.Fatalf("a running service: %v\n%s", err, out)
+	}
+}
+
+// The installer warns about a drop-in that hides its start command. The one
+// that scuro peer enable writes has the same command, so it is no reason to warn.
+func TestStartOverrides(t *testing.T) {
+	dir := t.TempDir()
+	unit := filepath.Join(dir, "scuro.service")
+	dropins := filepath.Join(dir, "scuro.service.d")
+	find := func() string {
+		t.Helper()
+		out, err := runHostSetup(t, "exit 1", true, "set -eu; start_overrides '"+unit+"' '"+dropins+"'")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(unit, "[Service]\nExecStart=/usr/local/bin/scuro daemon -peers\nRestart=on-failure\n")
+	if got := find(); got != "" {
+		t.Fatalf("no drop-ins: %q", got)
+	}
+	if err := os.Mkdir(dropins, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := find(); got != "" {
+		t.Fatalf("an empty folder: %q", got)
+	}
+	write(filepath.Join(dropins, "80-scuro-peers.conf"), "# Managed by scuro peer\n[Service]\nExecStart=\nExecStart=/usr/local/bin/scuro daemon -peers\n")
+	write(filepath.Join(dropins, "limits.conf"), "[Service]\nMemoryMax=1G\n")
+	if got := find(); got != "" {
+		t.Fatalf("the same command: %q", got)
+	}
+	other := filepath.Join(dropins, "60-peers.conf")
+	for _, command := range []string{"/usr/local/bin/scuro daemon", "/usr/local/bin/scuro daemon -peers -verbose", "/usr/bin/scuro daemon -peers"} {
+		write(other, "[Service]\nExecStart=\nExecStart="+command+"\n")
+		if got := find(); got != other+"\n" {
+			t.Errorf("%s: %q", command, got)
+		}
+	}
+}
+
+func TestGPUIdleCheckWithoutSystemd(t *testing.T) {
+	units := t.TempDir()
+	if out, err := runHostSetup(t, "exit 1", false, "check_gpu_idle "+units); err != nil {
+		t.Fatalf("no systemd: %v\n%s", err, out)
+	}
+	if out, err := runHostSetup(t, "exit 1", true, "check_gpu_idle "+units); err == nil || !strings.Contains(out, "Could not check GPU handoffs") {
+		t.Fatalf("systemd up, systemctl failing: %v\n%s", err, out)
+	}
+	// A card that is with Scuro still blocks, with or without systemd.
+	if err := os.MkdirAll(filepath.Join(units, "multi-user.target.wants"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/dev/null", filepath.Join(units, "multi-user.target.wants", "scuro-gpu-reserve@0000:01:00.0.service")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runHostSetup(t, "exit 1", false, "check_gpu_idle "+units); err == nil || !strings.Contains(out, "0000:01:00.0") {
+		t.Fatalf("a reserved card must block: %v\n%s", err, out)
+	}
+}
+
+// A person without any Scuro program can check a release with ssh-keygen alone.
+func TestOpenSSHReleaseSignature(t *testing.T) {
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("ssh-keygen is not installed")
+	}
+	dir := t.TempDir()
+	key := filepath.Join(dir, "signer")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", key).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen: %v\n%s", err, out)
+	}
+	pub, err := os.ReadFile(key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signers := filepath.Join(dir, "allowed")
+	if err := os.WriteFile(signers, []byte("frizzoot "+strings.TrimSpace(string(pub))+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rel := filepath.Join(dir, "release")
+	if err := os.MkdirAll(rel, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asset := filepath.Join(rel, "asset.bin")
+	if err := os.WriteFile(asset, []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sums, err := exec.Command("sh", "-c", "cd "+rel+" && sha256sum asset.bin").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rel, "SHA256SUMS"), sums, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, error) {
+		out, err := exec.Command("sh", append([]string{signRelease}, args...)...).CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("sign-ssh", rel, key); err != nil || !strings.Contains(out, "Signed:") {
+		t.Fatalf("sign-ssh: %v\n%s", err, out)
+	}
+	if out, err := run("verify-ssh", rel, signers); err != nil || !strings.Contains(out, "Verified:") {
+		t.Fatalf("verify-ssh: %v\n%s", err, out)
+	}
+	// A changed asset fails the checksum, and a changed list fails the signature.
+	if err := os.WriteFile(asset, []byte("tampered"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("verify-ssh", rel, signers); err == nil {
+		t.Fatalf("a changed asset must fail: %s", out)
+	}
+	if err := os.WriteFile(filepath.Join(rel, "SHA256SUMS"), []byte(strings.Replace(string(sums), "asset.bin", "other.bin", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("verify-ssh", rel, signers); err == nil {
+		t.Fatalf("a changed list must fail: %s", out)
+	}
+}
+
+// A Debian purge deletes the data a plain removal keeps. It must stay inside the
+// root it is given, skip a symbolic link, and not delete through a mount.
+func TestPurgeDeletesData(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"etc/scuro/keys", "var/lib/scuro/vaults", "var/lib/scuro-daemon", "var/log/scuro", "etc/systemd/system/scuro-firewall.service.d"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nft := "etc/systemd/system/scuro-firewall.service.d/nft.conf"
+	for _, f := range []string{"etc/scuro/users", "var/lib/scuro/vaults/v1", nft} {
+		if err := os.WriteFile(filepath.Join(root, f), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// var/log/scuro is a link to a folder the purge must not touch.
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "var/log/scuro")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "var/log/scuro")); err != nil {
+		t.Fatal(err)
+	}
+	// var/lib/scuro-daemon is reported as a mount point.
+	mounts := filepath.Join(root, "mountinfo")
+	if err := os.WriteFile(mounts, []byte("1 0 3:1 / / rw - ext4 /dev/r rw\n1 2 3:4 / /var/lib/scuro-daemon/disk rw - ext4 /dev/x rw\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Without a readable mount list, nothing is deleted.
+	for _, list := range []string{filepath.Join(root, "missing"), filepath.Join(root, "etc/scuro/users")} {
+		out, err := purgeData(root, list)
+		if err == nil || !strings.Contains(out, "Nothing was deleted") {
+			t.Fatalf("mount list %s: %v\n%s", list, err, out)
+		}
+		if _, err := os.Stat(filepath.Join(root, "var/lib/scuro/vaults/v1")); err != nil {
+			t.Fatalf("deleted without a mount list: %v", err)
+		}
+	}
+	// Data left behind makes the purge fail, so the hook keeps the account.
+	out, err := purgeData(root, mounts)
+	if err == nil {
+		t.Fatalf("purge_data reported a full purge with data left:\n%s", out)
+	}
+	for _, gone := range []string{"etc/scuro", "var/lib/scuro", nft, "etc/systemd/system/scuro-firewall.service.d"} {
+		if _, err := os.Lstat(filepath.Join(root, gone)); err == nil {
+			t.Errorf("%s still exists", gone)
+		}
+	}
+	for _, kept := range []string{"var/lib/scuro-daemon", "var/log/scuro"} {
+		if _, err := os.Lstat(filepath.Join(root, kept)); err != nil {
+			t.Errorf("%s was deleted: %v", kept, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
+		t.Errorf("a file behind a symbolic link was deleted: %v", err)
+	}
+	for _, want := range []string{"Left /var/lib/scuro-daemon", "Left /var/log/scuro"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	// With nothing left, it succeeds.
+	clean := t.TempDir()
+	os.MkdirAll(filepath.Join(clean, "var/lib/scuro/vaults"), 0o755)
+	if out, err := purgeData(clean, mounts); err != nil {
+		t.Fatalf("clean purge: %v\n%s", err, out)
+	}
+	if _, err := os.Lstat(filepath.Join(clean, "var/lib/scuro")); err == nil {
+		t.Error("var/lib/scuro still exists after a clean purge")
+	}
+	// Anything but purge changes nothing.
+	for _, arg := range []string{"remove", "upgrade", "0", "1"} {
+		if out, err := exec.Command("sh", "nfpm/scripts/postremove.sh", arg).CombinedOutput(); err != nil || len(out) != 0 {
+			t.Errorf("%s: %v\n%s", arg, err, out)
+		}
+	}
+}
+
+// dpkg keeps the purge hook of a removed package. After a switch to a source or
+// archive install, that hook must see that the data belongs to the other install.
+func TestPurgeKnowsOtherInstalls(t *testing.T) {
+	const owner, program, unit = "etc/scuro/installer", "usr/local/bin/scuro-helper", "etc/systemd/system/scuro.service"
+	for _, c := range []struct {
+		name  string
+		files map[string]string // a value that starts with -> is a link
+		other bool
+	}{
+		{"no install", nil, false},
+		{"package", map[string]string{owner: "package\n"}, false},
+		{"source", map[string]string{owner: "source\n"}, true},
+		{"installer of a later version", map[string]string{owner: "container\n"}, true},
+		{"empty name", map[string]string{owner: ""}, true},
+		{"broken link as the name", map[string]string{owner: "->gone"}, true},
+		{"source program without a name", map[string]string{program: "x"}, true},
+		{"source program after a package", map[string]string{owner: "package\n", program: "x"}, true},
+		{"program that is a broken link", map[string]string{program: "->gone"}, true},
+		{"source unit", map[string]string{unit: "x"}, true},
+		{"unit that is a broken link", map[string]string{unit: "->gone"}, true},
+		{"masked unit of the package", map[string]string{owner: "package\n", unit: "->/dev/null"}, false},
+		{"settings of the package", map[string]string{"etc/systemd/system/scuro-firewall.service.d/nft.conf": "x"}, false},
+		{"uninstaller of an earlier source install", map[string]string{owner: "package\n", "usr/local/libexec/scuro/packaging/uninstall.sh": "x"}, false},
+	} {
+		root := t.TempDir()
+		for name, text := range c.files {
+			p := filepath.Join(root, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			if target, ok := strings.CutPrefix(text, "->"); ok {
+				err = os.Symlink(target, p)
+			} else {
+				err = os.WriteFile(p, []byte(text), 0o644)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := purgeHook("if other_install \"$1\"; then echo other; else echo own; fi", root)
+		if want := map[bool]string{true: "other\n", false: "own\n"}[c.other]; err != nil || out != want {
+			t.Errorf("%s: got %q, want %q (%v)", c.name, out, want, err)
+		}
+	}
+}
+
+// purgeData runs the purge hook's purge_data on root with the mount list.
+func purgeData(root, mounts string) (string, error) {
+	return purgeHook("purge_data \"$1\" \"$2\"", root, mounts)
+}
+
+// purgeHook runs script in a shell that has the functions of the purge hook.
+func purgeHook(script string, args ...string) (string, error) {
+	cmd := exec.Command("sh", append([]string{"-c", ". ./nfpm/scripts/postremove.sh\n" + script, "sh"}, args...)...)
+	cmd.Env = append(os.Environ(), "SCURO_POSTREMOVE_FUNCTIONS_ONLY=1")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// The script stops the desktop and knows only the NVIDIA driver, so it must
+// refuse any other card before it changes something.
+func TestGPUHostRefusesUnsupportedCards(t *testing.T) {
+	script, err := os.ReadFile("gpu-host.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	card := func(addr, vendor, device string) {
+		d := filepath.Join(dir, "bus/pci/devices", addr)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, v := range map[string]string{"vendor": vendor, "device": device, "class": "0x030000"} {
+			if err := os.WriteFile(filepath.Join(d, name), []byte(v+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Without its main part, the script only checks the card.
+	checks, _, ok := strings.Cut(string(script), "\nNV_MODULES=")
+	if !ok {
+		t.Fatal("gpu-host.sh has no NV_MODULES")
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		sh := strings.ReplaceAll(checks, "/sys/", dir+"/") + "\necho \"use $GPU\"\n"
+		cmd := exec.Command("sh", append([]string{"-c", sh, "sh"}, args...)...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	const amd, old, nvidia = "0000:03:00.0", "0000:04:00.0", "0000:01:00.0"
+	card(amd, "0x1002", "0x73bf")
+	card(old, "0x10de", "0x1b80")
+	for _, verb := range []string{"release", "reclaim", "take", "give", "revert", "reserve"} {
+		for _, args := range [][]string{{verb}, {verb, amd}, {verb, old}} {
+			if out := run(args...); strings.HasPrefix(out, "use ") || !strings.Contains(out, "only NVIDIA GPUs") {
+				t.Errorf("%v: %q", args, out)
+			}
+		}
+	}
+	if out := run("status", amd); out != "use "+amd+"\n" {
+		t.Errorf("status: %q", out)
+	}
+	card(nvidia, "0x10de", "0x2484")
+	for _, args := range [][]string{{"take"}, {"take", nvidia}} {
+		if out := run(args...); out != "use "+nvidia+"\n" {
+			t.Errorf("%v beside unsupported cards: %q", args, out)
+		}
+	}
+}
+
+// Anyone on the host can start a program with the arguments of a VM. Only the
+// device node says who has the card.
+func TestGPUIsWithAVM(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root: the device node of a free card belongs to root")
+	}
+	script, err := os.ReadFile("gpu-host.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(script), "\nvm_has_card() {")
+	body, _, end := strings.Cut(rest, "\n}\n")
+	if !ok || !end {
+		t.Fatal("gpu-host.sh has no vm_has_card")
+	}
+	dir := t.TempDir()
+	node := filepath.Join(dir, "vfio", "12")
+	os.MkdirAll(filepath.Dir(node), 0o755)
+	if err := os.WriteFile(node, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink("../../kernel/iommu_groups/12", filepath.Join(dir, "iommu_group"))
+	hasCard := func() bool {
+		t.Helper()
+		cmd := exec.Command("sh", "-euc", "vm_has_card() {"+strings.ReplaceAll(body, "/dev/vfio", dir+"/vfio")+"\n}\nif vm_has_card; then echo yes; else echo no; fi", "sh", "vfio-pci,host=0000:01:00.0")
+		cmd.Env = append(os.Environ(), "DEV="+dir, "GPU=0000:01:00.0")
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != "yes\n" && string(out) != "no\n" {
+			t.Fatalf("%q, %v", out, err)
+		}
+		return string(out) == "yes\n"
+	}
+	if hasCard() {
+		t.Error("a free card counts as used by a VM")
+	}
+	f, err := os.Open(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasCard() {
+		t.Error("a card that a program has open counts as free")
+	}
+	f.Close()
+	const oPath = 0o10000000 // any user can hold a file this way
+	fd, err := syscall.Open(node, oPath|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasCard() {
+		t.Error("a program that did not open the card counts as a VM")
+	}
+	syscall.Close(fd)
+	os.Chown(node, 64000, 64000)
+	if !hasCard() {
+		t.Error("a card that was given to a VM counts as free")
+	}
+	os.Remove(node)
+	if hasCard() {
+		t.Error("a card without a device node counts as used by a VM")
+	}
+}
+
+// A machine's encrypted vault can need the exact driver volume that is
+// installed, so a new build of the same name never replaces it.
+func TestInstalledDriverVolumeStays(t *testing.T) {
+	root := t.TempDir()
+	installed := filepath.Join(root, "installed", "volumes")
+	script, err := os.ReadFile(buildVolume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui, err := os.ReadFile("ui.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const folder = "DEST=/var/lib/scuro/volumes/"
+	if strings.Count(string(script), folder) != 1 {
+		t.Fatal("build-volume.sh has another install folder")
+	}
+	stub := "#!/bin/sh\n"
+	for name, data := range map[string]string{
+		"images/build-volume.sh": strings.Replace(string(script), folder, "DEST="+installed+"/", 1),
+		"packaging/ui.sh":        string(ui),
+		"driver.json":            `{"vendor":"nvidia"}`,
+		"tree/file":              "first",
+		"bin/sudo":               stub + `exec "$@"`,
+		// Only root can give files to root.
+		"bin/install":    stub + `for a do shift; case $a in -o|-g|root) ;; *) set -- "$@" "$a" ;; esac; done; PATH=$REAL_PATH exec install "$@"`,
+		"bin/mkfs.erofs": stub + `while [ $# -gt 2 ]; do shift; done; cat "$2/file" > "$1"`,
+		// Each line of $MV_FAIL is one failed move to the volume's name.
+		"bin/mv":          stub + `for to do :; done; case $to in */nv) if [ -s "$MV_FAIL" ]; then sed -i 1d "$MV_FAIL"; exit 1; fi ;; esac; PATH=$REAL_PATH exec mv "$@"`,
+		"bin/veritysetup": stub + `for raw do :; done; printf 'Root hash: %s\nSalt: 00\n' "$(sha256sum < "$raw" | cut -c1-64)"`,
+		"bin/scuro":       stub + `for dir do :; done; echo "$TEST_KEY" > "$dir/manifest.sig"`,
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moves := filepath.Join(root, "moves")
+	build := func(files, key, driver string) (string, string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "tree", "file"), []byte(files), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", filepath.Join(root, "images", "build-volume.sh"), "nv", filepath.Join(root, "tree"))
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"), "REAL_PATH="+os.Getenv("PATH"),
+			"SCURO_BUILD_DIR="+filepath.Join(root, "build"), "SCURO_VOLUME_BUILDER="+filepath.Join(root, "bin", "scuro"),
+			"SCURO_VOLUME_DRIVER="+driver, "TEST_KEY="+key, "MV_FAIL="+moves)
+		broken, _ := os.ReadFile(moves)
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != (len(broken) == 0) {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		raw, err := os.ReadFile(filepath.Join(installed, "nv", "volume.raw"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := os.ReadFile(filepath.Join(installed, "nv", "manifest.sig"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ents, err := os.ReadDir(installed); err != nil || len(ents) != 1 {
+			t.Fatalf("work files are left: %v %v", ents, err)
+		}
+		return strings.TrimRight(string(raw), "\x00") + " " + strings.TrimSpace(string(sig)), string(out)
+	}
+	driver := filepath.Join(root, "driver.json")
+	for _, c := range []struct{ files, key, driver, want, says string }{
+		{"first", "key1", driver, "first key1", "Installed the volume nv"},
+		{"first", "key1", driver, "first key1", "Installed the volume nv"},
+		{"second", "key1", driver, "first key1", "Kept the installed driver volume nv"},
+		{"first", "key2", driver, "first key2", "Installed the volume nv"},
+		{"second", "key2", "", "second key2", "Installed the volume nv"}, // a data volume
+	} {
+		if got, out := build(c.files, c.key, c.driver); got != c.want || !strings.Contains(out, c.says) {
+			t.Errorf("%+v: %q\n%s", c, got, out)
+		}
+	}
+	// The new files cannot take the name, and at first neither can the old ones.
+	if err := os.WriteFile(moves, []byte("1\n2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, out := build("third", "key2", ""); got != "second key2" || !strings.Contains(out, "Cannot install the volume nv") {
+		t.Errorf("a failed install left %q\n%s", got, out)
+	}
+}

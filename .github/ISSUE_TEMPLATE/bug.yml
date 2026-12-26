@@ -1,0 +1,42 @@
+name: Problem with Scuro
+description: Something does not work, or a message is not clear.
+body:
+  - type: markdown
+    attributes:
+      value: Remove hostnames, account names, paths, secrets and policy contents that you do not want to publish.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What did you do, what did you expect and what happened? Copy the command and the message, if there is one.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Scuro version
+      description: The output of `scuro version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Host
+      description: For example Ubuntu 26.04, or Windows 11 25H2 with Ubuntu 26.04 in WSL2.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed from
+      options:
+        - Package
+        - Archive
+        - Source
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Host checks
+      description: The output of `scuro doctor`, if the problem is about the installation or the start of a VM.

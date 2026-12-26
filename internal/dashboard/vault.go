@@ -1,0 +1,300 @@
+package dashboard
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"scuro/internal/app"
+	"scuro/internal/helperipc"
+	"scuro/internal/policy"
+	"scuro/internal/term"
+)
+
+const (
+	opVaultKeygen  = "dashboard-vault-keygen"
+	opVaultBackup  = "dashboard-vault-backup"
+	opVaultVerify  = "dashboard-vault-verify"
+	opVaultRestore = "dashboard-vault-restore"
+)
+
+func (m *dashModel) selectedVault() (helperipc.VaultInfo, bool) {
+	if m.stor == nil || m.stSec != stVaults || len(m.stor.Vaults) == 0 {
+		return helperipc.VaultInfo{}, false
+	}
+	v := m.stor.Vaults[m.stSel[stVaults]]
+	return v, policy.ValidName(v.Name)
+}
+
+func (m *dashModel) openVault() *app.DashAction {
+	v, ok := m.selectedVault()
+	if !ok {
+		m.say("No readable vault selected", true)
+		return nil
+	}
+	m.mode, m.vaultName, m.vaultTop = modeVault, v.Name, 0
+	m.vaultDetail, m.vaultErr = nil, ""
+	return &app.DashAction{Req: helperipc.Request{Op: helperipc.OpVaultShow, Name: v.Name}}
+}
+
+func (m *dashModel) vaultKey(k dashKey) *app.DashAction {
+	switch k.code {
+	case keyEsc:
+		m.mode = modeStorage
+	case keyTab, keyBackTab:
+		return m.tab(k)
+	case keyUp:
+		m.vaultTop = max(0, m.vaultTop-1)
+	case keyDown:
+		m.vaultTop++
+	case keyPgUp:
+		m.vaultTop = max(0, m.vaultTop-max(1, m.h-6))
+	case keyPgDn:
+		m.vaultTop += max(1, m.h-6)
+	case keyRune:
+		switch k.r {
+		case 'q':
+			m.mode = modeStorage // a page: q goes back, as on every other page
+		case '?', 'h':
+			m.openHelp(modeVault)
+		case 'g':
+			return m.vaultKeygenPrompt()
+		case 'b':
+			return m.vaultBackupPrompt()
+		case 'v':
+			return m.vaultFilePrompt(false)
+		case 'r':
+			return m.vaultFilePrompt(true)
+		case 'u':
+			return m.vaultUpgradePrompt()
+		case 'B':
+			return m.vaultRecover()
+		}
+	}
+	return nil
+}
+
+func (m *dashModel) vaultRecover() *app.DashAction {
+	if !m.mayChange() {
+		return nil
+	}
+	v := m.vaultDetail
+	if v == nil || v.Upgrade == "" || v.InUse || v.Busy || v.Error != "" {
+		m.say("Recovery is available for a stopped VM with a pending vault upgrade", true)
+		return nil
+	}
+	return m.start(&app.DashAction{
+		Req:  helperipc.Request{Op: helperipc.OpStartSaved, Name: v.Name, VaultUpgrade: helperipc.VaultBootPrevious},
+		Busy: "starting the previous boot of " + v.Name,
+		Done: "Started the previous boot. The upgrade stays pending.",
+	})
+}
+
+func (m *dashModel) vaultScreen(w, room int) []string {
+	p := detailPage{m: m, w: w}
+	p.text("Vault: "+term.Clean(m.vaultName), term.AnsiBold)
+	switch {
+	case m.vaultErr != "":
+		p.text(m.vaultErr, term.AnsiRed)
+	case m.vaultDetail == nil:
+		p.text("Loading...", "")
+	default:
+		var b bytes.Buffer
+		app.WriteVaultDetails(&b, *m.vaultDetail)
+		for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
+			p.text(line, "")
+		}
+		p.gap()
+		p.text("A backup keeps the encrypted data and the matching TPM state. Store its private recovery key separately. Keep the original boot images and volumes.", term.AnsiDim)
+	}
+	return m.pageWindow(p.lines, room, w, &m.vaultTop)
+}
+
+// vaultUpgradePrompt moves a vault to the build and settings its VM would boot
+// with now. It takes two presses: the first measures the new boot (a short
+// start without the workload) and shows what changes; the second asks, then
+// moves the key. The helper keeps the plan, so the state survives a restart.
+func (m *dashModel) vaultUpgradePrompt() *app.DashAction {
+	if !m.mayChange() {
+		return nil
+	}
+	v, ok := m.selectedVault()
+	if m.mode == modeVault && m.vaultDetail != nil {
+		v, ok = *m.vaultDetail, true
+	}
+	if !ok {
+		m.say("Select a vault first", true)
+		return nil
+	}
+	if v.InUse || v.Busy {
+		m.say("Stop the VM and wait for other vault operations to finish", true)
+		return nil
+	}
+	if v.Error != "" || v.Mode != helperipc.VaultSealed {
+		m.say("Upgrades require a readable encrypted vault", true)
+		return nil
+	}
+	name := v.Name
+	if v.Upgrade == helperipc.VaultUpgradeReady {
+		m.say("The next start uses the new versions. Press B to start "+term.Clean(name)+" with the previous ones", false)
+		return nil
+	}
+	if v.Upgrade != helperipc.VaultUpgradePlanned || v.UpgradeError != "" {
+		return m.start(&app.DashAction{Req: helperipc.Request{Op: helperipc.OpVaultUpgrade, Name: name, VaultUpgrade: helperipc.VaultUpgradePlan},
+			Busy: "checking the new versions of " + name, Done: "Planned the upgrade"})
+	}
+	back := m.mode
+	m.askStorage("Upgrade the vault of "+term.Clean(name)+" to open with the new versions ("+term.Clean(strings.Join(v.UpgradeChanges, ", "))+")? The previous image starts once, without its workload or network. [y/N]",
+		app.DashAction{Req: helperipc.Request{Op: helperipc.OpVaultUpgrade, Name: name, VaultUpgrade: helperipc.VaultUpgradeApply, UpgradeID: v.UpgradeID},
+			Busy: "upgrading the vault of " + name, Done: "Upgraded the vault. The next start uses the new versions."}, false)
+	m.confirmBack = back
+	return nil
+}
+
+// askVaultPath accepts the same home-relative paths a shell expands for the CLI.
+func (m *dashModel) askVaultPath(label string, back dashMode, done func(string) *app.DashAction) {
+	m.askText(label, back, func(path string) *app.DashAction {
+		if path == "~" || strings.HasPrefix(path, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				m.say("Cannot find the home directory. Enter an absolute path.", true)
+				return nil
+			}
+			path = filepath.Join(home, strings.TrimPrefix(path, "~"))
+		}
+		return done(path)
+	})
+}
+
+func (m *dashModel) vaultBackupPrompt() *app.DashAction {
+	if !m.mayChange() {
+		return nil
+	}
+	v, ok := m.selectedVault()
+	if m.mode == modeVault && m.vaultDetail != nil {
+		v, ok = *m.vaultDetail, true
+	}
+	if !ok {
+		m.say("Select a vault first", true)
+		return nil
+	}
+	if v.InUse || v.Busy {
+		m.say("Stop the VM and wait for other vault operations to finish", true)
+		return nil
+	}
+	if v.Error != "" || v.Mode != helperipc.VaultSealed {
+		m.say("Backups require a readable encrypted vault", true)
+		return nil
+	}
+	name := v.Name
+	back := m.mode
+	m.askVaultPath("New backup file path:", back, func(path string) *app.DashAction {
+		if path == "" {
+			m.say("A new backup file path is required", true)
+			return nil
+		}
+		m.askVaultPath("Public recovery key file path:", back, func(recipient string) *app.DashAction {
+			if recipient == "" {
+				m.say("A public recovery key file is required", true)
+				return nil
+			}
+			return m.start(&app.DashAction{Local: true, Req: helperipc.Request{Op: opVaultBackup}, Argv: []string{name, recipient, path}, Busy: "backing up vault " + name, Done: "Saved the backup. Keep its recovery identity and the original boot software separately"})
+		})
+		return nil
+	})
+	return nil
+}
+
+func (m *dashModel) vaultFilePrompt(restore bool) *app.DashAction {
+	if restore && !m.mayChange() {
+		return nil
+	}
+	back := m.mode
+	prompt := func(name string) *app.DashAction {
+		m.askVaultPath("Existing backup file path:", back, func(path string) *app.DashAction {
+			if path == "" {
+				m.say("A backup file path is required", true)
+				return nil
+			}
+			m.askVaultPath("Private recovery key file path:", back, func(identity string) *app.DashAction {
+				if identity == "" {
+					m.say("A private recovery key file path is required", true)
+					return nil
+				}
+				if restore {
+					m.askStorage("Restore vault "+term.Clean(name)+"? Scuro refuses if a vault with that name already exists. No VM will start. [y/N]",
+						app.DashAction{Local: true, Req: helperipc.Request{Op: opVaultRestore}, Argv: []string{name, path, identity}, Busy: "restoring vault " + name, Done: "Restored the vault. Start a matching VM to verify the unlock."}, false)
+					m.confirmBack = back
+					return nil
+				}
+				if m.busy != "" {
+					m.say("Wait for the current operation to finish", true)
+					return nil
+				}
+				a := &app.DashAction{Local: true, Req: helperipc.Request{Op: opVaultVerify}, Argv: []string{path, identity}, Busy: "verifying vault backup", Done: "Verified the backup. The unlock was not verified"}
+				m.busy = a.Busy
+				return a // verification also works in the read-only dashboard
+			})
+			return nil
+		})
+		return nil
+	}
+	if !restore {
+		return prompt("")
+	}
+	m.askText("Original vault name from the backup:", back, func(name string) *app.DashAction {
+		if !policy.ValidName(name) {
+			m.say("Use the backup's original vault name", true)
+			return nil
+		}
+		return prompt(name)
+	})
+	return nil
+}
+
+func (m *dashModel) vaultKeygenPrompt() *app.DashAction {
+	if !m.mayChange() {
+		return nil
+	}
+	m.askVaultPath("New directory for recovery keys:", m.mode, func(path string) *app.DashAction {
+		if path == "" {
+			m.say("A new directory is required", true)
+			return nil
+		}
+		return m.start(&app.DashAction{Local: true, Req: helperipc.Request{Op: opVaultKeygen}, Argv: []string{path},
+			Busy: "generating recovery keys", Done: "Saved the recovery keys. Keep identity.key separate from the backup"})
+	})
+	return nil
+}
+
+func runVaultAction(a app.DashAction) (*helperipc.Response, error) {
+	switch a.Req.Op {
+	case opVaultKeygen:
+		if len(a.Argv) != 1 {
+			return nil, errors.New("invalid recovery-key arguments")
+		}
+		fingerprint, err := app.WriteVaultKeys(a.Argv[0])
+		return &helperipc.Response{Log: "Public recovery key fingerprint " + fingerprint}, err
+	case opVaultBackup:
+		if len(a.Argv) != 3 {
+			return nil, errors.New("invalid backup arguments")
+		}
+		fingerprint, err := app.BackupVaultFile(a.Argv[0], a.Argv[1], a.Argv[2])
+		return &helperipc.Response{Log: "Public recovery key fingerprint " + fingerprint}, err
+	case opVaultRestore:
+		if len(a.Argv) != 3 {
+			return nil, errors.New("invalid restore arguments")
+		}
+		return &helperipc.Response{}, app.RestoreVaultFile(a.Argv[0], a.Argv[1], a.Argv[2])
+	case opVaultVerify:
+		if len(a.Argv) != 2 {
+			return nil, errors.New("invalid verification arguments")
+		}
+		b, err := app.VerifyVaultFile(a.Argv[0], a.Argv[1])
+		return &helperipc.Response{Log: fmt.Sprintf("Vault %s, public recovery key fingerprint %s", b.Name, b.RecipientFingerprint)}, err
+	}
+	return nil, errors.New("unknown vault operation")
+}

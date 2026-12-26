@@ -1,0 +1,23 @@
+package cli
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+// A policy name that no policy directory has is never read as a VM: the
+// error names the command for each.
+func TestPolicyShowMissingName(t *testing.T) {
+	t.Setenv("SCURO_POLICY_PATH", t.TempDir())
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"policy", "show", "debian"}, {"policy", "show", "-json", "debian"}} {
+		var out, errb bytes.Buffer
+		if rc := run(args, &out, &errb); rc != 1 {
+			t.Fatalf("%v: exit %d\n%s", args, rc, errb.String())
+		}
+		if !strings.Contains(errb.String(), "Hint: To inspect a VM, run scuro info VM. To inspect a policy file, run scuro policy show FILE") {
+			t.Errorf("%v:\n%s", args, errb.String())
+		}
+	}
+}

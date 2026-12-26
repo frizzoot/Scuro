@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "web",
+  "image": {"min_tier": "native"},
+  "resources": {"vcpus": 1, "memory_mib": 512},
+  "gpu": {"mode": "none"},
+  "network": {"routes": [{"to": "api", "port": 8080}, {"to": "db", "port": 5432}]}
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "debian",
+  "kernel": "cpu",
+  "workload": "images/debian/workload.json",
+  "system": {
+    "packages": ["openssh-server", "sudo", "less", "nano", "procps"],
+    "tree": "images/debian/tree"
+  }
+}

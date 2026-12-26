@@ -1,0 +1,45 @@
+# Privileged helper for Scuro. The installer (packaging/host-setup.sh) writes
+# this host's daemon uid, kvm gid and QEMU path to /etc/scuro/helper.env.
+[Unit]
+Description=Scuro privileged helper
+After=local-fs.target
+
+[Service]
+Type=notify
+EnvironmentFile=/etc/scuro/helper.env
+ExecStart=/usr/local/bin/scuro-helper $SCURO_HELPER_ARGS
+Restart=on-failure
+# The helper creates one cgroup per VM under its own subtree.
+Delegate=yes
+RuntimeDirectory=scuro-helper
+RuntimeDirectoryMode=0755
+StateDirectory=scuro
+LogsDirectory=scuro
+LogsDirectoryMode=0711
+# vfio-pci must already be loaded (ProtectKernelModules blocks autoload):
+#   echo vfio-pci | sudo tee /etc/modules-load.d/scuro.conf
+# Root, but fenced: no new privileges, read-only OS, only the paths it needs.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+# No RestrictNamespaces=: systemd implements it by making clone3() fail with
+# ENOSYS, and Go needs clone3 to start QEMU directly in its VM cgroup.
+# QEMU's sandbox launcher is started in new mount, PID and IPC namespaces
+# through clone3 flags (docs/hardening.md); the helper never unshares.
+# The sandbox is on by default. To turn it off (not recommended), add
+# -insecure-no-qemu-sandbox to ExecStart.
+# Scratch disks are encrypted inside each guest by default
+# (docs/storage.md). To turn that off for every VM whose policy does
+# not require it (not recommended), add -insecure-no-scratch-encryption.
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

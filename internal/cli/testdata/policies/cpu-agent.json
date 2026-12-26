@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "cpu-agent",
+  "image": { "min_tier": "native" },
+  "resources": { "vcpus": 2, "memory_mib": 256, "scratch_mib": 1024 },
+  "gpu": { "mode": "none" },
+  "network": {
+    "egress": [
+      { "host": "api.example.com", "ports": [443], "access": "full" },
+      { "host": "*.pypi.org", "ports": [443], "access": "full" }
+    ],
+    "routes": [ { "to": "gpu-service", "port": 8000 } ],
+    "connect_rate": { "per_second": 10, "burst": 20 }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "debian",
+  "image": { "min_tier": "native", "rollback_protection": "required" },
+  "resources": { "vcpus": 2, "memory_mib": 2048, "vault_mib": 6144, "scratch_mib": 128, "scratch_encryption": "required" },
+  "boot": { "tpm": "required" },
+  "gpu": { "mode": "none" },
+  "network": {
+    "secure_channel": "required",
+    "listen": [ { "port": 22, "from": ["host"] } ],
+    "egress": [
+      { "host": "deb.debian.org", "ports": [443], "access": "read_only" },
+      { "host": "snapshot.debian.org", "ports": [443], "access": "read_only" }
+    ]
+  }
+}

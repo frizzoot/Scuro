@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "workbench",
+  "kernel": "cpu",
+  "packages": [
+    "python3",
+    "curl",
+    "ca-certificates",
+    "git",
+    "jq",
+    "ripgrep",
+    "unzip",
+    "file",
+    "xz-utils",
+    "zstd"
+  ],
+  "workload": "images/workbench/workload.json",
+  "login_home": "/scratch"
+}

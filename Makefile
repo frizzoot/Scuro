@@ -1,0 +1,67 @@
+# Reproducible builds: no cgo, no paths, deterministic provenance in the ELF build ID.
+# Pin the toolchain with GOTOOLCHAIN so every builder uses the same compiler.
+# Keep it on a supported Go release and take each patch release: Go fixes
+# security problems only in the two newest minor releases.
+GO        ?= go
+GOFLAGS   := -trimpath -buildvcs=false -mod=readonly
+LDFLAGS   := -s -w
+export CGO_ENABLED := 0
+GOTOOLCHAIN ?= go1.27.5
+export GOTOOLCHAIN
+
+# Every directory under cmd/ is a binary, so adding one needs no Makefile edit.
+BINS := $(notdir $(wildcard cmd/*))
+.PHONY: all build check test race sbom clean FORCE
+
+all: build
+
+build: $(addprefix bin/,$(BINS))
+
+bin/%: build/stamp
+	@mkdir -p bin
+	id=$$(cat build/stamp) && \
+	$(GO) build $(GOFLAGS) -ldflags="$(LDFLAGS) -buildid=$$id -X scuro/internal/buildinfo.stamp=$$id" -o $@ ./cmd/$*
+
+# The build stamp ends with the hash of the guest agent built without a stamp.
+# scuro upgrade compares images by that hash, so a new revision with the same
+# agent code does not make an image out of date.
+build/stamp: FORCE
+	@mkdir -p build
+	@$(GO) build $(GOFLAGS) -ldflags='$(LDFLAGS) -buildid=' -o build/agent-unstamped ./cmd/scuro-agent
+	@agent=$$(sha256sum <build/agent-unstamped | cut -d' ' -f1) && \
+	sh tools/release/build-stamp.sh "$$agent" >build/stamp.new
+	@mv build/stamp.new build/stamp
+
+# Trusted-path fixtures must reject group/other writes. Use a predictable
+# mask only in test subprocesses, even on hosts whose login mask is 0002.
+TEST_GO = umask 022 && $(GO) test $(GOFLAGS)
+TEST_RACE = umask 022 && CGO_ENABLED=1 $(GO) test $(GOFLAGS) -race
+
+# check: everything a change must pass before review. No hardware, root or
+# network is needed; tests that need them skip themselves.
+check: build
+	@test -z "$$(gofmt -l cmd internal tools)" || { gofmt -l cmd internal tools; echo "Run gofmt -w on the files above" >&2; exit 1; }
+	$(GO) vet $(GOFLAGS) ./...
+	$(TEST_GO) ./...
+	$(TEST_RACE) ./...
+	@for f in $$(git ls-files '*.sh'); do sh -n "$$f" || exit 1; done
+
+test:
+	$(TEST_GO) ./...
+
+race:
+	$(TEST_RACE) ./...
+
+# SBOM: embedded module info and checksums of the binaries, plus a CycloneDX
+# document (bin/sbom.cdx.json) covering the host tools and the Debian image.
+# It fails without that image. SBOM_FLAGS names other images or a local build.
+# See docs/supply-chain.md.
+sbom: build
+	@for b in bin/scuro bin/scuro-helper bin/scuro-agent; do $(GO) version -m $$b; done > bin/SBOM.txt
+	@sha256sum bin/scuro bin/scuro-helper bin/scuro-agent > bin/SHA256SUMS
+	$(GO) run $(GOFLAGS) ./tools/release/sbom $(SBOM_FLAGS) -o bin/sbom.cdx.json
+
+clean:
+	rm -rf bin
+
+FORCE:

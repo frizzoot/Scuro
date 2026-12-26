@@ -1,0 +1,17 @@
+# BEGIN scuro (written by packaging/install.sh; remove this block to undo)
+# Scuro starts one swtpm per VM, in a sandbox where the VM's run directory
+# is /run/vm (or, with the sandbox off, under /run/scuro-helper/vms).
+  /run/vm/ r,
+  /run/vm/** rwk,
+  /run/scuro-helper/vms/*/ r,
+  /run/scuro-helper/vms/*/** rwk,
+# A VM with a sealed vault keeps its TPM state in the vault's directory, which
+# is /vm/tpm in the sandbox (docs/storage.md).
+  /vm/tpm/ r,
+  /vm/tpm/** rwk,
+  /var/lib/scuro/vaults/*/tpm/ r,
+  /var/lib/scuro/vaults/*/tpm/** rwk,
+# QEMU is not confined by AppArmor here, and hands swtpm its data channel as
+# a socket pair; the stock profile only allows that for libvirt's QEMU.
+  unix (send, receive) type=stream peer=(label=unconfined),
+# END scuro

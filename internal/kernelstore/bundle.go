@@ -1,0 +1,464 @@
+// Package kernelstore verifies and preserves administrator-selected guest kernels.
+// Kernel release trust is independent of image signing and kernel.org source keys.
+package kernelstore
+
+import (
+	"archive/tar"
+	"bytes"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+
+	"scuro/internal/imagesig"
+	"scuro/internal/strictjson"
+)
+
+const DefaultDir = "/var/lib/scuro/kernels"
+const DefaultKeys = "/etc/scuro/kernel-keys"
+const MaxRelease = 1<<53 - 1
+const maxKernel = 512 << 20
+
+var sizes = map[string]int64{"vmlinuz": maxKernel, "config": 2 << 20, "manifest.json": 16384, "manifest.sig": imagesig.MaxSignatureFile, "module-signing.x509": 65536}
+var hexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var versionRE = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?-scuro-(cpu|gpu)$`)
+
+type Manifest struct {
+	Schema           int    `json:"schema_version"`
+	Kind             string `json:"kind"`
+	Version          string `json:"version"`
+	Architecture     string `json:"architecture"`
+	Release          uint64 `json:"release"`
+	KernelSHA256     string `json:"kernel_sha256"`
+	ConfigSHA256     string `json:"config_sha256"`
+	ModuleCertSHA256 string `json:"module_cert_sha256,omitempty"`
+}
+
+type Info struct {
+	Manifest
+	Digest string `json:"manifest_sha256"`
+	KeyID  string `json:"key_id"`
+	Path   string `json:"path"`
+}
+
+type File struct {
+	Version string
+	SHA256  string
+	Built   int64
+}
+
+// Inspect derives the version and digest from one bounded, regular open inode.
+// It makes no signature or publisher-trust assertion.
+func Inspect(path string) (*File, error) {
+	f, err := regular(path, maxKernel)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	v, err := Version(f)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, maxKernel+1))
+	if err != nil {
+		return nil, err
+	}
+	if n > maxKernel {
+		return nil, errors.New("kernel: kernel file exceeds bound")
+	}
+	return &File{Version: v, SHA256: hex.EncodeToString(h.Sum(nil)), Built: st.ModTime().Unix()}, nil
+}
+
+func Kind(kind string) bool  { return kind == "cpu" || kind == "gpu" }
+func sum(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }
+
+func (m Manifest) validate(kind string) error {
+	if m.Schema != 1 || !Kind(kind) || m.Kind != kind || m.Architecture != "amd64" || m.Release == 0 || m.Release > MaxRelease || !hexRE.MatchString(m.KernelSHA256) || !hexRE.MatchString(m.ConfigSHA256) || !versionRE.MatchString(m.Version) || !strings.HasSuffix(m.Version, "-scuro-"+kind) || len(m.Version) > 80 {
+		return errors.New("kernel: invalid release manifest")
+	}
+	if kind == "gpu" && !hexRE.MatchString(m.ModuleCertSHA256) || kind == "cpu" && m.ModuleCertSHA256 != "" {
+		return errors.New("kernel: invalid module certificate identity")
+	}
+	return nil
+}
+
+// Version reads only the x86 boot header; the image is never executed.
+func Version(r io.ReaderAt) (string, error) {
+	hdr := make([]byte, 0x210)
+	if _, err := r.ReadAt(hdr, 0); err != nil || string(hdr[0x202:0x206]) != "HdrS" {
+		return "", errors.New("not a Linux x86 kernel boot image")
+	}
+	off := int64(binary.LittleEndian.Uint16(hdr[0x20e:0x210]))
+	if off == 0 {
+		return "", errors.New("kernel boot image has no version")
+	}
+	b := make([]byte, 128)
+	n, _ := r.ReadAt(b, off+0x200)
+	b = b[:n]
+	if end := bytes.IndexByte(b, 0); end >= 0 {
+		b = b[:end]
+	}
+	word, _, _ := strings.Cut(string(b), " ")
+	if word == "" || len(word) > 80 {
+		return "", errors.New("kernel boot image has no bounded version")
+	}
+	for _, r := range word {
+		if r < 0x21 || r > 0x7e {
+			return "", errors.New("invalid kernel version text")
+		}
+	}
+	return word, nil
+}
+
+func regular(path string, limit int64) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() > limit {
+		f.Close()
+		return nil, errors.New("kernel: expected a bounded regular file")
+	}
+	return f, nil
+}
+
+func readFile(path string, limit int64) ([]byte, error) {
+	f, err := regular(path, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, errors.New("kernel: file exceeds bound")
+	}
+	return data, err
+}
+
+func hashFile(path string, limit int64) (string, error) {
+	f, err := regular(path, limit)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, limit+1))
+	if err != nil {
+		return "", err
+	}
+	if n > limit {
+		return "", errors.New("kernel: file exceeds bound")
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func checkConfig(kind string, data []byte) error {
+	options := map[string]string{}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "CONFIG_") {
+			name, value, ok := strings.Cut(line, "=")
+			if !ok {
+				return errors.New("kernel: malformed configuration")
+			}
+			if _, exists := options[name]; exists {
+				return errors.New("kernel: duplicate configuration option")
+			}
+			options[name] = value
+		}
+	}
+	required := map[string]string{"CONFIG_LOCALVERSION": `"-scuro-` + kind + `"`, "CONFIG_DM_VERITY": "y", "CONFIG_EROFS_FS": "y", "CONFIG_BLK_DEV_DM": "y", "CONFIG_DM_CRYPT": "y"}
+	if kind == "cpu" {
+		for _, name := range []string{"CONFIG_XFS_FS", "CONFIG_BTRFS_FS", "CONFIG_PARTITION_ADVANCED", "CONFIG_MSDOS_PARTITION", "CONFIG_EFI_PARTITION"} {
+			required[name] = "y"
+		}
+		// Linux writes disabled values as comments rather than CONFIG_FOO=n.
+		if options["CONFIG_MODULES"] != "" && options["CONFIG_MODULES"] != "n" {
+			return errors.New("kernel: CPU kernel must not load modules")
+		}
+		if !bytes.Contains(data, []byte("# CONFIG_MODULES is not set")) && options["CONFIG_MODULES"] != "n" {
+			return errors.New("kernel: CPU module policy missing")
+		}
+	} else {
+		required["CONFIG_MODULES"] = "y"
+		required["CONFIG_MODULE_SIG"] = "y"
+		required["CONFIG_MODULE_SIG_FORCE"] = "y"
+	}
+	for name, want := range required {
+		if options[name] != want {
+			return fmt.Errorf("kernel: configuration requires %s=%s", name, want)
+		}
+	}
+	return nil
+}
+
+// Verify authenticates a complete bundle directory with explicitly supplied keys.
+// Ownership is checked separately by the store for installed generations.
+func Verify(dir, kind string, keys []imagesig.PublicKey) (*Info, error) {
+	return verifyBundle(dir, kind, keys, nil)
+}
+
+// VerifySignature validates a replacement signature and all bundle artifacts
+// before the caller publishes the new signature in the reviewed directory.
+func VerifySignature(dir, kind string, key imagesig.PublicKey, signature []byte) (*Info, error) {
+	if len(signature) == 0 {
+		return nil, errors.New("kernel: replacement signature is missing")
+	}
+	return verifyBundle(dir, kind, []imagesig.PublicKey{key}, signature)
+}
+
+func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Info, error) {
+	if !Kind(kind) {
+		return nil, errors.New("kernel: expected cpu or gpu")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	wantCount := 4
+	if kind == "gpu" {
+		wantCount = 5
+	}
+	if len(entries) != wantCount {
+		return nil, errors.New("kernel: unexpected bundle artifacts")
+	}
+	data, err := readFile(filepath.Join(dir, "manifest.json"), sizes["manifest.json"])
+	if err != nil {
+		return nil, err
+	}
+	if sig == nil {
+		sig, err = readFile(filepath.Join(dir, "manifest.sig"), sizes["manifest.sig"])
+		if err != nil {
+			return nil, err
+		}
+	}
+	id, err := imagesig.VerifyKernel(keys, kind, data, sig)
+	if err != nil {
+		return nil, fmt.Errorf("kernel signature: %w", err)
+	}
+	var m Manifest
+	if err := strictjson.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	if err := m.validate(kind); err != nil {
+		return nil, err
+	}
+	for name, want := range map[string]string{"vmlinuz": m.KernelSHA256, "config": m.ConfigSHA256} {
+		got, err := hashFile(filepath.Join(dir, name), sizes[name])
+		if err != nil {
+			return nil, err
+		}
+		if got != want {
+			return nil, fmt.Errorf("kernel: %s differs from signed release", name)
+		}
+	}
+	config, err := readFile(filepath.Join(dir, "config"), sizes["config"])
+	if err != nil {
+		return nil, err
+	}
+	if err := checkConfig(kind, config); err != nil {
+		return nil, err
+	}
+	f, err := regular(filepath.Join(dir, "vmlinuz"), maxKernel)
+	if err != nil {
+		return nil, err
+	}
+	version, err := Version(f)
+	f.Close()
+	if err != nil {
+		return nil, err
+	}
+	if version != m.Version {
+		return nil, errors.New("kernel: boot version differs from signed release")
+	}
+	if kind == "gpu" {
+		cert, err := readFile(filepath.Join(dir, "module-signing.x509"), sizes["module-signing.x509"])
+		if err != nil {
+			return nil, err
+		}
+		if _, err := x509.ParseCertificate(cert); err != nil {
+			return nil, errors.New("kernel: module certificate must contain only a DER public certificate")
+		}
+		if sum(cert) != m.ModuleCertSHA256 {
+			return nil, errors.New("kernel: module signing certificate differs")
+		}
+	}
+	return &Info{Manifest: m, Digest: sum(data), KeyID: id, Path: filepath.Join(dir, "vmlinuz")}, nil
+}
+
+// Unpack extracts only bounded, flat regular payloads to a newly owned private
+// staging directory. It never follows links or executes bundle contents.
+func Unpack(input io.Reader, dir string) error {
+	limited := &io.LimitedReader{R: input, N: maxKernel + (4 << 20)}
+	tr := tar.NewReader(limited)
+	seen := map[string]bool{}
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		limit, ok := sizes[header.Name]
+		if !ok || seen[header.Name] || header.Typeflag != tar.TypeReg || header.Size <= 0 || header.Size > limit {
+			return errors.New("kernel: invalid bundle entry")
+		}
+		seen[header.Name] = true
+		file, err := os.OpenFile(filepath.Join(dir, header.Name), os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(file, tr)
+		modeErr := file.Chmod(0644)
+		syncErr := file.Sync()
+		closeErr := file.Close()
+		if err := errors.Join(copyErr, modeErr, syncErr, closeErr); err != nil {
+			return err
+		}
+	}
+	if limited.N == 0 {
+		return errors.New("kernel: bundle exceeds size limit")
+	}
+	for _, name := range []string{"manifest.json", "manifest.sig", "vmlinuz", "config"} {
+		if !seen[name] {
+			return fmt.Errorf("kernel: bundle lacks %s", name)
+		}
+	}
+	// No concatenated second archive or unbounded trailing stream.
+	tail, err := io.ReadAll(io.LimitReader(limited, 65537))
+	if err != nil {
+		return err
+	}
+	if len(tail) > 65536 || len(bytes.Trim(tail, "\x00")) != 0 {
+		return errors.New("kernel: unexpected bundle trailer")
+	}
+	return nil
+}
+
+// Pack snapshots a local build before signing. It neither creates a signing key
+// nor grants trust in that key, and ships no private module-signing material.
+func Pack(out io.Writer, kind, kernel, config, certificate string, release uint64, key *imagesig.PrivateKey) error {
+	if !Kind(kind) {
+		return errors.New("kernel: expected cpu or gpu")
+	}
+	if key == nil {
+		return errors.New("kernel: missing publisher signing key")
+	}
+	tmp, err := os.MkdirTemp("", "scuro-kernel-pack.")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	files := map[string]string{"vmlinuz": kernel, "config": config}
+	if kind == "gpu" {
+		files["module-signing.x509"] = certificate
+	} else if certificate != "" {
+		return errors.New("kernel: CPU bundles do not use module certificates")
+	}
+	for name, src := range files {
+		in, err := regular(src, sizes[name])
+		if err != nil {
+			return err
+		}
+		target, err := os.OpenFile(filepath.Join(tmp, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			in.Close()
+			return err
+		}
+		n, copyErr := io.Copy(target, io.LimitReader(in, sizes[name]+1))
+		in.Close()
+		closeErr := target.Close()
+		if err := errors.Join(copyErr, closeErr); err != nil {
+			return err
+		}
+		if n > sizes[name] {
+			return errors.New("kernel: build artifact too large")
+		}
+	}
+	f, err := regular(filepath.Join(tmp, "vmlinuz"), maxKernel)
+	if err != nil {
+		return err
+	}
+	v, err := Version(f)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	kh, err := hashFile(filepath.Join(tmp, "vmlinuz"), maxKernel)
+	if err != nil {
+		return err
+	}
+	cfg, err := readFile(filepath.Join(tmp, "config"), sizes["config"])
+	if err != nil {
+		return err
+	}
+	if err := checkConfig(kind, cfg); err != nil {
+		return err
+	}
+	m := Manifest{Schema: 1, Kind: kind, Version: v, Architecture: "amd64", Release: release, KernelSHA256: kh, ConfigSHA256: sum(cfg)}
+	if kind == "gpu" {
+		cert, err := readFile(filepath.Join(tmp, "module-signing.x509"), sizes["module-signing.x509"])
+		if err != nil {
+			return err
+		}
+		if _, err := x509.ParseCertificate(cert); err != nil {
+			return errors.New("kernel: module certificate must contain only a DER public certificate")
+		}
+		m.ModuleCertSHA256 = sum(cert)
+	}
+	if err := m.validate(kind); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(filepath.Join(tmp, "manifest.json"), data, 0600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "manifest.sig"), imagesig.SignKernel(key, kind, data), 0600); err != nil {
+		return err
+	}
+	order := []string{"manifest.json", "manifest.sig", "vmlinuz", "config"}
+	if kind == "gpu" {
+		order = append(order, "module-signing.x509")
+	}
+	tw := tar.NewWriter(out)
+	for _, name := range order {
+		f, err := regular(filepath.Join(tmp, name), sizes[name])
+		if err != nil {
+			return err
+		}
+		st, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return err
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0644, Size: st.Size(), Typeflag: tar.TypeReg}); err != nil {
+			f.Close()
+			return err
+		}
+		_, err = io.Copy(tw, f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return tw.Close()
+}
