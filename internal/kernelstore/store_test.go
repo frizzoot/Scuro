@@ -36,7 +36,7 @@ func testStore(t *testing.T) (*Store, *imagesig.PrivateKey) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(keys, "publisher.pub"), pub, 0644)
-	return &Store{Dir: filepath.Join(root, "kernels"), KeysDir: keys}, key
+	return &Store{Dir: filepath.Join(root, "kernels"), KeysDir: keys, arch: amd64}, key
 }
 
 func TestProductionStoreRefusesUnprivilegedPublisherTrust(t *testing.T) {

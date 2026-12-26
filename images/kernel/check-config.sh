@@ -1,30 +1,34 @@
 #!/bin/sh
-# Usage: check-config.sh KERNEL_SRC_DIR cpu|gpu|gpu-amd OUTDIR
-#        check-config.sh --fragment LINUX_MAJOR cpu|gpu|gpu-amd   (print the options asked for)
-# Builds allnoconfig + common + (cpu|gpu) fragments, with linux-7.config between
-# them for Linux 7. Fails if any requested option is missing or has a different
+# Usage: check-config.sh KERNEL_SRC_DIR cpu|gpu|gpu-amd OUTDIR [x86|arm64]
+#        check-config.sh --fragment LINUX_MAJOR cpu|gpu|gpu-amd [x86|arm64]   (print the options asked for)
+# Builds allnoconfig + the fragments common, x86 or arm64, linux-7 (for Linux 7)
+# and cpu or gpu. Fails if any requested option is missing or has a different
 # value in the final .config (Kconfig drops options with unmet dependencies
-# without a warning). Needs flex, bison, gcc, make.
+# without a warning). Needs flex, bison, gcc, make. The architecture is that of
+# this computer unless you name it. For another one, set CROSS_COMPILE.
 #
 # allnoconfig turns off every option that nobody asks for. The protections
 # against processor flaws must not be lost that way, so each one that Linux turns
 # on by default is asked for, also those of a newer Linux.
 set -eu
-if [ "$#" -ne 3 ]; then
-  echo "Usage: sh check-config.sh KERNEL_SRC_DIR cpu|gpu|gpu-amd OUTDIR" >&2
-  echo "       sh check-config.sh --fragment LINUX_MAJOR cpu|gpu|gpu-amd" >&2
+if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
+  echo "Usage: sh check-config.sh KERNEL_SRC_DIR cpu|gpu|gpu-amd OUTDIR [x86|arm64]" >&2
+  echo "       sh check-config.sh --fragment LINUX_MAJOR cpu|gpu|gpu-amd [x86|arm64]" >&2
   exit 2
 fi
-src=$1; kind=$2; out=$3; major=
+src=$1; kind=$2; out=$3; arch=${4:-$(uname -m)}; major=
 if [ "$src" = --fragment ]; then major=$2; kind=$3; fi
-case "$kind" in
-  cpu|gpu|gpu-amd) ;;
-  *) echo "Use cpu, gpu, or gpu-amd for the kernel configuration." >&2; exit 2 ;;
+case "$arch" in x86_64) arch=x86 ;; aarch64) arch=arm64 ;; esac
+case "$arch-$kind" in
+  x86-cpu|x86-gpu|x86-gpu-amd|arm64-cpu) ;;
+  arm64-gpu|arm64-gpu-amd) echo "Scuro has no GPU kernel for ARM. Use cpu." >&2; exit 2 ;;
+  x86-*|arm64-*) echo "Use cpu, gpu, or gpu-amd for the kernel configuration." >&2; exit 2 ;;
+  *) echo "Scuro has no kernel configuration for $arch." >&2; exit 2 ;;
 esac
 here=$(cd "$(dirname "$0")" && pwd)
 [ -n "$major" ] || major=$(sed -n 's/^VERSION = //p' "$src/Makefile")
 case "$major" in ''|*[!0-9]*) echo "Cannot read the kernel version in $src/Makefile" >&2; exit 1 ;; esac
-set -- "$here/common.config"
+set -- "$here/common.config" "$here/$arch.config"
 [ "$major" -lt 7 ] || set -- "$@" "$here/linux-7.config"
 set -- "$@" "$here/$kind.config"
 for fragment in "$@"; do
@@ -44,15 +48,16 @@ grep -rhE --include="Kconfig*" "^[[:space:]]*(menu)?config [A-Za-z0-9_]+[[:space
   awk '{ print "CONFIG_" $2 }' > "$out/options"
 # A line of a fragment comes later, so it wins over these.
 awk '/^[[:space:]]*(menu)?config /{ name = $2 }
-  name ~ /^MITIGATION_/ && /^[[:space:]]*default y/ { print "CONFIG_" name "=y"; name = "" }' "$src/arch/x86/Kconfig" > "$out/mitigations.config"
+  name ~ /^MITIGATION_|ERRATUM|^SOCIONEXT_SYNQUACER_PREITS$/ && /^[[:space:]]*default y/ {
+    print "CONFIG_" name "=y"; name = "" }' "$src/arch/$arch/Kconfig" > "$out/mitigations.config"
 cat "$out/mitigations.config" "$out/fragment.config" > "$out/all.config"
-make -C "$src" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/all.config" allnoconfig >/dev/null
+make -C "$src" ARCH="$arch" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/all.config" allnoconfig >/dev/null
 # second pass resolves dependencies of options set in the first
-make -C "$src" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/all.config" allnoconfig >/dev/null
+make -C "$src" ARCH="$arch" O="$(cd "$out" && pwd)" KCONFIG_ALLCONFIG="$(cd "$out" && pwd)/all.config" allnoconfig >/dev/null
 bad=0
 # The compiler can be too old for one of them. The build goes on without it.
 while IFS= read -r line; do
-  grep -qx "$line" "$out/.config" || echo "NOTE    $line is not possible with this compiler and these options"
+  grep -qx "$line" "$out/.config" || echo "NOTE    $line stays off with this compiler and these options"
 done < "$out/mitigations.config"
 while IFS= read -r line; do
   case "$line" in CONFIG_*=*) ;; *) continue ;; esac
@@ -68,5 +73,5 @@ while IFS= read -r line; do
   got=$(grep "^$name=" "$out/.config" | head -1 || true)
   [ "$got" = "$name=$want" ] || { echo "DROPPED $name=$want (got: ${got:-unset})"; bad=1; }
 done < "$out/fragment.config"
-if [ "$bad" -ne 0 ]; then echo "FAIL: $kind"; exit 1; fi
-echo "OK: $kind config matches its fragments"
+if [ "$bad" -ne 0 ]; then echo "FAIL: $arch $kind"; exit 1; fi
+echo "OK: $arch $kind config matches its fragments"

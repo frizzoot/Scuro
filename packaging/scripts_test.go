@@ -117,7 +117,7 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 	}
 	releases := filepath.Join(dir, "releases.json")
 	write(filepath.Join(dir, "bin", "curl"), "#!/bin/sh\nexec cat '"+releases+"'\n")
-	options, err := exec.Command("sh", checkConfig, "--fragment", "6", "gpu").Output()
+	options, err := exec.Command("sh", checkConfig, "--fragment", "6", "gpu", "x86").Output()
 	if err != nil || !strings.Contains(string(options), "CONFIG_MODULE_SIG_FORCE=y\n") {
 		t.Fatalf("options: %v\n%s", err, options)
 	}
@@ -143,7 +143,7 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 	} {
 		write(releases, `{"releases": [{"moniker": "longterm", "version": "`+c.newest+`"}]}`)
 		write(filepath.Join(build, "fragment.config"), c.options)
-		cmd := exec.Command("sh", append([]string{buildKernel, "gpu", "--current", build}, c.args...)...)
+		cmd := exec.Command("sh", slices.Concat([]string{buildKernel, "gpu", "--current", build}, c.args, []string{"--arch", "x86"})...)
 		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "SCURO_KERNEL_DIR="+filepath.Join(dir, "work"))
 		out, _ := cmd.CombinedOutput()
 		if got := cmd.ProcessState.ExitCode(); got != c.exit || !strings.Contains(string(out), c.says) {
@@ -160,7 +160,7 @@ var addedOptions = []string{"CONFIG_CPU_MITIGATIONS=y", "CONFIG_MITIGATION_SLS=y
 // ones. The order does not count.
 func TestKernelOptionsMatchAlpha1(t *testing.T) {
 	for _, kind := range []string{"cpu", "gpu"} {
-		out, err := exec.Command("sh", checkConfig, "--fragment", "6", kind).Output()
+		out, err := exec.Command("sh", checkConfig, "--fragment", "6", kind, "x86").Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,10 +182,56 @@ func TestKernelOptionsMatchAlpha1(t *testing.T) {
 	}
 }
 
+// TestARMKernelOptions checks what an ARM guest cannot start without, and that
+// no option of the other architecture is asked for.
+func TestARMKernelOptions(t *testing.T) {
+	fragment := func(kind, arch string) ([]string, error) {
+		out, err := exec.Command("sh", checkConfig, "--fragment", "6", kind, arch).Output()
+		return strings.Fields(string(out)), err
+	}
+	arm, err := fragment("cpu", "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x86, err := fragment("cpu", "x86")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []string{
+		"CONFIG_SERIAL_AMBA_PL011_CONSOLE=y", "CONFIG_PCI_HOST_GENERIC=y", "CONFIG_RTC_DRV_PL031=y", "CONFIG_RTC_HCTOSYS=y",
+		"CONFIG_ARM64_4K_PAGES=y", "CONFIG_TCG_TIS=y", "CONFIG_UNMAP_KERNEL_AT_EL0=y", "CONFIG_SHADOW_CALL_STACK=y", "CONFIG_COMPAT=n",
+	} {
+		if !slices.Contains(arm, o) {
+			t.Errorf("ARM: %s is missing", o)
+		}
+	}
+	for _, o := range arm {
+		if strings.Contains(o, "X86") || strings.Contains(o, "INTEL") || strings.Contains(o, "8250") {
+			t.Errorf("ARM: %s", o)
+		}
+	}
+	for _, o := range x86 {
+		if strings.Contains(o, "ARM") || strings.Contains(o, "PL0") {
+			t.Errorf("x86: %s", o)
+		}
+	}
+	for _, c := range [][2]string{{"gpu", "arm64"}, {"gpu-amd", "arm64"}, {"cpu", "riscv64"}, {"other", "x86"}} {
+		if o, err := fragment(c[0], c[1]); err == nil {
+			t.Errorf("%s for %s: %d options", c[0], c[1], len(o))
+		}
+	}
+}
+
 // TestKernelKeepsMitigations uses a small stand-in for the Linux source.
 // allnoconfig turns off what nobody asks for, so the script must ask for every
 // protection that Linux has on by default.
 func TestKernelKeepsMitigations(t *testing.T) {
+	for arch, prefix := range map[string]string{"x86": "MITIGATION_", "arm64": "ARM64_ERRATUM_"} {
+		t.Run(arch, func(t *testing.T) { testKernelKeepsMitigations(t, arch, prefix) })
+	}
+}
+
+func testKernelKeepsMitigations(t *testing.T, arch, prefix string) {
 	src, out := t.TempDir(), t.TempDir()
 	write := func(name, text string) {
 		t.Helper()
@@ -197,7 +243,7 @@ func TestKernelKeepsMitigations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	options, err := exec.Command("sh", checkConfig, "--fragment", "6", "cpu").Output()
+	options, err := exec.Command("sh", checkConfig, "--fragment", "6", "cpu", arch).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +260,7 @@ allnoconfig:
 		}
 	}
 	write("Kconfig", known.String())
-	write("arch/x86/Kconfig", `config MITIGATION_OLD
+	write("arch/"+arch+"/Kconfig", strings.ReplaceAll(`config MITIGATION_OLD
 	bool "Old"
 	default y
 config MITIGATION_OF_NEXT_YEAR
@@ -230,8 +276,8 @@ config MITIGATION_SLOW
 config OTHER
 	bool "Something else"
 	default y
-`)
-	report, err := exec.Command("sh", checkConfig, src, "cpu", out).CombinedOutput()
+`, "MITIGATION_", prefix))
+	report, err := exec.Command("sh", checkConfig, src, "cpu", out, arch).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, report)
 	}
@@ -244,11 +290,14 @@ config OTHER
 		"CONFIG_CPU_MITIGATIONS": true, "CONFIG_MITIGATION_OLD": true, "CONFIG_MITIGATION_OF_NEXT_YEAR": true,
 		"CONFIG_MITIGATION_TOO_NEW": false, "CONFIG_MITIGATION_SLOW": false, "CONFIG_OTHER": false,
 	} {
+		if option != "CONFIG_CPU_MITIGATIONS" {
+			option = strings.Replace(option, "MITIGATION_", prefix, 1)
+		}
 		if got := strings.Contains(config, "\n"+option+"=y\n"); got != want {
 			t.Errorf("%s=y: %v, want %v", option, got, want)
 		}
 	}
-	if !strings.Contains(string(report), "NOTE    CONFIG_MITIGATION_TOO_NEW=y") || strings.Contains(string(report), "OF_NEXT_YEAR") {
+	if !strings.Contains(string(report), "NOTE    CONFIG_"+prefix+"TOO_NEW=y") || strings.Contains(string(report), "OF_NEXT_YEAR") {
 		t.Errorf("report:\n%s", report)
 	}
 }

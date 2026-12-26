@@ -370,7 +370,7 @@ func gpuSetup(o gpuSetupOptions, stdout, stderr io.Writer) int {
 	// installed.
 	var kernelSHA string
 	driverFor := func(build string) int {
-		kernel := filepath.Join(build, "arch", "x86", "boot", "bzImage")
+		kernel := kernelstore.BootImage(build)
 		info, err := kernelstore.Inspect(kernel)
 		if err != nil {
 			term.UIErr(stderr, "Cannot read the GPU kernel: "+term.ErrText(err))

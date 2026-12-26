@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -51,9 +50,10 @@ type Info struct {
 }
 
 type File struct {
-	Version string
-	SHA256  string
-	Built   int64
+	Version      string
+	Architecture string
+	SHA256       string
+	Built        int64
 }
 
 // Inspect derives the version and digest from one bounded, regular open inode.
@@ -64,7 +64,7 @@ func Inspect(path string) (*File, error) {
 		return nil, err
 	}
 	defer f.Close()
-	v, err := Version(f)
+	v, arch, err := identify(f)
 	if err != nil {
 		return nil, err
 	}
@@ -80,48 +80,20 @@ func Inspect(path string) (*File, error) {
 	if n > maxKernel {
 		return nil, errors.New("kernel: kernel file exceeds bound")
 	}
-	return &File{Version: v, SHA256: hex.EncodeToString(h.Sum(nil)), Built: st.ModTime().Unix()}, nil
+	return &File{Version: v, Architecture: arch, SHA256: hex.EncodeToString(h.Sum(nil)), Built: st.ModTime().Unix()}, nil
 }
 
 func Kind(kind string) bool  { return kind == "cpu" || kind == "gpu" }
 func sum(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }
 
 func (m Manifest) validate(kind string) error {
-	if m.Schema != 1 || !Kind(kind) || m.Kind != kind || m.Architecture != "amd64" || m.Release == 0 || m.Release > MaxRelease || !hexRE.MatchString(m.KernelSHA256) || !hexRE.MatchString(m.ConfigSHA256) || !versionRE.MatchString(m.Version) || !strings.HasSuffix(m.Version, "-scuro-"+kind) || len(m.Version) > 80 {
+	if m.Schema != 1 || !Kind(kind) || m.Kind != kind || !knownArchitecture(m.Architecture, kind) || m.Release == 0 || m.Release > MaxRelease || !hexRE.MatchString(m.KernelSHA256) || !hexRE.MatchString(m.ConfigSHA256) || !versionRE.MatchString(m.Version) || !strings.HasSuffix(m.Version, "-scuro-"+kind) || len(m.Version) > 80 {
 		return errors.New("kernel: invalid release manifest")
 	}
 	if kind == "gpu" && !hexRE.MatchString(m.ModuleCertSHA256) || kind == "cpu" && m.ModuleCertSHA256 != "" {
 		return errors.New("kernel: invalid module certificate identity")
 	}
 	return nil
-}
-
-// Version reads only the x86 boot header; the image is never executed.
-func Version(r io.ReaderAt) (string, error) {
-	hdr := make([]byte, 0x210)
-	if _, err := r.ReadAt(hdr, 0); err != nil || string(hdr[0x202:0x206]) != "HdrS" {
-		return "", errors.New("not a Linux x86 kernel boot image")
-	}
-	off := int64(binary.LittleEndian.Uint16(hdr[0x20e:0x210]))
-	if off == 0 {
-		return "", errors.New("kernel boot image has no version")
-	}
-	b := make([]byte, 128)
-	n, _ := r.ReadAt(b, off+0x200)
-	b = b[:n]
-	if end := bytes.IndexByte(b, 0); end >= 0 {
-		b = b[:end]
-	}
-	word, _, _ := strings.Cut(string(b), " ")
-	if word == "" || len(word) > 80 {
-		return "", errors.New("kernel boot image has no bounded version")
-	}
-	for _, r := range word {
-		if r < 0x21 || r > 0x7e {
-			return "", errors.New("invalid kernel version text")
-		}
-	}
-	return word, nil
 }
 
 func regular(path string, limit int64) (*os.File, error) {
@@ -277,13 +249,19 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 	if err != nil {
 		return nil, err
 	}
-	version, err := Version(f)
+	version, arch, err := identify(f)
 	f.Close()
 	if err != nil {
 		return nil, err
 	}
 	if version != m.Version {
 		return nil, errors.New("kernel: boot version differs from signed release")
+	}
+	if arch != m.Architecture {
+		return nil, errors.New("kernel: architecture differs from signed release")
+	}
+	if err := checkConfigVersion(config, version, arch); err != nil {
+		return nil, err
 	}
 	if kind == "gpu" {
 		cert, err := readFile(filepath.Join(dir, "module-signing.x509"), sizes["module-signing.x509"])
@@ -394,7 +372,7 @@ func Pack(out io.Writer, kind, kernel, config, certificate string, release uint6
 	if err != nil {
 		return err
 	}
-	v, err := Version(f)
+	v, arch, err := identify(f)
 	f.Close()
 	if err != nil {
 		return err
@@ -410,12 +388,15 @@ func Pack(out io.Writer, kind, kernel, config, certificate string, release uint6
 	if err := checkConfig(kind, cfg); err != nil {
 		return err
 	}
+	if err := checkConfigVersion(cfg, v, arch); err != nil {
+		return err
+	}
 	// Not in checkConfig: a host still starts the VMs of its older kernels,
 	// which do not have this option.
 	if !bytes.Contains(cfg, []byte("\nCONFIG_CPU_MITIGATIONS=y\n")) {
 		return errors.New("kernel: this build has no protections against processor flaws (CONFIG_CPU_MITIGATIONS). Build the kernel again")
 	}
-	m := Manifest{Schema: 1, Kind: kind, Version: v, Architecture: "amd64", Release: release, KernelSHA256: kh, ConfigSHA256: sum(cfg)}
+	m := Manifest{Schema: 1, Kind: kind, Version: v, Architecture: arch, Release: release, KernelSHA256: kh, ConfigSHA256: sum(cfg)}
 	if kind == "gpu" {
 		cert, err := readFile(filepath.Join(tmp, "module-signing.x509"), sizes["module-signing.x509"])
 		if err != nil {

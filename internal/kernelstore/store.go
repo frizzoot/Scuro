@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -20,6 +21,7 @@ import (
 type Store struct {
 	Dir, KeysDir string
 	requireRoot  bool
+	arch         string // architecture of the host. Empty: that of this program
 }
 
 var ErrNotInstalled = errors.New("signed kernel is not installed")
@@ -535,6 +537,13 @@ func (s *Store) ReadBundle(kind string, input io.Reader) (*Info, error) {
 }
 
 func (s *Store) checkRelease(kind string, next *Info, keys []imagesig.PublicKey) (*UpdatePlan, error) {
+	arch := s.arch
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	if next.Architecture != arch {
+		return nil, fmt.Errorf("kernel: this release is for %s, and this host needs %s", next.Architecture, arch)
+	}
 	floor, err := s.retainedFloor(kind)
 	if err != nil {
 		return nil, err
