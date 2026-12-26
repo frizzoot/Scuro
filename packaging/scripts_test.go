@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -120,6 +121,8 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 	if err != nil || !strings.Contains(string(options), "CONFIG_MODULE_SIG_FORCE=y\n") {
 		t.Fatalf("options: %v\n%s", err, options)
 	}
+	lines := strings.SplitAfter(string(options), "\n")
+	slices.Reverse(lines)
 	build := filepath.Join(dir, "build")
 	write(filepath.Join(build, "include", "config", "kernel.release"), "6.18.71-scuro-gpu\n")
 	for _, c := range []struct {
@@ -129,8 +132,11 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 		says                  string
 	}{
 		{"same", "6.18.71", string(options), nil, 0, "unchanged"},
+		{"same in another order", "6.18.71", strings.Join(lines, ""), nil, 0, "unchanged"},
 		{"newer release", "6.18.72", string(options), nil, 3, "Linux 6.18.72 replaces 6.18.71"},
 		{"other options", "6.18.71", string(options) + "CONFIG_MORE=y\n", nil, 3, "options changed"},
+		{"another value", "6.18.71", strings.Replace(string(options), "CONFIG_MODULE_SIG_FORCE=y", "CONFIG_MODULE_SIG_FORCE=n", 1), nil, 3, "options changed"},
+		{"no options", "6.18.71", "", nil, 3, "options changed"},
 		{"no release in the series", "7.3.1", string(options), nil, 1, "Cannot find"},
 		{"newer release, offline", "6.18.72", string(options), []string{"--offline"}, 0, "options of Linux 6.18.71 are unchanged"},
 		{"other options, offline", "6.18.72", string(options) + "CONFIG_MORE=y\n", []string{"--offline"}, 3, "options changed"},
@@ -142,6 +148,33 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 		out, _ := cmd.CombinedOutput()
 		if got := cmd.ProcessState.ExitCode(); got != c.exit || !strings.Contains(string(out), c.says) {
 			t.Errorf("%s: exit %d, want %d\n%s", c.name, got, c.exit, out)
+		}
+	}
+}
+
+// The guest kernels for x86-64 have the options of v0.1.0-alpha.1. The order
+// does not count. A wanted change of an option also changes the saved list, and
+// every user then gets a new kernel.
+func TestKernelOptionsMatchAlpha1(t *testing.T) {
+	for _, kind := range []string{"cpu", "gpu"} {
+		out, err := exec.Command("sh", checkConfig, "--fragment", "6", kind).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := os.ReadFile(filepath.Join("testdata", "alpha1", kind+".options"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := strings.Fields(string(out)), strings.Fields(string(saved))
+		for _, o := range got {
+			if !slices.Contains(want, o) {
+				t.Errorf("%s: %s is not in v0.1.0-alpha.1", kind, o)
+			}
+		}
+		for _, o := range want {
+			if !slices.Contains(got, o) {
+				t.Errorf("%s: %s of v0.1.0-alpha.1 is missing", kind, o)
+			}
 		}
 	}
 }

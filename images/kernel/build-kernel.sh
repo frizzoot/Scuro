@@ -61,7 +61,9 @@ if [ -n "$current" ]; then
     [ -n "$version" ] || { cli_error "Cannot find a longterm release of Linux $series on kernel.org"; exit 1; }
   fi
   if [ "$built" != "$version" ]; then echo "Linux $version replaces $built"; exit 3; fi
-  if ! sh "$here/check-config.sh" --fragment "${version%%.*}" "$kind" | cmp -s - "$current/fragment.config"; then
+  # The order of the options does not change the kernel.
+  options=$(sh "$here/check-config.sh" --fragment "${version%%.*}" "$kind" | LC_ALL=C sort)
+  if [ "$options" != "$(LC_ALL=C sort "$current/fragment.config" 2>/dev/null)" ]; then
     echo "The $kind kernel options changed"; exit 3
   fi
   if [ "$offline" = 1 ]; then echo "The options of Linux $version are unchanged"; exit 0; fi
