@@ -5,5 +5,7 @@
 /images/mkosi*/mkosi.extra/usr/lib/scuro/agent
 /images/mkosi*/rootfs/
 *.key
+# The made-up keys of the saved alpha 1 data
+!/testdata/alpha1/files/**/*.key
 /scuro
 /cmd/scuro/scuro

@@ -1,0 +1,14 @@
+{
+  "refresh_seconds": 5,
+  "start_section": "all",
+  "read_only": true,
+  "activity": "off",
+  "message_seconds": 12,
+  "start_screen": "host",
+  "after_start": "list",
+  "idle_lock_minutes": 15,
+  "sort": "state",
+  "clock": "12",
+  "theme": "Nord",
+  "mouse": "off"
+}

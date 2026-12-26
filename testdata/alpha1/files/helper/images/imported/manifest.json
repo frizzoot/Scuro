@@ -1,0 +1,2 @@
+{"version":3,"release":1,"tier":"fullvm","boot":"disk",
+ "disk":{"file":"disk.raw","size":59,"sha256":"323322b4256ce1fb80fb8e16608448c67c931fbdf1c20fe5a5bc6b63519373ff","firmware":"uefi","bus":"virtio","agent":"none"}}

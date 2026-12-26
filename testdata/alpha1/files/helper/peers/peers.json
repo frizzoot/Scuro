@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "peers": [
+    {
+      "name": "attic",
+      "address": "ssh://user@attic.example",
+      "fingerprint": "a75877cbca01a58394423101906ae0fac67539fddbbc1b32e5e29d7cdda0dc9c",
+      "paired_at": "2026-12-23T04:26:40Z"
+    }
+  ]
+}

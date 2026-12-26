@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "kind": "cpu",
+  "version": "6.18.63-scuro-cpu",
+  "architecture": "amd64",
+  "release": 1,
+  "kernel_sha256": "a0f1094be8343a459ab0adb55d6d7b92932a167ed68de90241613a6632d99466",
+  "config_sha256": "9cd077afbca7159bb8174a8e413276280af64e8455d304f892d1ecc0433afa7a"
+}
