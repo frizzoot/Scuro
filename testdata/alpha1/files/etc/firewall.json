@@ -1,0 +1,12 @@
+{
+  "router_uid": 990,
+  "vm_uid_first": 64000,
+  "vm_uid_last": 64015,
+  "allow_internal": [
+    "10.1.2.0/24"
+  ],
+  "host_ports": [
+    8123,
+    11434
+  ]
+}

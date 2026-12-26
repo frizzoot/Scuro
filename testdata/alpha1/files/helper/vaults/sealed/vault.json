@@ -1,0 +1,1 @@
+{"id":"L6TD7COH26SB4HXXUBQGBNEZ2U","version":1,"owner":1000,"mib":16,"sealed":true,"boot":{"image":"base","manifest_digest":"sha256:0ebbe755a1ab6448b12f79ad917ed9de0c8263acf312dd60679f8483b082d402","cmdline":"quiet scuro.kernel_sha256=8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a scuro.volumes=nvidia:/driver"}}

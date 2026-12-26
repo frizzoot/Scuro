@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "members": [
+    {
+      "name": "api",
+      "file": "api.json"
+    },
+    {
+      "name": "web"
+    }
+  ],
+  "routes": [
+    {
+      "from": "api",
+      "to": "db",
+      "port": 5432
+    },
+    {
+      "from": "web",
+      "to": "attic/files",
+      "port": 445
+    }
+  ],
+  "host_exec": [
+    "web"
+  ]
+}
