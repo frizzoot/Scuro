@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -220,7 +221,11 @@ var listForwards = app.ListForwards
 func forwardList(asJSON bool, stdout, stderr io.Writer) int {
 	rows, err := listForwards()
 	if err != nil {
-		term.UIErr(stderr, "Cannot list background forwards: "+term.ErrText(err), "Check the user session: systemctl --user status")
+		hint := "Check the user session: systemctl --user status"
+		if errors.Is(err, app.ErrNoUserSession) {
+			hint = "Log in directly, not with su or sudo"
+		}
+		term.UIErr(stderr, "Cannot list background forwards: "+term.ErrText(err), hint)
 		return 1
 	}
 	if asJSON {

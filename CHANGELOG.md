@@ -13,6 +13,8 @@
   The next install repairs a release key that an unfinished first install left empty.
 - When a package install did not finish, `scuro start` and `scuro doctor` say so and how
   to go on.
+- When background forwards cannot be read, `scuro forward ls`, `scuro report` and the
+  dashboard say why. Before, they showed `exit status 1`.
 
 ## v0.1.0-alpha.1
 
