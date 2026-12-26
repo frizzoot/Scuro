@@ -299,6 +299,7 @@ To check that the image boots, start it with a policy. Examine its logs.
 scuro image check NAME       # verify one image; exit nonzero on refusal or absence
 scuro image ls               # every image, its release, size and whether it can start
 scuro image rm NAME...       # delete images (asks first; -y skips the question)
+scuro image prune -dry-run   # list the images that cannot start
 scuro image prune            # delete images that cannot start (asks first)
 scuro image recover          # reclaim leftovers of an interrupted copy or start (root)
 scuro image reconcile NAME   # finish bookkeeping after an interrupted update (root)

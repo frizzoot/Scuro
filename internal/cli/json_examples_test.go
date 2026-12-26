@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/buildinfo"
 	"scuro/internal/credential"
@@ -25,6 +26,7 @@ import (
 	"scuro/internal/peer"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
+	"scuro/internal/tpm"
 	"scuro/internal/upgrade"
 	"scuro/internal/vaultbackup"
 )
@@ -405,6 +407,8 @@ func (x *examples) lists(t *testing.T) {
 	x.run(t, "disk-ls", 0, "disk", "ls", "-json")
 	x.run(t, "image-ls", 0, "image", "ls", "-json")
 	x.run(t, "forward-check", 0, "forward", "check", "-json", "@web", "8080")
+	x.run(t, "image-prune-dry-run", 0, "image", "prune", "-dry-run", "-json")
+	x.attest(t)
 
 	was := listForwards
 	t.Cleanup(func() { listForwards = was })
@@ -425,6 +429,30 @@ func (x *examples) lists(t *testing.T) {
 	x.run(t, "ps-empty", 0, "ps", "-a", "-json")
 	x.run(t, "info-missing", 1, "info", "-json", "@web")
 	x.run(t, "forward-check-closed", 1, "forward", "check", "-json", "@web", "8080")
+}
+
+// attest has a VM that passes, one that started another image than the signed
+// one, and one whose record the TPM did not confirm.
+func (x *examples) attest(t *testing.T) {
+	defer func(old func(*helperipc.Attestation) (string, string, error)) { signedBoot = old }(signedBoot)
+	cmdline := `console=hvc0 dm-mod.create="root,,,ro,0 20480 verity 1 /dev/vda /dev/vda 4096 4096 2560 2561 sha256 ` + hexOf("6") +
+		` 00ff" root=/dev/dm-0 scuro.tpm=on scuro.kernel_sha256=` + hexOf("b")
+	good := helperipc.Attestation{Instance: webInstance, Verified: true, PCR: hexOf("5"),
+		Events: []tpm.Event{{Name: agent.EventCmdline, Value: cmdline}, {Name: agent.EventAgent, Value: hexOf("c")},
+			{Name: agent.EventWorkload, Value: hexOf("7")}, {Name: agent.EventStart, Value: "/usr/lib/systemd/systemd"}},
+		Image: "debian", Manifest: "sha256:" + hexOf("a"), KernelSHA256: hexOf("b"), Policy: hexOf("1"), ChannelKeyExchange: "X25519MLKEM768"}
+	unverified := good
+	unverified.Verified, unverified.Problem, unverified.KernelKind = false, "the quote is not signed by the key of this VM", "gpu"
+	for _, c := range []struct {
+		name   string
+		status int
+		root   string
+		reply  helperipc.Attestation
+	}{{"attest", 0, hexOf("6"), good}, {"attest-image-failed", 1, hexOf("0"), good}, {"attest-quote-failed", 1, hexOf("6"), unverified}} {
+		signedBoot = func(a *helperipc.Attestation) (string, string, error) { return c.root, a.KernelSHA256, nil }
+		x.answers(t, map[string]helperipc.Response{helperipc.OpAttest: {Attest: &c.reply}})
+		x.run(t, c.name, c.status, "attest", "-json", "@web")
+	}
 }
 
 func exampleForwards() []app.ForwardRow {

@@ -15,6 +15,8 @@ It prints the measurements, then confirms two things:
   runs is compared with the earlier build. When the policy sets `boot.kernel`, the kernel must be a signed
   `cpu` or `gpu` kernel of the host.
 
+`scuro attest -json NAME` gives the same result to a program, with the quote, the image and the state of the host [apart](cli.md#using-scuro-in-scripts).
+
 The `policy` row is the hash of the policy the policy router holds for the VM right now. It names the rules, so you
 can compare two VMs or check that a policy file is the one in force. The TPM did not sign it, and `policy apply` changes
 it.

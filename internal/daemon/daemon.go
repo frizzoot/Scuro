@@ -669,6 +669,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			return fail(err)
 		}
 		if a != nil {
+			a.Instance = v.Instance
 			a.Image, a.Manifest, a.KernelSHA256 = booted.Image, booted.Manifest, booted.KernelSHA256
 			if p := v.Pol(); p != nil {
 				a.Policy, a.KernelKind = p.Hash(), p.Boot.Kernel
