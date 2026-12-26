@@ -97,47 +97,60 @@ func manifestDigest(dir string, requireRoot bool) (string, error) {
 // removeImage deletes the installed image name. It keeps the image's minimum
 // release on file, so an older copy put back later is still refused as a
 // rollback. With expected, it deletes only the build with that manifest digest.
-func (s *Server) removeImage(name, expected string) error {
+// It reports whether a private copy of the build stays for an encrypted vault.
+func (s *Server) removeImage(name, expected string) (kept bool, err error) {
 	if !helperipc.ValidImageName(name) {
-		return fmt.Errorf("helper: %q is not a valid image name", name)
+		return false, fmt.Errorf("helper: %q is not a valid image name", name)
 	}
+	// A start holds this lock until its VM is in s.vms.
 	lock, err := imagepublish.Lock(s.cfg.ImagesDir, name, true, s.cfg.requireRoot())
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer lock.Close()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for vmName, r := range s.vms {
-		if r != nil && r.info.Image == name {
-			return fmt.Errorf("helper: the image %s is used by the running VM %s. Stop it first", name, vmName)
-		}
+	if vm := s.vmOfImage(name); vm != "" {
+		return false, fmt.Errorf("helper: the image %s is used by the running VM %s. Stop it first", name, vm)
 	}
 	dir := filepath.Join(s.cfg.ImagesDir, name)
 	fi, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("helper: there is no image named %s (list them with: scuro image ls)", name)
+		return false, fmt.Errorf("helper: there is no image named %s (list them with: scuro image ls)", name)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Only a real directory directly under the images directory is removed,
 	// never a link that points somewhere else.
 	if !fi.IsDir() {
-		return fmt.Errorf("helper: %s is not an image directory", dir)
+		return false, fmt.Errorf("helper: %s is not an image directory", dir)
 	}
 	if expected != "" {
 		if got, err := manifestDigest(dir, s.cfg.requireRoot()); err != nil {
-			return fmt.Errorf("helper: cannot read the manifest of the image %s. Nothing was removed: %w", name, err)
+			return false, fmt.Errorf("helper: cannot read the manifest of the image %s. Nothing was removed: %w", name, err)
 		} else if got != expected {
-			return fmt.Errorf("helper: the image %s is not the build selected for removal. Nothing was removed", name)
+			return false, fmt.Errorf("helper: the image %s is not the build selected for removal. Nothing was removed", name)
 		}
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return err
+	if kept, err = KeepForVault(s.cfg.ImagesDir, s.cfg.VaultDir, name, s.cfg.requireRoot()); err != nil {
+		return false, err
 	}
-	s.log.Info("image removed", "name", name)
-	return nil
+	if err := os.RemoveAll(dir); err != nil {
+		return kept, err
+	}
+	s.log.Info("image removed", "name", name, "kept_for_vault", kept)
+	return kept, nil
+}
+
+// vmOfImage is a running VM that was started from the image name, or "".
+func (s *Server) vmOfImage(name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for vm, r := range s.vms {
+		if r != nil && r.info.Image == name {
+			return vm
+		}
+	}
+	return ""
 }
 
 // verifyPublisher returns only the key that authenticated this exact image.

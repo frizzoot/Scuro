@@ -72,14 +72,21 @@ func knownBootDigest(s string) bool {
 // expensive metadata walk never holds the VM-control mutex. A nil-to-known boot
 // record can only add a reference while its creator still holds a pin lease.
 func (s *Server) vaultImageReferences() (map[string]string, string) {
+	return vaultImageReferences(s.cfg.VaultDir, s.cfg.requireRoot(), s.vaultDir)
+}
+
+// vaultImageReferences maps the manifest digest of each image build that an
+// encrypted vault under vaults needs to the name of that vault. The second
+// value says why this is not known. dirOf is the directory of a vault.
+func vaultImageReferences(vaults string, root bool, dirOf func(string) string) (map[string]string, string) {
 	refs := map[string]string{}
-	if s.cfg.VaultDir == "" {
+	if vaults == "" {
 		return refs, ""
 	}
-	if err := checkOwned(s.cfg.VaultDir, true, s.cfg.requireRoot()); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := checkOwned(vaults, true, root); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, "vault root is unsafe or unreadable"
 	}
-	dir, err := os.Open(s.cfg.VaultDir)
+	dir, err := os.Open(vaults)
 	if errors.Is(err, os.ErrNotExist) {
 		return refs, ""
 	}
@@ -103,13 +110,13 @@ func (s *Server) vaultImageReferences() (map[string]string, string) {
 			if !policy.ValidName(entry.Name()) {
 				return nil, "vault inventory contains an unrecognized entry"
 			}
-			if err := checkOwned(s.vaultDir(entry.Name()), true, s.cfg.requireRoot()); err != nil {
+			if err := checkOwned(dirOf(entry.Name()), true, root); err != nil {
 				return nil, "vault directory ownership is uncertain"
 			}
-			if err := checkOwned(filepath.Join(s.vaultDir(entry.Name()), "vault.json"), false, s.cfg.requireRoot()); err != nil {
+			if err := checkOwned(filepath.Join(dirOf(entry.Name()), "vault.json"), false, root); err != nil {
 				return nil, "vault metadata ownership is uncertain"
 			}
-			m, err := readVaultMeta(s.vaultDir(entry.Name()))
+			m, err := readVaultMeta(dirOf(entry.Name()))
 			if err != nil {
 				return nil, "vault metadata is unreadable; boot requirements are uncertain"
 			}

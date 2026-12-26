@@ -20,15 +20,15 @@ func TestRemoveImage(t *testing.T) {
 	os.WriteFile(filepath.Join(s.cfg.MinReleaseDir, "old"), []byte("3\n"), 0o644)
 
 	for _, bad := range []string{"../images", "A b", ""} {
-		if err := s.removeImage(bad, ""); err == nil {
+		if _, err := s.removeImage(bad, ""); err == nil {
 			t.Errorf("bad name %q accepted", bad)
 		}
 	}
-	if err := s.removeImage("missing", ""); err == nil || !strings.Contains(err.Error(), "no image named") {
+	if _, err := s.removeImage("missing", ""); err == nil || !strings.Contains(err.Error(), "no image named") {
 		t.Errorf("missing image: %v", err)
 	}
 	s.vms["vm1"] = &running{info: helperipc.VMInfo{Name: "vm1", Image: "old"}}
-	if err := s.removeImage("old", ""); err == nil || !strings.Contains(err.Error(), "vm1") {
+	if _, err := s.removeImage("old", ""); err == nil || !strings.Contains(err.Error(), "vm1") {
 		t.Errorf("in use: %v", err)
 	}
 	if _, err := os.Stat(dir); err != nil {
@@ -38,11 +38,11 @@ func TestRemoveImage(t *testing.T) {
 
 	// A link is never followed.
 	os.Symlink(t.TempDir(), filepath.Join(s.cfg.ImagesDir, "link"))
-	if err := s.removeImage("link", ""); err == nil {
+	if _, err := s.removeImage("link", ""); err == nil {
 		t.Error("symlink removed")
 	}
 
-	if err := s.removeImage("old", ""); err != nil {
+	if _, err := s.removeImage("old", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {

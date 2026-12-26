@@ -625,9 +625,12 @@ type Response struct {
 	// ImageSignUnchanged goes with the Error of a refused OpImageSign, from
 	// the helper to the daemon only: nothing was written. Without it, a part
 	// of the new signature may be in place.
-	ImageSignUnchanged bool     `json:"image_sign_unchanged,omitempty"`
-	Problems           []string `json:"problems,omitempty"` // preflight findings
-	VMs                []VMInfo `json:"vms,omitempty"`
+	ImageSignUnchanged bool `json:"image_sign_unchanged,omitempty"`
+	// ImageKept answers OpImageRemove: a private copy of the removed build
+	// stays, because an encrypted vault needs it.
+	ImageKept bool     `json:"image_kept,omitempty"`
+	Problems  []string `json:"problems,omitempty"` // preflight findings
+	VMs       []VMInfo `json:"vms,omitempty"`
 	// Hostname answers OpHostname.
 	Hostname string       `json:"hostname,omitempty"`
 	Log      string       `json:"log,omitempty"` // console tail, made safe to print

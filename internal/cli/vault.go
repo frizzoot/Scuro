@@ -88,7 +88,8 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		rest = fs.Args()
-		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
+		// An empty ID would remove the vault without a check.
+		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") || (flagGiven(fs, "id") && !validInstance(*id)) {
 			fmt.Fprint(stderr, vaultUsage)
 			return 2
 		}

@@ -23,6 +23,7 @@ func publishImage(args []string, in io.Reader, out io.Writer) error {
 	images := fs.String("images", helperipc.DefaultImagesDir, "")
 	minimum := fs.String("min-release", helperipc.DefaultMinReleaseDir, "")
 	keysDir := fs.String("image-keys", helperipc.DefaultImageKeysDir, "")
+	vaults := fs.String("vaults", helperipc.DefaultVaultDir, "")
 	from := fs.String("update-from", "", "expected installed manifest")
 	to := fs.String("update-to", "", "expected replacement manifest")
 	signer := fs.String("publisher", "", "expected key ID for both builds")
@@ -52,7 +53,11 @@ func publishImage(args []string, in io.Reader, out io.Writer) error {
 			}
 			return img.Release, nil
 		},
-		Minimum:      func() (uint64, error) { return helper.ReadMinRelease(*minimum, *name, true) },
+		Minimum: func() (uint64, error) { return helper.ReadMinRelease(*minimum, *name, true) },
+		KeepReplaced: func() error {
+			_, err := helper.KeepForVault(*images, *vaults, *name, true)
+			return err
+		},
 		RaiseMinimum: func(r uint64) error { return helper.RaiseMinRelease(*minimum, *name, r, true) },
 	}
 	if *from != "" || *to != "" || *signer != "" {
