@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -111,7 +112,7 @@ func upgradeHost(t *testing.T) UpgradeDeps {
 			if path != filepath.Join(release, "cpu.tar") {
 				return nil, os.ErrNotExist
 			}
-			return &kernelstore.Info{Manifest: kernelstore.Manifest{Kind: "cpu", Version: "6.18.71-scuro-cpu", KernelSHA256: "cpu-71", Release: 2}, KeyID: scuro.Public().ID}, nil
+			return &kernelstore.Info{Manifest: kernelstore.Manifest{Kind: "cpu", Architecture: runtime.GOARCH, Version: "6.18.71-scuro-cpu", KernelSHA256: "cpu-71", Release: 2}, KeyID: scuro.Public().ID}, nil
 		},
 		News: func(kind string, k *kernelstore.Info, offline bool) KernelNews {
 			if kind == "cpu" {
@@ -133,6 +134,57 @@ func upgradeHost(t *testing.T) UpgradeDeps {
 		Programs: func(Backend) []upgrade.Program {
 			return []upgrade.Program{{Name: "router", Running: "v1", Installed: "v1"}}
 		},
+	}
+}
+
+// A package can hold kernels for other computers. The newest one that this host
+// can boot counts, in whatever order they are found.
+func TestKernelsForOtherComputers(t *testing.T) {
+	kernels := map[string]kernelstore.Manifest{
+		"native":  {Architecture: runtime.GOARCH, Version: "6.18.71-scuro-cpu", Release: 3},
+		"foreign": {Architecture: "other64", Version: "6.18.80-scuro-cpu", Release: 4},
+	}
+	for name, c := range map[string]struct {
+		dirs    []string
+		release uint64
+		says    string
+	}{
+		"foreign first": {[]string{"foreign", "native"}, 3, ""},
+		"native first":  {[]string{"native", "foreign"}, 3, ""},
+		"only foreign":  {[]string{"foreign"}, 0, "is for other64"},
+	} {
+		d := upgradeHost(t)
+		d.ReleaseDirs = c.dirs
+		scuro := d.ReleaseKeys(true)
+		d.Bundle = func(kind, path string) (*kernelstore.Info, error) {
+			m, ok := kernels[filepath.Dir(path)]
+			if !ok || kind != "cpu" {
+				return nil, os.ErrNotExist
+			}
+			return &kernelstore.Info{Manifest: m, KeyID: scuro}, nil
+		}
+		d.News = func(string, *kernelstore.Info, bool) KernelNews { return KernelNews{Version: "6.18.60"} }
+		f, err := ReadUpgradeFacts(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.release == 0 {
+			if f.CPU.Package != nil || f.KernelBundles["cpu"] != "" {
+				t.Errorf("%s: %+v, %v", name, f.CPU.Package, f.KernelBundles)
+			}
+		} else if f.CPU.Package == nil || f.CPU.Package.Release != c.release || f.KernelBundles["cpu"] != "native/cpu.tar" {
+			t.Errorf("%s: %+v, %v", name, f.CPU.Package, f.KernelBundles)
+		}
+		plan := upgrade.Make(f.Facts, upgrade.Options{Only: []upgrade.Component{upgrade.Kernel}})
+		note := ""
+		for _, i := range plan.Items {
+			if i.Component == upgrade.Kernel {
+				note = i.Note
+			}
+		}
+		if !strings.Contains(note, c.says) || c.says == "" && note != "" {
+			t.Errorf("%s: %q", name, note)
+		}
 	}
 }
 

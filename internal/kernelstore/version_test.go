@@ -35,7 +35,7 @@ const armBanner = "Linux version 6.18.71-scuro-cpu (scuro@scuro) (gcc 13.3.0) #1
 func TestARMVersion(t *testing.T) {
 	// The text can lie anywhere, also across two of the windows that are read.
 	for _, offset := range []int{64, 5000, 1<<16 - 142, 1<<16 - 100, 1<<16 - 3, 1 << 16, 1<<17 - 80, 1<<18 - 70} {
-		version, arch, err := identify(bytes.NewReader(armImage(t, armMagic, armBanner, offset, 1<<18)))
+		version, arch, err := identify(bytes.NewReader(armImage(t, armMagic, armBanner, offset, 1<<18)), offset%2 == 0)
 		if err != nil || version != "6.18.71-scuro-cpu" || arch != arm64 {
 			t.Errorf("text at %d: %q, %q, %v", offset, version, arch, err)
 		}
@@ -43,6 +43,34 @@ func TestARMVersion(t *testing.T) {
 	// Other text of the kernel can start in the same way.
 	if v, err := Version(bytes.NewReader(armImage(t, armMagic, "Linux version of something else\x00"+armBanner, 9000, 1<<16))); err != nil || v != "6.18.71-scuro-cpu" {
 		t.Errorf("second text: %q, %v", v, err)
+	}
+}
+
+// Packing reads a kernel to its end. A kernel that is only looked at can be cut
+// off behind its version.
+func TestARMKernelIsComplete(t *testing.T) {
+	good := armImage(t, armMagic, armBanner, 5000, 1<<18)
+	bad := "Linux version 6.\x1b[31m "
+	other := strings.Replace(armBanner, "6.18.71", "6.18.72", 1)
+	for name, c := range map[string]struct {
+		data        []byte
+		look, whole string // the error, or "" for the version
+	}{
+		"complete":                   {good, "", ""},
+		"the same version twice":     {armImage(t, armMagic, armBanner+armBanner, 1<<16-100, 1<<18), "", ""},
+		"a bad text first":           {armImage(t, armMagic, bad+armBanner, 64, 1<<16), "", ""},
+		"a bad text at a window end": {armImage(t, armMagic, bad+armBanner, 1<<16-20, 1<<18), "", ""},
+		"two versions":               {armImage(t, armMagic, armBanner+other, 64, 1<<16), "", "two versions"},
+		"without its checksum":       {good[:len(good)-8], "", "cannot unpack"},
+		"with a wrong checksum":      {append(bytes.Clone(good[:len(good)-8]), make([]byte, 8)...), "", "cannot unpack"},
+		"with other data behind it":  {append(bytes.Clone(good), "text"...), "", "cannot unpack"},
+	} {
+		for whole, want := range map[bool]string{false: c.look, true: c.whole} {
+			v, _, err := identify(bytes.NewReader(c.data), whole)
+			if want == "" && (err != nil || v != "6.18.71-scuro-cpu") || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("%s, whole %v: %q, %v, want %q", name, whole, v, err, want)
+			}
+		}
 	}
 }
 
@@ -84,6 +112,9 @@ func TestARMVersionStopsAtTheLimit(t *testing.T) {
 	io.WriteString(z, armBanner)
 	z.Close()
 	if v, err := Version(bytes.NewReader(out.Bytes())); err == nil || !strings.Contains(err.Error(), "has no version") {
+		t.Errorf("%d bytes: %q, %v", out.Len(), v, err)
+	}
+	if v, _, err := identify(bytes.NewReader(out.Bytes()), true); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Errorf("%d bytes: %q, %v", out.Len(), v, err)
 	}
 }

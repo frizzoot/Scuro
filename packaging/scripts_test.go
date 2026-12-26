@@ -182,6 +182,46 @@ func TestKernelOptionsMatchAlpha1(t *testing.T) {
 	}
 }
 
+// A kernel without one protection against processor flaws is refused, also when
+// a new Linux has no option of that name any more.
+func TestKernelProtectionsAreRequired(t *testing.T) {
+	for arch, some := range map[string][]string{
+		"x86":   {"CONFIG_CPU_MITIGATIONS", "CONFIG_MITIGATION_SPECTRE_V2", "CONFIG_MITIGATION_SLS"},
+		"arm64": {"CONFIG_CPU_MITIGATIONS", "CONFIG_UNMAP_KERNEL_AT_EL0", "CONFIG_SHADOW_CALL_STACK"},
+	} {
+		check := func(options []string) (string, error) {
+			t.Helper()
+			file := filepath.Join(t.TempDir(), ".config")
+			if err := os.WriteFile(file, []byte(strings.Join(options, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.Command("sh", checkConfig, "--protections", file, "cpu", arch).CombinedOutput()
+			return string(out), err
+		}
+		var all []string
+		for _, name := range requiredProtections(t, arch) {
+			all = append(all, "CONFIG_"+name+"=y")
+		}
+		if out, err := check(all); err != nil || out != "" {
+			t.Errorf("%s: a complete kernel: %v\n%s", arch, err, out)
+		}
+		for _, name := range some {
+			i := slices.Index(all, name+"=y")
+			if i < 0 {
+				t.Errorf("%s: %s is not required", arch, name)
+				continue
+			}
+			for what, line := range map[string]string{"off": "# " + name + " is not set", "gone": "", "a module": name + "=m"} {
+				options := slices.Clone(all)
+				options[i] = line
+				if out, err := check(options); err == nil || !strings.Contains(out, name+" ") || strings.Count(out, "\n") != 1 {
+					t.Errorf("%s: %s %s: %v\n%s", arch, name, what, err, out)
+				}
+			}
+		}
+	}
+}
+
 // TestARMKernelOptions checks what an ARM guest cannot start without, and that
 // no option of the other architecture is asked for.
 func TestARMKernelOptions(t *testing.T) {
@@ -260,7 +300,11 @@ allnoconfig:
 		}
 	}
 	write("Kconfig", known.String())
-	write("arch/"+arch+"/Kconfig", strings.ReplaceAll(`config MITIGATION_OLD
+	required := ""
+	for _, name := range requiredProtections(t, arch) {
+		required += "config " + name + "\n\tbool \"" + name + "\"\n\tdefault y\n"
+	}
+	write("arch/"+arch+"/Kconfig", required+strings.ReplaceAll(`config MITIGATION_OLD
 	bool "Old"
 	default y
 config MITIGATION_OF_NEXT_YEAR
@@ -300,6 +344,35 @@ config OTHER
 	if !strings.Contains(string(report), "NOTE    CONFIG_"+prefix+"TOO_NEW=y") || strings.Contains(string(report), "OF_NEXT_YEAR") {
 		t.Errorf("report:\n%s", report)
 	}
+
+	// A Linux that has another name for one of the required protections.
+	last := map[string]string{"x86": "MITIGATION_TSA", "arm64": "ARM64_ERRATUM_3194386"}[arch]
+	write("arch/"+arch+"/Kconfig", strings.Replace(required, "config "+last+"\n", "config "+last+"_NEW\n", 1))
+	report, err = exec.Command("sh", checkConfig, src, "cpu", out, arch).CombinedOutput()
+	if err == nil || !strings.Contains(string(report), "UNSAFE  CONFIG_"+last+" ") {
+		t.Errorf("without %s: %v\n%s", last, err, report)
+	}
+}
+
+// requiredProtections asks the script for the options that every kernel needs:
+// an empty configuration has none of them.
+func requiredProtections(t *testing.T, arch string) []string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), ".config")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", checkConfig, "--protections", file, "cpu", arch).CombinedOutput()
+	var names []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if f := strings.Fields(line); len(f) > 1 {
+			names = append(names, strings.TrimPrefix(f[1], "CONFIG_"))
+		}
+	}
+	if err == nil || len(names) < 12 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return names
 }
 
 // Without systemd, systemctl cannot answer. That must not stop a person from

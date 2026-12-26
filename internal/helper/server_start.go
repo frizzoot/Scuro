@@ -126,6 +126,11 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	if err := CheckNeeds(image, img.Needs, p); err != nil {
 		return info, fmt.Errorf("helper: %w", err)
 	}
+	if img.Disk != nil {
+		if err := vm.Supported(p, true); err != nil {
+			return info, fmt.Errorf("helper: %w", err)
+		}
+	}
 	if maintenance && img.Disk != nil {
 		return info, errors.New("helper: imported disk images have no vault to upgrade")
 	}
@@ -162,9 +167,6 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		s.log.Warn("starting an older image release: rollback protection is off", "image", image, "release", img.Release, "min_release", minRel)
 	}
 	if img.Disk != nil {
-		if err := vm.Supported(p, true); err != nil {
-			return info, fmt.Errorf("helper: %w", err)
-		}
 		if err := checkDiskPolicy(p, img.Disk); err != nil {
 			return info, err
 		}

@@ -170,6 +170,9 @@ type KernelFacts struct {
 	Problem string
 	// Package is the kernel in the installed Scuro package, if it has one.
 	Package *Build
+	// Foreign is the architecture of a kernel in the package that this host
+	// cannot boot.
+	Foreign string
 	// Local: this user's key signed the selected kernel. Scuro: the key of the
 	// Scuro releases did.
 	Local, Scuro bool
@@ -365,6 +368,9 @@ func kernel(kind string, k KernelFacts) Item {
 	}
 	if i.Action == Rebuild && !k.Buildable {
 		i.Action, i.Note = Manual, "The kernel build files are not installed. Install Scuro again"
+	}
+	if i.Note == "" && k.Package == nil && k.Foreign != "" {
+		i.Note = "The kernel in the Scuro package is for " + k.Foreign + ", so this host cannot use it"
 	}
 	return i
 }

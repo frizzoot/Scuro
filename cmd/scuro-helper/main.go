@@ -77,6 +77,10 @@ func main() {
 		}
 		return
 	}
+	if err := vm.HostSupported(); err != nil {
+		fmt.Fprintln(os.Stderr, "scuro-helper:", err)
+		os.Exit(1)
+	}
 	var cfg helper.Config
 	flag.StringVar(&cfg.Socket, "socket", helperipc.DefaultSocket, "unix socket to listen on")
 	flag.IntVar(&cfg.DaemonUID, "daemon-uid", -1, "uid of the scuro daemon (required)")
@@ -114,6 +118,9 @@ func main() {
 	kernels := kernelstore.New(*kernelsDir, *kernelKeys)
 	cfg.SignedKernel = func(kind string) (string, string, error) {
 		info, err := kernels.Current(kind)
+		if err == nil {
+			err = kernels.CheckHost(info)
+		}
 		if err != nil {
 			return "", "", err
 		}
@@ -121,6 +128,9 @@ func main() {
 	}
 	cfg.RetainedKernel = func(kind, sha256 string) (string, error) {
 		info, err := kernels.Retained(kind, sha256)
+		if err == nil {
+			err = kernels.CheckHost(info)
+		}
 		if err != nil {
 			return "", err
 		}

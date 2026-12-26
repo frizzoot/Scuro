@@ -536,13 +536,23 @@ func (s *Store) ReadBundle(kind string, input io.Reader) (*Info, error) {
 	return info, nil
 }
 
-func (s *Store) checkRelease(kind string, next *Info, keys []imagesig.PublicKey) (*UpdatePlan, error) {
+// CheckHost refuses a kernel for computers of another architecture than this
+// host. A signature does not say that: a host can read and verify the kernels of
+// all architectures.
+func (s *Store) CheckHost(k *Info) error {
 	arch := s.arch
 	if arch == "" {
 		arch = runtime.GOARCH
 	}
-	if next.Architecture != arch {
-		return nil, fmt.Errorf("kernel: this release is for %s, and this host needs %s", next.Architecture, arch)
+	if k.Architecture != arch {
+		return fmt.Errorf("kernel: this release is for %s, and this host needs %s", k.Architecture, arch)
+	}
+	return nil
+}
+
+func (s *Store) checkRelease(kind string, next *Info, keys []imagesig.PublicKey) (*UpdatePlan, error) {
+	if err := s.CheckHost(next); err != nil {
+		return nil, err
 	}
 	floor, err := s.retainedFloor(kind)
 	if err != nil {
