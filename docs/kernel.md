@@ -171,6 +171,14 @@ first, with a checkout fallback. Needs curl, gpg, tar, xz, gcc, make, flex, biso
 bc, libelf/OpenSSL headers and zstd. `images/kernel/check-config.sh` merges
 `allnoconfig` plus the fragments and fails if Kconfig drops a requested option.
 `common.config` supplies the boot path, verity, scratch encryption, and hardening.
+The script also turns on every protection against processor flaws, such as Spectre and
+Meltdown, that Linux has on by default. The kernels of v0.1.0-alpha.1 do not have these
+protections. To see which ones a VM uses, run this command in it:
+
+```sh
+grep . /sys/devices/system/cpu/vulnerabilities/*
+```
+
 `linux-7.config` has the options that Linux 7 renamed or removed.
 The CPU kernel disables modules and supports XFS, Btrfs, GPT, and MSDOS partitions. The GPU kernel requires signed modules.
 

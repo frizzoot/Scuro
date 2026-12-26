@@ -11,6 +11,10 @@
 - Scuro keeps the image build that an encrypted vault needs, also for a restored vault
   whose VM has not started yet. Before, `scuro upgrade`, `scuro build` and
   `scuro image rm` could delete that build. The vault then opened only with a saved copy.
+- The guest kernels have the protections of Linux against processor flaws such as Spectre
+  and Meltdown. They were missing in v0.1.0-alpha.1: a program without root rights
+  could possibly read other memory of the same VM. The host does not depend on them.
+  `scuro upgrade` gives your images and VMs the new kernel.
 - `scuro vault rm -id ""` is refused, as in `scuro disk rm`.
 - A power cut or a full disk during an install leaves no empty files in `/etc/scuro`.
   The next install repairs a release key that an unfinished first install left empty.

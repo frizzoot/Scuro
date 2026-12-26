@@ -410,6 +410,11 @@ func Pack(out io.Writer, kind, kernel, config, certificate string, release uint6
 	if err := checkConfig(kind, cfg); err != nil {
 		return err
 	}
+	// Not in checkConfig: a host still starts the VMs of its older kernels,
+	// which do not have this option.
+	if !bytes.Contains(cfg, []byte("\nCONFIG_CPU_MITIGATIONS=y\n")) {
+		return errors.New("kernel: this build has no protections against processor flaws (CONFIG_CPU_MITIGATIONS). Build the kernel again")
+	}
 	m := Manifest{Schema: 1, Kind: kind, Version: v, Architecture: "amd64", Release: release, KernelSHA256: kh, ConfigSHA256: sum(cfg)}
 	if kind == "gpu" {
 		cert, err := readFile(filepath.Join(tmp, "module-signing.x509"), sizes["module-signing.x509"])

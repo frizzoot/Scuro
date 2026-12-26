@@ -56,7 +56,7 @@ func TestVerifyReleaseAuthenticatesMatchedImageAndKernel(t *testing.T) {
 	copy(kernel[0x300:], "6.18.64-scuro-cpu")
 	write("vmlinuz", kernel)
 	config := "CONFIG_LOCALVERSION=\"-scuro-cpu\"\n# CONFIG_MODULES is not set\n"
-	for _, opt := range strings.Fields("DM_VERITY EROFS_FS BLK_DEV_DM DM_CRYPT XFS_FS BTRFS_FS PARTITION_ADVANCED MSDOS_PARTITION EFI_PARTITION") {
+	for _, opt := range strings.Fields("DM_VERITY EROFS_FS BLK_DEV_DM DM_CRYPT XFS_FS BTRFS_FS PARTITION_ADVANCED MSDOS_PARTITION EFI_PARTITION CPU_MITIGATIONS") {
 		config += "CONFIG_" + opt + "=y\n"
 	}
 	write("config", []byte(config))
