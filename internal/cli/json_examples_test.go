@@ -54,12 +54,15 @@ type jsonExample struct {
 const (
 	exampleHome    = "/home/user"
 	exampleTime    = 1767225600 // 2026-01-01 00:00:00 UTC
-	webInstance    = "0123456789abcdef0123456789abcdef"
-	webDefinition  = "11111111111111111111111111111111"
-	dbDefinition   = "22222222222222222222222222222222"
-	dbLastInstance = "fedcba9876543210fedcba9876543210"
-	diskInstance   = "55555555555555555555555555555555"
+	webInstance    = "WEBRUNAAAAAAAAAAAAAAAAAAAA"
+	webDefinition  = "WEBAAAAAAAAAAAAAAAAAAAAAAA"
+	dbDefinition   = "DBAAAAAAAAAAAAAAAAAAAAAAAA"
+	dbLastInstance = "DBRUNAAAAAAAAAAAAAAAAAAAAA"
+	diskInstance   = "DISKRUNAAAAAAAAAAAAAAAAAAA"
 )
+
+// idOf is a made-up ID, in the form of rand.Text.
+func idOf(name string) string { return (name + strings.Repeat("A", 26))[:26] }
 
 // hexOf is a made-up SHA-256 value.
 func hexOf(digit string) string { return strings.Repeat(digit, 64) }
@@ -93,7 +96,7 @@ func (x *examples) vms() []helperipc.VMInfo {
 	return []helperipc.VMInfo{{
 		Name: "web", Label: "Web server", Definition: webDefinition, Instance: webInstance, OwnerUID: &uid, Owner: "user",
 		CID: 1001, PID: 4242, Image: "debian", Release: 3, Started: exampleTime - 3600, HostPorts: []int{22, 8080},
-		Kernel: "6.18.15-scuro-cpu", Manifest: hexOf("a"), KernelSHA256: hexOf("b"), VaultID: "33333333333333333333333333333333",
+		Kernel: "6.18.15-scuro-cpu", Manifest: "sha256:" + hexOf("a"), KernelSHA256: hexOf("b"), VaultID: idOf("WEBVAULT"),
 		State: helperipc.StateRunning, Health: helperipc.HealthOK, ExecState: "ready",
 		Channel: "secure", ChannelKeyExchange: "X25519MLKEM768", Scratch: "encrypted", TPM: helperipc.TPMMeasured, EndToEnd: helperipc.EndToEndOn,
 		Inspect: helperipc.InspectBoth, ChecksOff: []string{helperipc.CheckDiskHash, helperipc.CheckRollback},
@@ -104,11 +107,11 @@ func (x *examples) vms() []helperipc.VMInfo {
 		Name: "db", Label: "db", Definition: dbDefinition, LastInstance: dbLastInstance, OwnerUID: &uid, Owner: "user",
 		Image: "debian", State: helperipc.StateStopped, Spec: &helperipc.VMSpec{VCPUs: 1, MemoryMiB: 512},
 	}, {
-		Name: "disk", Label: "disk", Definition: "44444444444444444444444444444444", Instance: diskInstance,
+		Name: "disk", Label: "disk", Definition: idOf("DISK"), Instance: diskInstance,
 		OwnerUID: &uid, Owner: "user", CID: 1002, PID: 4343, Image: "imported", Started: exampleTime - 60, NoAgent: true, Console: true, ExecState: "paused",
 		State: helperipc.StatePaused, Spec: &helperipc.VMSpec{VCPUs: 1, MemoryMiB: 512},
 	}, {
-		Name: "model", Label: "Model", Definition: "66666666666666666666666666666666", Instance: "77777777777777777777777777777777",
+		Name: "model", Label: "Model", Definition: idOf("MODEL"), Instance: idOf("MODELRUN"),
 		OwnerUID: &uid, Owner: "user", CID: 1003, PID: 4444, Image: "cuda", Release: 2, Started: exampleTime - 30,
 		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, ExecState: "pending", Recovery: "Reconnected after daemon restart",
 		State: helperipc.StateRunning, Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting,
@@ -117,25 +120,25 @@ func (x *examples) vms() []helperipc.VMInfo {
 }
 
 func exampleBuild(digit string) buildinfo.Identity {
-	return buildinfo.Identity{Version: "0.1.0-alpha.1", Revision: strings.Repeat(digit, 40), SourceState: "clean",
-		GoVersion: "go1.27.5", GOOS: "linux", GOARCH: "amd64", SHA256: hexOf(digit), Agent: hexOf("c")}
+	return buildinfo.Identity{Version: "v0.1.0-alpha.1", Revision: strings.Repeat(digit, 40), SourceState: "clean",
+		GoVersion: "go1.27.5", GOOS: "linux", GOARCH: "amd64", SHA256: "sha256:" + hexOf(digit), Agent: hexOf("c")}
 }
 
 func exampleVaults() []helperipc.VaultInfo {
-	boot := vaultbackup.Boot{Image: "debian", ManifestDigest: hexOf("a"), Cmdline: "console=hvc0 ro"}
+	boot := vaultbackup.Boot{Image: "debian", ManifestDigest: "sha256:" + hexOf("a"), Cmdline: "console=hvc0 ro"}
 	return []helperipc.VaultInfo{{
-		Path: "/var/lib/scuro/vaults/web", ID: "33333333333333333333333333333333", Name: "web", MiB: 2048, Mode: helperipc.VaultSealed, OwnerUID: 1000, InUse: true,
-		Boot: &boot, Upgrade: helperipc.VaultUpgradeReady, UpgradeChanges: []string{"image build"}, UpgradeID: "88888888888888888888888888888888", UpgradeBoot: &boot,
+		Path: "/var/lib/scuro/vaults/web", ID: idOf("WEBVAULT"), Name: "web", MiB: 2048, Mode: helperipc.VaultSealed, OwnerUID: 1000, InUse: true,
+		Boot: &boot, Upgrade: helperipc.VaultUpgradeReady, UpgradeChanges: []string{"image build"}, UpgradeID: hexOf("8"), UpgradeBoot: &boot,
 		UsedMiB: 200, TotalMiB: 2048,
 	}, {
-		Path: "/var/lib/scuro/vaults/old", ID: "99999999999999999999999999999999", Name: "old", MiB: 1024, Mode: helperipc.VaultPlain, OwnerUID: 1000,
+		Path: "/var/lib/scuro/vaults/old", ID: idOf("OLDVAULT"), Name: "old", MiB: 1024, Mode: helperipc.VaultPlain, OwnerUID: 1000,
 		Empty: true, Busy: true, UpgradeError: "the measurement failed", Error: "the record cannot be read",
 	}}
 }
 
 func exampleDisks() []helperipc.DiskInfo {
 	return []helperipc.DiskInfo{
-		{Name: "disk", ID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Image: "imported", Bytes: 8 << 30, OwnerUID: 1000, InUse: true, Ephemeral: true, Created: exampleTime - 86400},
+		{Name: "disk", ID: idOf("DISKFILE"), Image: "imported", Bytes: 8 << 30, OwnerUID: 1000, InUse: true, Ephemeral: true, Created: exampleTime - 86400},
 		{Name: "broken", Unreadable: true},
 	}
 }
@@ -143,10 +146,10 @@ func exampleDisks() []helperipc.DiskInfo {
 func exampleImages() []helperipc.ImageInfo {
 	return []helperipc.ImageInfo{{
 		Name: "debian", Tier: "native", Release: 3, MinRelease: 3, Owner: "user", Bytes: 1 << 30, StoredBytes: 400 << 20,
-		Manifest: hexOf("a"), Publisher: hexOf("d"), Kernel: "6.18.15-scuro-cpu", KernelSHA256: hexOf("b"), AgentSHA256: hexOf("c"),
+		Manifest: "sha256:" + hexOf("a"), Publisher: hexOf("d"), Kernel: "6.18.15-scuro-cpu", KernelSHA256: hexOf("b"), AgentSHA256: hexOf("c"),
 		NeedsVault: true, NeedsScratch: true, NeedsSources: []string{"deb.debian.org"}, NeedsLogin: true,
 	},
-		{Name: "imported", Tier: "fullvm", Boot: "disk", Bytes: 8 << 30, StoredBytes: 2 << 30, Manifest: hexOf("9")},
+		{Name: "imported", Tier: "fullvm", Boot: "disk", Bytes: 8 << 30, StoredBytes: 2 << 30, Manifest: "sha256:" + hexOf("9")},
 		{Name: "broken", Error: "the signature is not valid"}}
 }
 
@@ -202,6 +205,7 @@ func (x *examples) compare(t *testing.T, name string, status int, args []string,
 			return
 		}
 		got.Output = json.RawMessage(text)
+		checkValues(t, name, got.Output)
 	}
 	var file bytes.Buffer
 	enc := json.NewEncoder(&file)
@@ -233,6 +237,51 @@ func (x *examples) compare(t *testing.T, name string, status int, args []string,
 	if err := os.WriteFile(path, file.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// exampleForms are the forms of the values that Scuro writes under these names.
+// An example with another form would hide a mistake in a program that reads it.
+var (
+	idForm       = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+	digestForm   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	hexForm      = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	exampleForms = map[string]*regexp.Regexp{
+		"definition": idForm, "checked_definition": idForm, "instance": idForm, "last_instance": idForm, "vault_id": idForm,
+		"manifest": digestForm, "manifest_digest": digestForm, "policy_hash": digestForm, "saved_policy_hash": digestForm,
+		"agent_sha256": hexForm, "kernel_sha256": hexForm, "key_id": hexForm, "publisher": hexForm, "upgrade_id": hexForm, "pcr": hexForm,
+	}
+)
+
+// checkValues checks the forms of the values in an example.
+func checkValues(t *testing.T, name string, raw json.RawMessage) {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(name, err)
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, e := range v {
+				walk(e)
+			}
+		case map[string]any:
+			if v["go_version"] != nil {
+				var id buildinfo.Identity
+				if b, err := json.Marshal(v); err != nil || json.Unmarshal(b, &id) != nil || id.Validate() != nil {
+					t.Errorf("%s: %v is not a valid build", name, v)
+				}
+			}
+			for key, e := range v {
+				if text, ok := e.(string); ok && text != "" && exampleForms[key] != nil && !exampleForms[key].MatchString(text) {
+					t.Errorf("%s: %q has not the form that Scuro writes for %s", name, text, key)
+				}
+				walk(e)
+			}
+		}
+	}
+	walk(v)
 }
 
 // lostNames lists the names of old that current does not have, or has with
@@ -440,7 +489,7 @@ func (x *examples) attest(t *testing.T) {
 	good := helperipc.Attestation{Instance: webInstance, Verified: true, PCR: hexOf("5"),
 		Events: []tpm.Event{{Name: agent.EventCmdline, Value: cmdline}, {Name: agent.EventAgent, Value: hexOf("c")},
 			{Name: agent.EventWorkload, Value: hexOf("7")}, {Name: agent.EventStart, Value: "/usr/lib/systemd/systemd"}},
-		Image: "debian", Manifest: "sha256:" + hexOf("a"), KernelSHA256: hexOf("b"), Policy: hexOf("1"), ChannelKeyExchange: "X25519MLKEM768"}
+		Image: "debian", Manifest: "sha256:" + hexOf("a"), KernelSHA256: hexOf("b"), Policy: "sha256:" + hexOf("1"), ChannelKeyExchange: "X25519MLKEM768"}
 	unverified := good
 	unverified.Verified, unverified.Problem, unverified.KernelKind = false, "the quote is not signed by the key of this VM", "gpu"
 	for _, c := range []struct {
@@ -462,14 +511,14 @@ func exampleForwards() []app.ForwardRow {
 
 func exampleDetail() *helperipc.VMDetail {
 	denied := helperipc.DeniedInfo{Code: "policy_denied", Kind: "egress", At: exampleTime - 10, Dest: "example.org:443", Reason: "no egress rule allows it"}
-	return &helperipc.VMDetail{Label: "Web server", SavedPolicyHash: hexOf("2"), SavedChanges: []string{"- egress to example.com:443"}, LastStream: &denied,
+	return &helperipc.VMDetail{Label: "Web server", SavedPolicyHash: "sha256:" + hexOf("2"), SavedChanges: []string{"- egress to example.com:443"}, LastStream: &denied,
 		Live: true, VCPUs: 2, MemoryMiB: 1024, ScratchMiB: 1024, VaultMiB: 2048, Disk: "ephemeral", MaxPIDs: 512, Tier: "native",
 		GPUMode: "vfio", GPUDevices: []string{"0000:01:00.0"}, Volumes: []string{"models -> /models"},
 		Egress: []string{"example.com 443 [read-only]"}, Routes: []string{"db:5432"}, Listen: []string{"8080 <- host,api"},
 		Secrets: []string{"api-key -> api.example.com via Authorization"}, HostExec: true, ConnRate: "10/s, burst 20", InspectRPM: 60,
 		Budget: []string{"Upload 12 of 100 MiB"}, BudgetState: "ok", BudgetResets: "Midnight UTC", Denied: []helperipc.DeniedInfo{denied},
 		SecureChannel: "required", EndToEnd: "required", ScratchEnc: "required", VaultSeal: "required", BootTPM: "required", VRAMWipe: "required", Rollback: "required",
-		PolicyHash: hexOf("1")}
+		PolicyHash: "sha256:" + hexOf("1")}
 }
 
 // host are the commands that read this host. Its state is made up here.
@@ -495,13 +544,13 @@ func (x *examples) host(t *testing.T) {
 	x.note(reflect.ValueOf(app.DoctorFinding{Level: "ok", Message: "m", Hint: "h", Group: "required"}))
 
 	items := []upgrade.Item{
-		{Component: upgrade.Programs, Name: "scuro", State: upgrade.Current, Installed: "0.1.0-alpha.1", Action: upgrade.NoAction},
+		{Component: upgrade.Programs, Name: "scuro", State: upgrade.Current, Installed: "v0.1.0-alpha.1", Action: upgrade.NoAction},
 		{Component: upgrade.Images, Name: "debian", State: upgrade.Outdated, Installed: "Release 3", Available: "Release 4", Reason: "a newer build is in the package",
 			Action: upgrade.Install, WaitsFor: []string{"web"}},
 		{Component: upgrade.Machines, Name: "web", Label: "Web server", State: upgrade.Outdated, Reason: "it uses an older kernel", Action: upgrade.Restart, NeedsRestart: true},
 		{Component: upgrade.GPU, Name: "nvidia", State: upgrade.Outdated, Installed: "595.71.05", Available: "595.80", Action: upgrade.Manual,
 			Command: "scuro build nvidia", Note: "Build the driver volume"},
-		{Component: upgrade.Kernel, Name: "cpu", State: upgrade.Outdated, Installed: "6.18.15", Available: "6.18.20", Action: upgrade.Install},
+		{Component: upgrade.Kernel, Name: "cpu", State: upgrade.Outdated, Installed: "6.18.15-scuro-cpu", Available: "6.18.20-scuro-cpu", Action: upgrade.Install},
 		{Component: upgrade.Images, Name: "own", State: upgrade.Unknown, Action: upgrade.NoAction, Note: "Its build file is not on this host"},
 	}
 	x.note(reflect.ValueOf(items))
@@ -551,7 +600,7 @@ func (x *examples) report(t *testing.T) *app.ReportData {
 	data := &app.ReportData{
 		User: "user", UID: 1000, Host: "workstation", At: time.Unix(exampleTime, 0),
 		Kernels: []app.KernelInfo{
-			{Release: 3, KeyID: hexOf("d")[:16], Kind: "cpu", Path: "/usr/share/scuro/kernel/vmlinuz-cpu", Version: "6.18.15-scuro-cpu", Label: "managed", SHA256: hexOf("b"), Built: exampleTime - 86400},
+			{Release: 3, KeyID: hexOf("d"), Kind: "cpu", Path: "/usr/share/scuro/kernel/vmlinuz-cpu", Version: "6.18.15-scuro-cpu", Label: "managed", SHA256: hexOf("b"), Built: exampleTime - 86400},
 			{Kind: "gpu", Path: "/usr/share/scuro/kernel/vmlinuz-gpu", Error: "not found"},
 			{Kind: "custom", Path: "/opt/kernel/vmlinuz", Label: "custom", Error: "not a kernel image"}},
 		Builds: []buildinfo.Component{
@@ -586,7 +635,7 @@ func (x *examples) changes(t *testing.T) {
 	// A start has a new instance.
 	started := func(i int) helperipc.Response {
 		vm := x.vms()[i]
-		vm.State, vm.Instance, vm.LastInstance, vm.Started = helperipc.StateRunning, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "", exampleTime
+		vm.State, vm.Instance, vm.LastInstance, vm.Started = helperipc.StateRunning, idOf("NEWRUN"), "", exampleTime
 		return helperipc.Response{VMs: []helperipc.VMInfo{vm}}
 	}
 	const web, db = 0, 1
@@ -597,7 +646,7 @@ func (x *examples) changes(t *testing.T) {
 		helperipc.OpStartSaved: started(db),
 		helperipc.OpRestart:    started(web),
 		helperipc.OpStop:       {}, helperipc.OpPause: {}, helperipc.OpResume: {}, helperipc.OpRemove: {},
-		helperipc.OpCreate: {VMs: []helperipc.VMInfo{{Name: "file-server", Definition: "cccccccccccccccccccccccccccccccc", State: helperipc.StateStopped}}},
+		helperipc.OpCreate: {VMs: []helperipc.VMInfo{{Name: "file-server", Definition: idOf("FILESERVER"), State: helperipc.StateStopped}}},
 		helperipc.OpLabel:  {VMs: []helperipc.VMInfo{{Name: "web", Label: "Front end"}}},
 		helperipc.OpVaults: {Vaults: []helperipc.VaultInfo{{Name: "db", MiB: 2048, Mode: helperipc.VaultSealed}}},
 		helperipc.OpDisks:  {Disks: []helperipc.DiskInfo{{Name: "db", Bytes: 8 << 30}}},
@@ -625,7 +674,7 @@ func (x *examples) changes(t *testing.T) {
 		t.Helper()
 		all := maps.Clone(replies)
 		all[helperipc.OpStartSaved] = helperipc.Response{VMs: []helperipc.VMInfo{{
-			Name: "file-server", Label: "File server", Definition: "cccccccccccccccccccccccccccccccc", Instance: "dddddddddddddddddddddddddddddddd",
+			Name: "file-server", Label: "File server", Definition: idOf("FILESERVER"), Instance: idOf("FILESERVERRUN"),
 			OwnerUID: ptr(1000), Owner: "user", CID: 1004, PID: 4545, Image: "debian", Release: 3, Started: exampleTime, State: helperipc.StateRunning,
 			Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting, Spec: &helperipc.VMSpec{VCPUs: 1, MemoryMiB: 512, Routes: 1}}}}
 		created := *plan
@@ -677,7 +726,7 @@ func (x *examples) policies(t *testing.T) {
 		writeProjectFile(t, filepath.Join(folder, name), text)
 	}
 	file := func(name string) string { return filepath.Join(folder, name) }
-	apply := &helperipc.ApplyResult{Live: true, Changes: []string{"+ egress to example.com:443 (full)", "- route to db:5432"}, Hash: hexOf("1"),
+	apply := &helperipc.ApplyResult{Live: true, Changes: []string{"+ egress to example.com:443 (full)", "- route to db:5432"}, Hash: "sha256:" + hexOf("1"),
 		SavedDiffers: true, SavedChanges: []string{"+ egress to example.com:443 (full)"}, Base: "running " + hexOf("3")}
 	x.note(reflect.ValueOf(helperipc.ApplyResult{RequiresStop: true, Closed: 2, SaveFailed: true, SavedOnlyRemoves: true, OnlyRemoves: true}))
 	x.answers(t, map[string]helperipc.Response{
