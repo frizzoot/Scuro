@@ -2,6 +2,7 @@ package helperipc
 
 import (
 	"errors"
+	"io"
 	"net"
 	"reflect"
 	"time"
@@ -46,6 +47,9 @@ func ValidateVaultRequest(r Request) error {
 	return nil
 }
 
+// VaultIdle is how long a vault transfer may stand still. Tests make it short.
+var VaultIdle = 30 * time.Second
+
 // VaultConn bounds idle transfers and total operation time, while allowing
 // large disk copies to make steady progress without an arbitrary short timeout.
 type VaultConn struct {
@@ -57,7 +61,7 @@ func NewVaultConn(c net.Conn) *VaultConn {
 	return &VaultConn{Conn: c, End: time.Now().Add(6 * time.Hour)}
 }
 func (c *VaultConn) deadline() time.Time {
-	d := time.Now().Add(30 * time.Second)
+	d := time.Now().Add(VaultIdle)
 	if c.End.Before(d) {
 		return c.End
 	}
@@ -70,4 +74,18 @@ func (c *VaultConn) Read(p []byte) (int, error) {
 func (c *VaultConn) Write(p []byte) (int, error) {
 	c.Conn.SetWriteDeadline(c.deadline())
 	return c.Conn.Write(p)
+}
+
+// Result reads the answer that ends a restore. Only the whole operation has a
+// time limit here, because nothing arrives while the other side still takes
+// the upload and writes the vault to its disk.
+func (c *VaultConn) Result() io.Reader {
+	c.Conn.SetReadDeadline(c.End)
+	return c.Conn
+}
+
+// Abandon ends the wait of Result early: after an upload that broke off, the
+// other side has VaultIdle to say why.
+func (c *VaultConn) Abandon() {
+	c.Conn.SetReadDeadline(time.Now().Add(VaultIdle))
 }

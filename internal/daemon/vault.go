@@ -53,12 +53,14 @@ func (d *Daemon) vaultStream(conn net.Conn, uid int, req helperipc.Request) {
 		io.Copy(c, gc)
 		return
 	}
+	answer := gc.Result()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		if _, err := io.Copy(gc, c); err != nil {
-			g.Close()
-			return
+			// The helper refuses the part it has, or it already said why it
+			// stopped reading.
+			gc.Abandon()
 		}
 		if half, ok := g.(interface{ CloseWrite() error }); ok {
 			half.CloseWrite()
@@ -69,7 +71,7 @@ func (d *Daemon) vaultStream(conn net.Conn, uid int, req helperipc.Request) {
 	// Helper and daemon frames use different type bytes. Translate the final
 	// completion response rather than relaying it as archive data.
 	var result helperipc.Response
-	if err := proto.ReadMax(gc, helperipc.TypeResponse, &result, helperipc.MaxFrame); err != nil {
+	if err := proto.ReadMax(answer, helperipc.TypeResponse, &result, helperipc.MaxFrame); err != nil {
 		result.Error = "vault: restore completion could not be confirmed; inspect scuro vault show " + req.Name + " before retrying"
 	}
 	proto.WriteMax(c, TypeResponse, result, helperipc.MaxFrame)

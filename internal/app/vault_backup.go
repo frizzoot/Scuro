@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,19 +195,8 @@ func RestoreVaultFileInfo(name, path, identityPath string) (helperipc.VaultInfo,
 		return helperipc.VaultInfo{}, err
 	}
 	defer conn.Close()
-	c := helperipc.NewVaultConn(conn)
-	if _, err := io.Copy(c, f); err != nil {
-		return helperipc.VaultInfo{}, err
-	}
-	half, ok := conn.(interface{ CloseWrite() error })
-	if !ok {
-		return helperipc.VaultInfo{}, errors.New("the daemon connection does not support restore")
-	}
-	if err := half.CloseWrite(); err != nil {
-		return helperipc.VaultInfo{}, err
-	}
-	var resp helperipc.Response
-	if err := proto.ReadMax(c, daemon.TypeResponse, &resp, helperipc.MaxFrame); err != nil {
+	resp, err := sendVault(conn, f)
+	if err != nil {
 		return helperipc.VaultInfo{}, fmt.Errorf("restore result unknown. Check scuro vault show %s before retrying: %w", name, err)
 	}
 	if resp.Error != "" {
@@ -216,6 +206,32 @@ func RestoreVaultFileInfo(name, path, identityPath string) (helperipc.VaultInfo,
 		return resp.Vaults[0], nil
 	}
 	return helperipc.VaultInfo{}, nil
+}
+
+// sendVault uploads a backup and returns the answer. When the services stop
+// taking the upload, their answer says why.
+func sendVault(conn net.Conn, backup io.Reader) (*helperipc.Response, error) {
+	half, ok := conn.(interface{ CloseWrite() error })
+	if !ok {
+		return nil, errors.New("the daemon connection does not support restore")
+	}
+	c := helperipc.NewVaultConn(conn)
+	_, sendErr := io.Copy(c, backup)
+	if err := half.CloseWrite(); sendErr == nil {
+		sendErr = err
+	}
+	answer := c.Result()
+	if sendErr != nil {
+		c.Abandon()
+	}
+	var resp helperipc.Response
+	if err := proto.ReadMax(answer, daemon.TypeResponse, &resp, helperipc.MaxFrame); err != nil {
+		if sendErr != nil {
+			err = sendErr
+		}
+		return nil, err
+	}
+	return &resp, nil
 }
 
 // WriteVaultDetails prints one vault as aligned `Label  Value` rows, the same
