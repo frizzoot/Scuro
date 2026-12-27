@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"scuro/internal/helperipc"
@@ -311,6 +312,68 @@ func TestFollowDuringStarts(t *testing.T) {
 		case <-done:
 			ended = true
 		default:
+		}
+	}
+}
+
+// A VM that QEMU could not start has no console text. Its log is what QEMU said.
+func TestLogOfAFailedStart(t *testing.T) {
+	s := testServer(t)
+	f := loggedVM(t, s, "a", "i1", 1000)
+	qemu := filepath.Join(s.cfg.LogDir, "a"+qemuLogExt)
+	logs := func() string {
+		r := s.Do(helperipc.Request{Op: helperipc.OpLogs, Name: "a"})
+		if r.Error != "" {
+			t.Fatal(r.Error)
+		}
+		return r.Log
+	}
+	if got := logs(); got != "" {
+		t.Errorf("without a QEMU log: %q", got)
+	}
+	if err := os.WriteFile(qemu, []byte("Could not access KVM\x1b[2J: Permission denied\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs(); !strings.Contains(got, "Permission denied") || strings.Contains(got, "\x1b") {
+		t.Errorf("failed start: %q", got)
+	}
+	fmt.Fprintln(f, "Linux")
+	if got := logs(); got != "Linux\n" {
+		t.Errorf("a VM that ran: %q", got)
+	}
+}
+
+func TestKVMGroup(t *testing.T) {
+	dir := t.TempDir()
+	if got := kvmGid(filepath.Join(dir, "none"), 108); got != 108 {
+		t.Errorf("no device: %d", got)
+	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	if got := kvmGid(file, 108); got != 108 {
+		t.Errorf("not a device: %d", got)
+	}
+	if os.Getuid() != 0 {
+		t.Skip("the rest needs root to make a device")
+	}
+	dev := filepath.Join(dir, "kvm")
+	if err := syscall.Mknod(dev, syscall.S_IFCHR|0o660, 10<<8|232); err != nil {
+		t.Skip(err)
+	}
+	for _, c := range []struct {
+		uid, gid, want int
+		mode           os.FileMode
+	}{{0, 993, 993, 0o660}, {0, 0, 108, 0o660}, {1000, 993, 108, 0o660}, {0, 993, 108, 0o600}} {
+		if err := os.Chown(dev, c.uid, c.gid); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dev, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		if got := kvmGid(dev, 108); got != c.want {
+			t.Errorf("%+v: %d", c, got)
 		}
 	}
 }

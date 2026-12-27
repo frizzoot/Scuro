@@ -29,6 +29,9 @@
   image from `scuro upgrade`.
 - The first start of a Debian VM waits for the disk less often. An install that did not
   reach the disk is no longer marked as finished.
+- VMs in WSL2 also start when another distribution runs. All distributions share the
+  device files, and another one could take the KVM device away from the VMs.
+- When QEMU cannot start a VM, `scuro logs` shows its error.
 - `scuro logs -f` goes on with new text until the VM stops. `scuro logs` also works when a
   long log has many characters such as `<`. Before, it failed with an error.
 - Scuro keeps the image build that an encrypted vault needs, also for a restored vault
