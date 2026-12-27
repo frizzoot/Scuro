@@ -58,7 +58,7 @@ func HostSSH(l policy.Listen) bool {
 // host over HTTPS. A rule for the host on another port does not count.
 func CoversSource(p *policy.Policy, host string) bool {
 	return slices.ContainsFunc(p.Network.Egress, func(e policy.EgressRule) bool {
-		return (e.Host == host || e.Host == "*") && slices.Contains(e.Ports, 443)
+		return (e.Host == host || e.Host == policy.AnyHost) && slices.Contains(e.Ports, 443)
 	})
 }
 

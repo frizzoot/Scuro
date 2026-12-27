@@ -158,6 +158,8 @@ func describe(p *policy.Policy, live bool) *helperipc.VMDetail {
 		GPUDevices: gpuShown(p.GPU),
 		HostExec:   n.HostExec,
 
+		FullInternet: n.FullInternet(),
+
 		SecureChannel: setting(n.SecureChannel, policy.SecureRequired, policy.SecureOff),
 		EndToEnd:      setting(n.EndToEnd, policy.EndToEndRequired, policy.EndToEndOff),
 		ScratchEnc:    setting(p.Resources.ScratchEncryption, policy.ScratchEncryptRequired, policy.ScratchEncryptOff),

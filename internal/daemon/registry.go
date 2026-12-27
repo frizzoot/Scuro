@@ -89,7 +89,7 @@ func (r *Registry) annotate(vms []helperipc.VMInfo, noInspect bool) {
 			vms[i].ExecState = "unknown"
 		}
 		res, net := v.Pol().Resources, v.Pol().Network
-		vms[i].Spec = &helperipc.VMSpec{VCPUs: res.VCPUs, MemoryMiB: res.MemoryMiB, ScratchMiB: res.ScratchMiB, VaultMiB: res.VaultMiB, Egress: len(net.Egress), Routes: len(net.Routes) + len(net.Remote)}
+		vms[i].Spec = &helperipc.VMSpec{VCPUs: res.VCPUs, MemoryMiB: res.MemoryMiB, ScratchMiB: res.ScratchMiB, VaultMiB: res.VaultMiB, Egress: len(net.Egress), Routes: len(net.Routes) + len(net.Remote), FullInternet: net.FullInternet()}
 		vms[i].Channel = v.Channel()
 		if v.Secure {
 			vms[i].ChannelKeyExchange = v.ObservedKeyExchange()

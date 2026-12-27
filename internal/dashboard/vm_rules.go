@@ -119,8 +119,11 @@ func (m *dashModel) ruleLines(r vmRules) [][2]string {
 		return s
 	}
 	internet := count(len(n.Egress), "destination", "destinations")
-	if len(n.Egress) == 0 {
+	switch {
+	case len(n.Egress) == 0:
 		internet = "None"
+	case n.FullInternet():
+		internet = policy.FullInternetNote
 	}
 	host := "None"
 	switch {

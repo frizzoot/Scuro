@@ -6,6 +6,7 @@ import (
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/policy"
 	"scuro/internal/term"
 )
 
@@ -99,7 +100,10 @@ func startRows(v helperipc.VMInfo) []isoRow {
 		add("Host port", fmt.Sprint(p))
 	}
 	if sp := v.Spec; sp != nil {
-		if sp.Egress > 0 {
+		switch {
+		case sp.FullInternet:
+			rows = append(rows, isoRow{"Egress", policy.FullInternetNote, false})
+		case sp.Egress > 0:
 			add("Egress", countText(sp.Egress))
 		}
 		if sp.Routes > 0 {

@@ -38,7 +38,7 @@ func (d *Daemon) network(uid int) []helperipc.VMNet {
 
 func describeNet(p *policy.Policy, running bool, owner string) helperipc.VMNet {
 	n := p.Network
-	v := helperipc.VMNet{Name: p.Name, Running: running, Owner: owner, E2E: n.EndToEnd != policy.EndToEndOff}
+	v := helperipc.VMNet{Name: p.Name, Running: running, Owner: owner, E2E: n.EndToEnd != policy.EndToEndOff, FullInternet: n.FullInternet()}
 	for _, r := range n.Routes {
 		v.Routes = append(v.Routes, helperipc.NetRoute{To: r.To, Port: r.Port})
 	}

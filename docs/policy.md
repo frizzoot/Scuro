@@ -36,6 +36,7 @@ Run `scuro policy check FILE` to see the errors.
 ```
 scuro policy new NAME -o NAME.json                       # no internet access
 scuro policy new NAME -network web-read -o NAME.json     # any public site, read only
+scuro policy new NAME -network web-full -o NAME.json     # full Internet: any public site, uploads too
 scuro policy new NAME -allow-read packages.example.org:443 -o NAME.json  # the named host, read only
 scuro policy new NAME -allow-full api.example.com:443 -o NAME.json       # full access to the named host
 scuro policy new NAME -network debian -o NAME.json       # Debian software sources only, download-only
@@ -48,7 +49,7 @@ scuro policy save NAME NAME.json                         # the policy in force f
 `image.name` names the VM's image, so `scuro create -from FILE` makes the same VM.
 Every Internet rule states its access. `-allow-read` gives a named host read-only access, and
 `-allow-full` gives full access (uploads too) to a host or address range and its ports. Both can be
-added to `web-read` or `debian`, and both can be repeated. `-network none` takes no rules. Read only means the router inspects
+added to `web-read`, `web-full` or `debian`, and both can be repeated. `-network none` takes no rules. Read only means the router inspects
 HTTPS and allows downloads (GET, HEAD); a GET request can still carry data, and some clients that
 pin certificates fail. See [read-only egress](#read-only-egress).
 
@@ -63,6 +64,39 @@ real value goes, or which variable gets the real value (`verify`).
 Saved policies are found by name (`scuro create -from NAME`) in `$SCURO_POLICY_PATH`
 (colon-separated), then `~/.config/scuro/policies`, then `/etc/scuro/policies`. The current
 folder is never searched.
+
+## Full Internet
+
+A development VM often needs more than a list of sites. `-network web-full` writes one rule that
+allows full access to any public site on ports 22, 80 and 443. Port 22 is for Git over SSH.
+`-allow-full '*:PORT'` adds the rule for another port:
+
+```json
+"egress": [
+  { "host": "*", "ports": [22, 80, 443], "access": "full" }
+]
+```
+
+It is never a default, and no supplied policy uses it. `policy show`, the preview of a change, the
+start summary, the dashboard and the report say it in the same words: **Full Internet. This VM
+can send data to any site.**
+
+- **What you give up.** Control over where data goes. A program in the VM can send out everything
+  that it can read there.
+- **What stays blocked.** The local network, this host, other VMs, cloud metadata addresses, UDP,
+  DNS ports, and addresses without a name. A public name that points to a private address is refused.
+- **What stays on.** Disk encryption, measured boot, the secure channel and the limits. The host and
+  the other VMs are as well protected as before.
+- **Secrets.** The real value of a stored secret still goes only to the sites named for it.
+- **Read-only rules.** A full rule wins, so a read-only rule for one site changes nothing on the
+  ports of the `*` rule.
+- **Programs.** They use the proxy that the VM sets, as with any rule. A program that ignores it,
+  `ping` and everything over UDP do not work.
+
+An AI agent that may start VMs with [`scuro mcp`](agents.md#the-mcp-server) can start one from any
+saved policy, also from one with full Internet. Limit the names with `-policy`.
+
+Scuro v0.1.0-alpha.1 refuses a policy with this rule.
 
 ## How VMs reach each other
 
@@ -181,7 +215,7 @@ with `-no-fit-check`.
 | `gpu.devices` | PCI addresses (`0000:01:00.0`), passed exactly as listed. List every non-bridge function in each IOMMU group you intend to assign. |
 | `gpu.vram_wipe` | Optional. Leave out for the default (zero GPU memory when the VM ends). `required`: wipe even if the host turned it off. `off_insecure`: skip the wipe for this VM. See [GPUs](gpu.md#memory-wipe). |
 | `gpu.driver` | Optional. A signed GPU driver volume (built by `scuro gpu setup`), mounted read-only at `/driver`. The guest loads the driver from it. `auto`: the newest installed driver volume built for the selected GPU kernel that covers the policy's cards, preferring one made for those exact cards. Needs `boot.kernel` `gpu`. See [GPU in the Debian machine](gpu.md#how-the-driver-volume-works). |
-| `network.egress[]` | `host` **or** `cidr`, plus `ports`. `protocol` may be omitted or `tcp`. Required `access`: `full` (opaque) or `read_only` (GET/HEAD/OPTIONS only, router inspects. The only kind that may use `host: "*"`, and a `cidr` rule cannot use it). A rule without `access` is refused. See [read-only egress](#read-only-egress). Optional `internal: true` (cidr rules only): opens a range inside the private networks (see [host access](host-access.md#reaching-the-local-network)). |
+| `network.egress[]` | `host` **or** `cidr`, plus `ports`. `protocol` may be omitted or `tcp`. Required `access`: `full` (opaque) or `read_only` (GET/HEAD/OPTIONS only, router inspects. A `cidr` rule cannot use it). `host: "*"` is any public name. With `full` it gives [full Internet](#full-internet). A rule without `access` is refused. See [read-only egress](#read-only-egress). Optional `internal: true` (cidr rules only): opens a range inside the private networks (see [host access](host-access.md#reaching-the-local-network)). |
 | `network.bandwidth` | Optional speed cap for traffic to outside hosts: `{up_mbit, down_mbit}`, 1-100000 each, at least one. Bursts of one second pass at full speed. See [speed and data limits](#speed-and-data-limits). |
 | `network.byte_budget` | Optional data cap for traffic to outside hosts: `{upload_mib, download_mib, period, per_destination}`. `period` is `run` (default), `hour` or `day`. See [speed and data limits](#speed-and-data-limits). |
 | `network.inspect_requests_per_minute` | Optional, 0-6000. Request cap per host for `read_only` rules. Default 600. |
@@ -321,8 +355,8 @@ lets the VM reach a host, or any public host, without letting it upload anything
 ]
 ```
 
-- `host: "*"` means any public name and is allowed only with `read_only`. IP addresses never
-  match it, and the usual refusals still apply.
+- `host: "*"` means any public name. IP addresses never match it, and the usual refusals still
+  apply. With `full` instead of `read_only` it gives [full Internet](#full-internet).
 - A name that matches both kinds of rule uses the `full` rule.
 - Only host rules can be `read_only`, not `cidr` rules.
 
@@ -405,7 +439,7 @@ the limit and new connections are refused until the period turns over.
 
 By default one budget covers the whole VM. With `"per_destination": true` each egress rule
 has its own. A wildcard rule such as `*.example.com` is one destination, so new names under
-it do not get a fresh budget. Counters live in router memory: after a
+it do not get a fresh budget. All sites of a `*` rule count as one destination. Counters live in router memory: after a
 [daemon restart](running-vms.md#if-the-daemon-restarts) the earlier usage is unknown, so
 limited outside traffic stays blocked for the rest of the current hour or day (or until the VM
 is restarted, for a `run` budget). The dashboard shows the unknown state, not a false zero.

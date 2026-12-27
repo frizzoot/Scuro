@@ -70,7 +70,7 @@ Use the following flags to allow additional operations. MCP cannot read secrets 
 | Flag | Adds |
 |---|---|
 | `-allow-run` | `scuro_start` (a saved policy, by name), `scuro_exec`, `scuro_stop`, `scuro_remove`, for VMs this server started |
-| `-policy a,b` | Limits `scuro_start` to those saved policies |
+| `-policy a,b` | Limits `scuro_start` to those saved policies. A policy with [full Internet](policy.md#full-internet) lets such a VM send data to any site |
 | `-dir FOLDER` | `scuro_copy_in` and `scuro_copy_out`. Files go in only from inside FOLDER, and results come out under `FOLDER/VMNAME/` |
 | `-any-vm` | The run tools act on any VM you own, not only ones this server started |
 

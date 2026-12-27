@@ -463,6 +463,7 @@ func TestApplyAccessAndLimitOnlyEdits(t *testing.T) {
 	steps := []struct{ name, net, want string }{
 		{"add rule", base + `}`, "+ egress to example.com:443"},
 		{"access mode only", `{"egress":[{"host":"example.com","ports":[443],"access":"read_only"}]}`, "(read-only)"},
+		{"full Internet", `{"egress":[{"host":"*","ports":[443],"access":"full"}]}`, "~ Full Internet. This VM can send data to any site"},
 		{"bandwidth only", base + `,"bandwidth":{"up_mbit":5}}`, "~ bandwidth up 5 Mbit/s, down unlimited"},
 		{"byte budget only", base + `,"bandwidth":{"up_mbit":5},"byte_budget":{"upload_mib":10,"period":"hour"}}`, "~ byte budget up 10 MiB, down unlimited per hour"},
 		{"inspection rate only", base + `,"bandwidth":{"up_mbit":5},"byte_budget":{"upload_mib":10,"period":"hour"},"inspect_requests_per_minute":30}`, "inspected requests 30/minute"},
@@ -491,6 +492,17 @@ func TestApplyAccessAndLimitOnlyEdits(t *testing.T) {
 	if r := apply(last); r.Apply == nil || len(r.Apply.Changes) != 0 || !strings.Contains(r.Log, "no changes") {
 		t.Errorf("repeat: %q %+v", r.Log, r.Apply)
 	}
+	// A change of another rule does not repeat the note on full Internet, and
+	// giving it back needs no question.
+	star := `{"host":"*","ports":[443],"access":"full"}`
+	apply(`{"egress":[` + star + `]}`)
+	if r := apply(`{"egress":[` + star + `,{"host":"example.com","ports":[80],"access":"full"}]}`); r.Error != "" || strings.Contains(r.Log, "Full Internet") {
+		t.Errorf("a second rule: %q %s", r.Log, r.Error)
+	}
+	if r := apply(`{"egress":[{"host":"example.com","ports":[80],"access":"full"}]}`); r.Apply == nil || !r.Apply.OnlyRemoves || strings.Contains(r.Log, "Full Internet") {
+		t.Errorf("full Internet taken back: %q %+v", r.Log, r.Apply)
+	}
+	apply(last)
 	// Removing a cap is a change too.
 	if r := apply(base + `}`); r.Error != "" || !strings.Contains(r.Log, "~ bandwidth no cap") || !strings.Contains(r.Log, "~ byte budget no cap") {
 		t.Errorf("removing caps: %q %s", r.Log, r.Error)

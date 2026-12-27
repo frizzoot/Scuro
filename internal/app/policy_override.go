@@ -97,8 +97,8 @@ func destText(e policy.EgressRule) string {
 		dest = e.CIDR
 	}
 	switch {
-	case dest == "*":
-		dest = "any public site"
+	case dest == policy.AnyHost:
+		dest = anySite
 	case strings.HasPrefix(dest, "*."):
 		dest = "any site under " + dest[2:]
 	}
@@ -119,6 +119,17 @@ func accessText(access string) string {
 }
 
 const sendsData = " Programs in the VM can send data there."
+
+// sendsTo follows a line that gives full access to dest.
+func sendsTo(dest string) string {
+	if dest == anySite {
+		return " " + policy.FullInternetNote + "."
+	}
+	return sendsData
+}
+
+// anySite is how a policy's rows and changes name policy.AnyHost.
+const anySite = "any public site"
 
 func (d *differ) egress(ra, rb []policy.EgressRule) {
 	a, b := egressAccess(ra), egressAccess(rb)
@@ -150,13 +161,13 @@ func (d *differ) egress(ra, rb []policy.EgressRule) {
 		on := portList(ports[c])
 		switch {
 		case c.was == "" && c.now == "full":
-			d.add("Adds full access to %s on %s."+sendsData, c.dest, on)
+			d.add("Adds full access to %s on %s.%s", c.dest, on, sendsTo(c.dest))
 		case c.was == "":
 			d.add("Adds %s access to %s on %s.", c.now, c.dest, on)
 		case c.now == "":
 			d.add("Removes %s access to %s on %s.", c.was, c.dest, on)
 		case c.now == "full":
-			d.add("Access to %s on %s changes from %s to full."+sendsData, c.dest, on, c.was)
+			d.add("Access to %s on %s changes from %s to full.%s", c.dest, on, c.was, sendsTo(c.dest))
 		default:
 			d.add("Access to %s on %s changes from %s to %s.", c.dest, on, c.was, c.now)
 		}

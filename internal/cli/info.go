@@ -8,6 +8,7 @@ import (
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/policy"
 	"scuro/internal/term"
 )
 
@@ -77,7 +78,11 @@ func infoCmd(args []string, stdout, stderr io.Writer) int {
 	if x := d.LastStream; x != nil {
 		row("Last open", term.Clean(x.Kind+" "+x.Dest+" "+x.Reason))
 	}
-	row("Internet", d.Egress...)
+	internet := d.Egress
+	if d.FullInternet {
+		internet = append([]string{policy.FullInternetNote}, internet...)
+	}
+	row("Internet", internet...)
 	row("Calls", d.Routes...)
 	serves := append([]string(nil), d.Listen...)
 	if d.HostExec {

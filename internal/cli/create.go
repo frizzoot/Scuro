@@ -226,6 +226,9 @@ func createCmd(args []string, stdout, stderr io.Writer) int {
 		rows := append([][2]string{{"Hostname", name}, {"Policy", t.path}, {"Image", t.image}}, opts.rows()...)
 		if !*start {
 			rows = append(rows, [2]string{"State", "Stopped"})
+			if p.Network.FullInternet() { // a start says it in its summary
+				rows = append(rows, [2]string{"Internet", policy.FullInternetNote})
+			}
 		}
 		term.UIRows(stdout, rows...)
 	}

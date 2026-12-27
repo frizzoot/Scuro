@@ -363,6 +363,9 @@ func networkLines(a, b *policy.Network) []string {
 	ra, rb := ruleSet(a), ruleSet(b)
 	add("-", ra, rb)
 	add("+", rb, ra)
+	if b.FullInternet() && !a.FullInternet() {
+		out = append(out, "~ "+policy.FullInternetNote)
+	}
 	if a.HostExec != b.HostExec {
 		if b.HostExec {
 			out = append(out, "~ host commands and file copy on")

@@ -16,6 +16,7 @@ import (
 	"scuro/internal/chansec"
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
+	"scuro/internal/policy"
 	"scuro/internal/term"
 )
 
@@ -182,6 +183,11 @@ func reportSections(r *app.ReportData) []reportSection {
 		hosts.AddStyled([]string{c(h.VM), h.Kind, c(h.Target), fw}, []string{"", "", "", style})
 	}
 
+	full := term.NewTable("VM", "ACCESS")
+	for _, name := range app.FullInternetVMs(r.Net) {
+		full.AddStyled([]string{c(name), policy.FullInternetNote}, []string{"", term.AnsiYellow})
+	}
+
 	fwds := term.NewTable("VM", "PORT", "STATE", "LISTEN")
 	for _, f := range r.Forwards {
 		fwds.Add(c(f.Name), c(f.Port), c(f.State), c(f.Listen))
@@ -279,7 +285,7 @@ func reportSections(r *app.ReportData) []reportSection {
 	}
 	return []reportSection{
 		{"Guest Kernels", kernels},
-		{"Machines", vms}, {"Routes", routes}, {"Host Access", hosts}, {"Forwards", fwds},
+		{"Machines", vms}, {"Routes", routes}, {"Host Access", hosts}, {"Full Internet", full}, {"Forwards", fwds},
 		{"Images", images}, {"Policies", pols}, {"Secrets", secrets}, {"Vaults", vaults},
 		{"Disks", disks}, {"GPUs", cards},
 	}
@@ -361,17 +367,19 @@ type reportHead struct {
 // list whose summary row is not complete holds what was read.
 type reportDoc struct {
 	reportHead
-	Kernels    []app.KernelInfo            `json:"kernels"`
-	Machines   []helperipc.VMInfo          `json:"machines"`
-	Routes     []reportRoute               `json:"routes"`
-	HostAccess []reportHost                `json:"host_access"`
-	Forwards   []reportForward             `json:"forwards"`
-	Images     []helperipc.ImageInfo       `json:"images"`
-	Policies   []reportPolicy              `json:"policies"`
-	Secrets    []helperipc.TypedSecretInfo `json:"secrets"`
-	Vaults     []helperipc.VaultInfo       `json:"vaults"`
-	Disks      []helperipc.DiskInfo        `json:"disks"`
-	GPUs       []helperipc.GPUCard         `json:"gpus"`
+	Kernels    []app.KernelInfo   `json:"kernels"`
+	Machines   []helperipc.VMInfo `json:"machines"`
+	Routes     []reportRoute      `json:"routes"`
+	HostAccess []reportHost       `json:"host_access"`
+	// FullInternet names the machines that can send data to any site.
+	FullInternet []string                    `json:"full_internet"`
+	Forwards     []reportForward             `json:"forwards"`
+	Images       []helperipc.ImageInfo       `json:"images"`
+	Policies     []reportPolicy              `json:"policies"`
+	Secrets      []helperipc.TypedSecretInfo `json:"secrets"`
+	Vaults       []helperipc.VaultInfo       `json:"vaults"`
+	Disks        []helperipc.DiskInfo        `json:"disks"`
+	GPUs         []helperipc.GPUCard         `json:"gpus"`
 }
 
 // orEmpty makes a nil list an empty one, so JSON shows [] and not null.
@@ -407,6 +415,7 @@ func reportJSON(r *app.ReportData, detail bool) any {
 	for _, h := range app.ReportHostRows(r) {
 		doc.HostAccess = append(doc.HostAccess, reportHost(h))
 	}
+	doc.FullInternet = orEmpty(app.FullInternetVMs(r.Net))
 	for _, f := range r.Forwards {
 		doc.Forwards = append(doc.Forwards, reportForward{f.Name, f.Port, f.State, f.Listen, f.NeedsKey})
 	}

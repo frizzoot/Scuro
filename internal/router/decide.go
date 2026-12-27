@@ -43,7 +43,7 @@ func normalizeHost(h string) string {
 // "*.example.com" matches names strictly below example.com, not example.com
 // itself.
 func hostMatches(rule, host string) bool {
-	if rule == "*" {
+	if rule == policy.AnyHost {
 		return true
 	}
 	if suffix, ok := strings.CutPrefix(rule, "*."); ok {
