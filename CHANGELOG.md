@@ -18,6 +18,9 @@
 - `scuro attest -json` and `scuro image prune -dry-run`, also with `-json`.
 - In a Debian VM, programs that you start through `scuro ssh` get the placeholders of the
   stored secrets that the policy gives to the VM. Before, only `scuro exec` had them.
+- The first start of a Debian VM writes less to the disk and waits for it less often. This
+  helps most on a slow disk. An install that did not reach the disk is no longer marked as
+  finished.
 - `scuro logs -f` goes on with new text until the VM stops. `scuro logs` also works when a
   long log has many characters such as `<`. Before, it failed with an error.
 - Scuro keeps the image build that an encrypted vault needs, also for a restored vault

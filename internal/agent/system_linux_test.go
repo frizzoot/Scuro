@@ -50,7 +50,12 @@ func TestFinishInstallMarksTheSystem(t *testing.T) {
 	if err := startInstall(root); err != nil {
 		t.Fatal(err)
 	}
-	if err := finishInstall(root, &systemlist.Config{Suite: "trixie"}); err != nil {
+	disk, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	if err := finishInstall(disk, root, &systemlist.Config{Suite: "trixie"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(root, systemInstalledMark))
@@ -59,6 +64,28 @@ func TestFinishInstallMarksTheSystem(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, systemInstallingMark)); !os.IsNotExist(err) {
 		t.Fatal("install mark left")
+	}
+}
+
+// A system that is not on the disk must not be marked as installed.
+func TestFinishInstallNeedsTheDisk(t *testing.T) {
+	root := t.TempDir()
+	if err := startInstall(root); err != nil {
+		t.Fatal(err)
+	}
+	disk, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk.Close()
+	if err := finishInstall(disk, root, &systemlist.Config{Suite: "trixie"}); err == nil {
+		t.Fatal("installed without a sync")
+	}
+	if _, err := os.Stat(filepath.Join(root, systemInstalledMark)); !os.IsNotExist(err) {
+		t.Fatal("marked as installed")
+	}
+	if _, err := os.Stat(filepath.Join(root, systemInstallingMark)); err != nil {
+		t.Fatal("no install mark")
 	}
 }
 

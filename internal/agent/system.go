@@ -128,10 +128,8 @@ func fetchFrom(ctx context.Context, c *http.Client, source string, p systemlist.
 		return err
 	}
 	h := sha256.New()
+	// Not synced: an install that is cut short starts again from nothing.
 	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, p.Size+1))
-	if err == nil {
-		err = f.Sync()
-	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

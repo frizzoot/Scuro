@@ -75,6 +75,13 @@ func TestInstallSystemEndToEnd(t *testing.T) {
 	if len(debs) > 0 {
 		t.Errorf("%d downloads left in the cache", len(debs))
 	}
+	if _, err := os.Lstat(filepath.Join(root, dpkgInstallConfig)); !os.IsNotExist(err) {
+		t.Errorf("the dpkg setting of the install is left: %v", err)
+	}
+	// apt's own folder in the cache is still there.
+	if _, err := os.Stat(filepath.Join(root, debCacheDir, "partial")); err != nil {
+		t.Error(err)
+	}
 	// A second start finds the system and does nothing.
 	if err := InstallSystem(root, nil); err != nil {
 		t.Fatal(err)

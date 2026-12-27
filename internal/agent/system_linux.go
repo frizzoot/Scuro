@@ -78,6 +78,12 @@ func InstallSystem(root string, up Upstream) error {
 	if err := allowDevices(root); err != nil {
 		return err
 	}
+	// Open before the first write, so that syncDisk sees each failed one.
+	disk, err := os.Open(root)
+	if err != nil {
+		return err
+	}
+	defer disk.Close()
 
 	for _, d := range []string{debCacheDir, "/var/lib/apt/lists"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
@@ -126,6 +132,11 @@ func InstallSystem(root string, up Upstream) error {
 	if err := runChild(first); err != nil {
 		return fmt.Errorf("system: unpacking: %w", err)
 	}
+	// dpkg need not sync each file it unpacks: finishInstall syncs them all.
+	dpkgFast := filepath.Join(root, dpkgInstallConfig)
+	if err := replaceFile(dpkgFast, []byte("force-unsafe-io\n"), 0o644); err != nil {
+		return fmt.Errorf("system: %w", err)
+	}
 	second := &exec.Cmd{
 		Path: "/debootstrap/debootstrap", Args: []string{"debootstrap", "--second-stage"},
 		Env: []string{systemPath, "HOME=/root", "LC_ALL=C"}, Dir: "/",
@@ -137,6 +148,10 @@ func InstallSystem(root string, up Upstream) error {
 	if err != nil {
 		logTail(filepath.Join(root, "debootstrap/debootstrap.log"), 40)
 		return fmt.Errorf("system: setting up: %w", err)
+	}
+	// Later installs by the owner sync as usual.
+	if err := os.Remove(dpkgFast); err != nil {
+		return fmt.Errorf("system: %w", err)
 	}
 
 	if err := layTree(filepath.Join(systemDir, systemlist.TreeDir), root); err != nil {
@@ -151,7 +166,19 @@ func InstallSystem(root string, up Upstream) error {
 		os.Remove(filepath.Join(root, p.Dest))
 	}
 	os.Remove(lists)
-	return finishInstall(root, cfg)
+	return finishInstall(disk, root, cfg)
+}
+
+// dpkgInstallConfig is there only while the second stage runs.
+const dpkgInstallConfig = "etc/dpkg/dpkg.cfg.d/00-scuro-install"
+
+// syncDisk writes the file system of f to its disk. Unlike sync(2), it reports
+// a write that failed since f was opened.
+func syncDisk(f *os.File) error {
+	if _, _, errno := syscall.Syscall(sysSyncfs, f.Fd(), 0, 0); errno != 0 {
+		return fmt.Errorf("system: writing the installed files to the disk: %w", errno)
+	}
+	return nil
 }
 
 // makeAccount gives a new machine its owner's account: the owner's host
@@ -287,9 +314,12 @@ func startInstall(root string) error {
 }
 
 // finishInstall records the system as installed. The record goes in last, so
-// a vault that has it holds a whole system.
-func finishInstall(root string, cfg *systemlist.Config) error {
-	syscall.Sync()
+// a vault that has it holds a whole system. disk is root, opened before the
+// install wrote to it.
+func finishInstall(disk *os.File, root string, cfg *systemlist.Config) error {
+	if err := syncDisk(disk); err != nil {
+		return err
+	}
 	rec := fmt.Sprintf("suite=%s\ninstalled=%s\n", cfg.Suite, time.Now().UTC().Format(time.RFC3339))
 	p := filepath.Join(root, systemInstalledMark)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
