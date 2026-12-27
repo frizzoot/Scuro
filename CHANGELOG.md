@@ -66,6 +66,8 @@
   processor time and the number of processes of a VM. Before, the root helper stopped at
   its start with an unclear error.
 - `scuro peer add` says what to do when `ssh` cannot log in to the other host.
+- `scuro ssh -check` reports a VM whose SSH server does not answer yet with a warning, not
+  as an error. The exit status is still 1.
 
 ## v0.1.0-alpha.1
 

@@ -570,10 +570,9 @@ func sshCheck(a sshArgs, stdout, stderr io.Writer) int {
 			if strings.Contains(err.Error(), proto.CodeConnectFailed) {
 				err = fmt.Errorf("cannot reach the guest SSH service on port %d", port)
 			}
+			term.UIWarn(stderr, "SSH on %s is not ready: %v", v.Name, err)
 			if a.name != "" {
-				term.UIErr(stderr, v.Name+": "+err.Error(), "The VM may still be booting. Check the VM console with scuro logs "+v.Name)
-			} else {
-				term.UIWarn(stderr, "%s: %v", v.Name, err)
+				term.UINote(stderr, "The VM can still be starting. To wait for SSH and log in, use scuro ssh %s", v.Name)
 			}
 		case a.name != "":
 			term.UIErr(stderr, v.Name+": "+err.Error())

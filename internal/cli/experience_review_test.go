@@ -59,3 +59,21 @@ func TestExperienceReviewCheckReplacement(t *testing.T) {
 		t.Error("reported success for a replaced instance")
 	}
 }
+
+func TestCheckSaysSSHIsNotReady(t *testing.T) {
+	vms := []helperipc.VMInfo{{Name: "box", Instance: "i1", State: helperipc.StateRunning, HostPorts: []int{22}}}
+	vmCLIBackend(t, vms, func(c net.Conn, req helperipc.Request) {
+		r := helperipc.Response{VMs: vms}
+		if req.Op != helperipc.OpList {
+			r = helperipc.Response{Error: "forward to box: " + proto.CodeConnectFailed}
+		}
+		proto.WriteMax(c, daemon.TypeResponse, r, helperipc.MaxFrame)
+	})
+	for _, args := range [][]string{{"-check", "@box"}, {"-check"}} {
+		var errb bytes.Buffer
+		rc := sshCmd(args, io.Discard, &errb)
+		if got := errb.String(); rc != 1 || !strings.HasPrefix(got, "Warning: SSH on box is not ready: ") || strings.Contains(got, "Error:") {
+			t.Errorf("%v: exit %d, %q", args, rc, got)
+		}
+	}
+}

@@ -467,7 +467,8 @@ data that holds spaces, use `scuro exec NAME -- printf '%s' 'a b'` when the poli
 `host_exec`. Do not put untrusted data into a shell command. An SSH session, like command
 output, can send terminal control sequences, and Scuro does not clean them.
 
-- Run `scuro ssh -check NAME` to check once for an SSH response without logging in.
+- Run `scuro ssh -check NAME` to check once for an SSH response without logging in. While the
+  VM starts, the command says that SSH is not ready and exits with 1.
 - Run `scuro ssh -no-wait NAME` to skip the readiness check and try to connect immediately.
   The connection can fail if the SSH server is still starting.
 - Run `scuro ssh -instance ID NAME` to connect only to the boot with that instance ID
