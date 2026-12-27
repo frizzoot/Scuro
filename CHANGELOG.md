@@ -39,6 +39,9 @@
   The next install repairs a release key that an unfinished first install left empty.
 - An install does not trust the Scuro release keys again if their folder in `/etc/scuro`
   was deleted on a host that already uses them. It asks what to do.
+- `scuro upgrade` sees that a guest kernel that was built here lacks the protections above,
+  also when its build folder was deleted or kernel.org does not answer. To build the new
+  kernel, Scuro can still need the network.
 - `scuro vault upgrade -policy FILE NAME` works for a vault without a saved VM, such as a
   restored one. Before, nothing could open such a vault after another VM had used a newer
   build of its image.
