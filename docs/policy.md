@@ -84,11 +84,19 @@ can send data to any site.**
 
 - **What you give up.** Control over where data goes. A program in the VM can send out everything
   that it can read there.
-- **What stays blocked.** The local network, this host, other VMs, cloud metadata addresses, UDP,
+- **What it does not open.** The local network, this host, other VMs, cloud metadata addresses, UDP,
   DNS ports, and addresses without a name. A public name that points to a private address is refused.
-- **What stays on.** Disk encryption, measured boot, the secure channel and the limits. The host and
-  the other VMs are as well protected as before.
-- **Secrets.** The real value of a stored secret still goes only to the sites named for it.
+- **What stays as it is.** Every other rule of the policy: `host_services`, `routes`, `listen`, and
+  `egress` rules for an address range, such as one of your local network. What these rules allow
+  stays allowed, so read them too. Disk encryption, measured boot, the secure channel and the
+  limits also stay as the policy sets them.
+- **Stored secrets.** The router still adds the real value of a [stored secret](secrets.md) only to
+  requests to the sites named for it, and the VM sees a placeholder. A program in the VM can still
+  use that access at those sites.
+- **Credentials in the VM.** A program can send out every real password, key or token that is in the
+  VM. That includes a login that you make there, a file that you copy in, and a stored secret with
+  `verify`. The real value of a secret [for another VM](secrets.md#between-vms) is in the guest agent,
+  where root in the VM can read it.
 - **Read-only rules.** A full rule wins, so a read-only rule for one site changes nothing on the
   ports of the `*` rule.
 - **Programs.** They use the proxy that the VM sets, as with any rule. A program that ignores it,

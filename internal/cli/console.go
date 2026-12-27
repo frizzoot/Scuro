@@ -19,7 +19,8 @@ var consoleUsage = usageOf("console")
 // keyboards without an easy Ctrl-]: at the start of a line, "~" then "." leaves,
 // and "~" and any other key are passed on. Inside an ssh session, ssh reads "~."
 // first, so there it is "~~.", of which ssh passes "~." on. Without ssh, "~~."
-// leaves too, because it is easy to be wrong about where a terminal runs.
+// leaves too, so the messages name only that one: over ssh, "~." would end the
+// ssh session.
 const detachKey = 0x1d
 
 // consoleKeys filters what is typed at the terminal before it reaches the guest.
@@ -160,7 +161,7 @@ func consoleCmd(args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, "the console needs a terminal")
 		return 1
 	}
-	fmt.Fprintf(stderr, "Connected to %s. Press Enter for a prompt. To disconnect, press Ctrl-] then q, or press Enter and type ~. The VM keeps running.\r\n", name)
+	fmt.Fprintf(stderr, "Connected to %s. Press Enter for a prompt. To disconnect, press Ctrl-] then q, or press Enter and type ~~. The VM keeps running.\r\n", name)
 	stop := make(chan struct{})
 	go func() {
 		select {

@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0-alpha.2 (in development)
+## v0.1.0-alpha.2
 
 - The source install uses the newest release. The `main` branch has the unfinished next
   version, and `scuro version` says so with `-dev`.
@@ -12,8 +12,9 @@
   so. [Only one can run at a time](docs/getting-started.md#windows-with-wsl2).
 - A policy can give a VM full Internet: `"host": "*"` with `"access": "full"`, or
   `scuro policy new NAME -network web-full`. The VM can then send data to any public site,
-  and Scuro says so wherever it shows the policy. It is never a default. The local
-  network, the host and other VMs stay blocked. v0.1.0-alpha.1 refuses such a policy.
+  and Scuro says so wherever it shows the policy. It is never a default. It does
+  not open the local network, the host or other VMs, and other rules of the policy stay as
+  they are. v0.1.0-alpha.1 refuses such a policy.
 - `scuro version -json` lists the optional features of this Scuro in `capabilities`.
 - `scuro attest` compares a VM with the image build and the kernel that it started. Before,
   it reported a wrong kernel for a healthy VM whose policy sets `boot.kernel`, such as a
@@ -86,7 +87,7 @@
 - A user who creates a VM with the name of another user's removed VM can no longer read
   the last log of that VM.
 - In `scuro console`, Ctrl-] then q also works while Ctrl is still held, and `~~.` leaves
-  the console outside an SSH session too.
+  the console with and without an SSH session. The messages name these two ways.
 
 ## v0.1.0-alpha.1
 

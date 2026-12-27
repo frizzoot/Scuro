@@ -202,13 +202,13 @@ needs network access. On a host without one, use a [package](#quick-start-from-a
 ### 2. Install Scuro
 
 ```sh
-git clone --branch v0.1.0-alpha.1 --depth 1 https://github.com/frizzoot/Scuro.git &&
+git clone --branch v0.1.0-alpha.2 --depth 1 https://github.com/frizzoot/Scuro.git &&
 cd Scuro &&
 sh packaging/install.sh
 ```
 
 This gets the newest release. Git reports a "detached HEAD" state, which is normal for a release.
-The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.1`.
+The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.2`.
 
 The installer asks for your sudo password when it needs it, so do not put `sudo` in front.
 The installer checks the host and builds the programs. It compiles and signs the `cpu` guest kernel.
@@ -513,15 +513,8 @@ installing, or `modprobe` and `nft` fail. On Fedora, SELinux can block things: l
 Scuro runs CPU VMs on 64-bit ARM Linux. This is new and experimental. The tested computer is a Raspberry Pi 5
 with Ubuntu 24.04. Raspberry Pi OS is not tested yet. There are no ARM packages, so install from source.
 
-The newest release, v0.1.0-alpha.1, does not support ARM. Until the next release, only the unfinished `main` branch
-does. Prepare the computer as below. Then use these commands in place of the ones in
-[Install Scuro](#2-install-scuro):
-
-```sh
-git clone --branch main --depth 1 https://github.com/frizzoot/Scuro.git &&
-cd Scuro &&
-sh packaging/install.sh
-```
+v0.1.0-alpha.2 is the first release that supports ARM. Prepare the computer as below, then follow
+[Install Scuro](#2-install-scuro).
 
 **Before the install**
 
