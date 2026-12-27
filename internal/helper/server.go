@@ -668,6 +668,11 @@ func (s *Server) Do(req helperipc.Request) helperipc.Response {
 		if lines < 1 || lines > helperipc.MaxLogLines {
 			return fail(fmt.Errorf("helper: lines must be 1-%d", helperipc.MaxLogLines))
 		}
+		if at := req.Follow; at == nil || at.Instance == "" {
+			if err := s.mayReadLogs(req.Name, req.Owner); err != nil {
+				return fail(err)
+			}
+		}
 		if req.Follow != nil {
 			log, next, err := s.consoleFollow(req.Name, req.Owner, lines, *req.Follow)
 			if err != nil {

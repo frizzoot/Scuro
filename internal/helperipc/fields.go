@@ -49,14 +49,16 @@ func CheckHelperFields(req Request) error {
 	case OpPeerCross:
 		want.Name, want.Endorsement = req.Name, req.Endorsement
 	case OpLogs:
-		want.Name, want.Follow = req.Name, req.Follow
+		want.Name, want.Owner, want.Follow = req.Name, req.Owner, req.Follow
+		if req.Owner < 0 {
+			return fmt.Errorf("helper: invalid VM owner")
+		}
 		if at := req.Follow; at == nil || at.Instance == "" {
 			want.Lines = req.Lines
 			if at != nil && at.Offset != 0 {
 				return fmt.Errorf("helper: a log position needs its boot")
 			}
 		} else {
-			want.Owner = req.Owner
 			if at.Offset < 0 {
 				return fmt.Errorf("helper: invalid log position")
 			}

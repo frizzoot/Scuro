@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode"
@@ -20,6 +21,8 @@ import (
 const (
 	consoleExt = ".console"
 	qemuLogExt = ".qemu.log"
+	// The uid that owned the VM which wrote them.
+	logOwnerExt = ".owner"
 )
 
 const (
@@ -133,6 +136,46 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 		text = lastLines(text, lines, cutStart)
 	}
 	return text, next, nil
+}
+
+// recordLogOwner says who may read the next logs of name. They outlive the VM,
+// and another user can create one with the same name.
+func (s *Server) recordLogOwner(name string, owner int) error {
+	path := filepath.Join(s.cfg.LogDir, name+logOwnerExt)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("helper: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return fmt.Errorf("helper: %w", err)
+	}
+	_, err = f.WriteString(strconv.Itoa(owner))
+	if err := errors.Join(err, f.Close()); err != nil {
+		return fmt.Errorf("helper: recording the owner of the log: %w", err)
+	}
+	return nil
+}
+
+// mayReadLogs refuses the logs of a VM of another user. owner 0 may read every
+// log. The logs of v0.1.0-alpha.1 have no record.
+func (s *Server) mayReadLogs(name string, owner int) error {
+	if !policy.ValidName(name) {
+		return fmt.Errorf("helper: bad VM name %q", name)
+	}
+	if owner == 0 {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(s.cfg.LogDir, name+logOwnerExt))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("helper: %w", err)
+	}
+	if string(b) != strconv.Itoa(owner) {
+		return fmt.Errorf("helper: no console log for %q", name)
+	}
+	return nil
 }
 
 // openLog opens the console log or the QEMU log of name for reading.

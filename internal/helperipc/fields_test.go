@@ -68,7 +68,7 @@ func TestHelperTakesOnlyTheFieldsOfAnOp(t *testing.T) {
 	}
 	for _, req := range []Request{{Op: OpVaults, Owner: -1}, {Op: OpDisks, Owner: -1}, {Op: OpStart, Owner: -1}, {Op: OpStop, Name: "x", Port: 1},
 		{Op: OpLogs, Follow: &LogPosition{Offset: 1}}, {Op: OpLogs, Follow: &LogPosition{Instance: "x"}, Lines: 1},
-		{Op: OpLogs, Follow: &LogPosition{Instance: "x", Offset: -1}}, {Op: OpLogs, Owner: 1}, {Op: OpLogs, Follow: &LogPosition{}, Owner: 1}, {Op: OpClone, Name: "x"}, {}} {
+		{Op: OpLogs, Follow: &LogPosition{Instance: "x", Offset: -1}}, {Op: OpLogs, Owner: -1}, {Op: OpClone, Name: "x"}, {}} {
 		if CheckHelperFields(req) == nil {
 			t.Errorf("accepted %+v", req)
 		}
