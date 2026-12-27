@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0-alpha.2 (in development)
+## v0.1.0-alpha.2
 
 - The source install uses the newest release. The `main` branch has the unfinished next
   version, and `scuro version` says so with `-dev`.
