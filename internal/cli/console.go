@@ -13,18 +13,19 @@ import (
 
 var consoleUsage = usageOf("console")
 
-// detachKey is Ctrl-]. Typed once, it starts the leave sequence: "q" leaves,
-// a second Ctrl-] sends one Ctrl-] to the guest, anything else is passed on.
-// The other way out is the one ssh uses, for keyboards without an easy Ctrl-]:
-// at the start of a line, "~" then "." leaves; "~~" sends one "~"; "~" and any
-// other key are passed on. (Inside an ssh session, ssh reads "~." first: type
-// "~~." there.)
+// detachKey is Ctrl-]. Typed once, it starts the leave sequence: "q" leaves, also
+// with Ctrl still held or as a capital, a second Ctrl-] sends one Ctrl-] to the
+// guest, anything else is passed on. The other way out is the one ssh uses, for
+// keyboards without an easy Ctrl-]: at the start of a line, "~" then "." leaves,
+// and "~" and any other key are passed on. Inside an ssh session, ssh reads "~."
+// first, so there it is "~~.", of which ssh passes "~." on. Without ssh, "~~."
+// leaves too, because it is easy to be wrong about where a terminal runs.
 const detachKey = 0x1d
 
 // consoleKeys filters what is typed at the terminal before it reaches the guest.
 type consoleKeys struct {
 	ctrl    bool // Ctrl-] was typed
-	tilde   bool // "~" was typed at the start of a line and is held back
+	tildes  int  // how many "~" were typed at the start of a line and are held back
 	midLine bool // the last key sent was not a line break
 }
 
@@ -41,27 +42,27 @@ func (k *consoleKeys) feed(in []byte) (out []byte, leave bool) {
 		case k.ctrl:
 			k.ctrl = false
 			switch b {
-			case 'q':
+			case 'q', 'Q', 'q' & 0x1f:
 				return out, true
 			case detachKey:
 				send(detachKey)
 			default:
 				send(detachKey, b)
 			}
-		case k.tilde:
-			k.tilde = false
-			switch b {
-			case '.':
+		case k.tildes > 0:
+			switch {
+			case b == '.':
 				return out, true
-			case '~':
-				send('~')
-			default:
-				send('~', b)
+			case b == '~' && k.tildes == 1:
+				k.tildes = 2
+				continue
 			}
+			k.tildes = 0
+			send('~', b) // also for "~~"
 		case b == detachKey:
 			k.ctrl = true
 		case b == '~' && !k.midLine:
-			k.tilde = true
+			k.tildes = 1
 		default:
 			send(b)
 		}
@@ -159,7 +160,7 @@ func consoleCmd(args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, "the console needs a terminal")
 		return 1
 	}
-	fmt.Fprintf(stderr, "Connected to %s. Press Enter for a prompt. Press Ctrl-] then q to disconnect. The VM keeps running.\r\n", name)
+	fmt.Fprintf(stderr, "Connected to %s. Press Enter for a prompt. To disconnect, press Ctrl-] then q, or press Enter and type ~. The VM keeps running.\r\n", name)
 	stop := make(chan struct{})
 	go func() {
 		select {

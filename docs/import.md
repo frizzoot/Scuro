@@ -228,7 +228,8 @@ directly (`-kernel`) is refused, because Scuro boots imported VMs from their dis
 ### The console
 
 `scuro console NAME` connects your terminal to the guest's serial port. Press Enter for the login prompt. Leave with
-**Ctrl-]** then **q**, or **Enter**, **~**, **.** as in ssh (inside an ssh session type **Enter**, **~**, **~**, **.**).
+**Ctrl-]** then **q**, or **Enter**, **~**, **.** as in ssh. Inside an ssh session, type **Enter**, **~**, **~**, **.**, because
+a single **~** ends the ssh session. Closing the terminal window also works.
 The guest keeps running.
 
 - Most cloud images and installers print to the serial console. A guest that only writes to a screen looks silent:
@@ -237,7 +238,9 @@ The guest keeps running.
 - Only the VM's owner and root can attach, one terminal at a time. Output is also kept for `scuro logs`.
 - Ubuntu and Fedora cloud images have no password and expect a cloud-init disk. Set a password on a copy first
   (`virt-customize -a FILE --root-password password:PW`), or use an image that allows login, such as Debian's
-  "nocloud" image (root, no password).
+  "nocloud" image. Older builds let root log in without a password. Newer ones ask for a root password on the console at
+  their first start. Type one, because an empty answer can leave the VM without a login. To get the question again, stop
+  the VM and delete its disk with `scuro disk rm NAME`.
 
 ### The VM's own disk
 

@@ -85,6 +85,8 @@
   as an error. The exit status is still 1.
 - A user who creates a VM with the name of another user's removed VM can no longer read
   the last log of that VM.
+- In `scuro console`, Ctrl-] then q also works while Ctrl is still held, and `~~.` leaves
+  the console outside an SSH session too.
 
 ## v0.1.0-alpha.1
 
