@@ -240,7 +240,20 @@ func publicKeyID(path string) string {
 // readKernelNews compares the selected kernel with a new build of it. k is nil
 // when no kernel is selected.
 func readKernelNews(kind string, k *kernelstore.Info, offline bool) KernelNews {
-	script := KernelBuildScript()
+	return kernelNews(KernelBuildScript(), kind, k, offline)
+}
+
+func kernelNews(script, kind string, k *kernelstore.Info, offline bool) KernelNews {
+	n := compareKernel(script, kind, k, offline)
+	// Without its build folder or kernel.org, the options that count most can still
+	// be read: the config is in the signed kernel release.
+	if script != "" && k != nil && n.Newer == "" && kernelUnprotected(script, kind, k) {
+		n.Newer, n.Unchecked = "This kernel lacks protections against processor flaws", ""
+	}
+	return n
+}
+
+func compareKernel(script, kind string, k *kernelstore.Info, offline bool) KernelNews {
 	n := KernelNews{Buildable: script != ""}
 	if script == "" {
 		if k != nil {

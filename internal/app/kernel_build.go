@@ -113,6 +113,20 @@ func NewestKernel(script, kind string) (string, error) {
 	return version, nil
 }
 
+// kernelUnprotected says that the selected kernel was built without a protection
+// against processor flaws that each Scuro kernel must have now. A config that it
+// cannot read or check says nothing.
+func kernelUnprotected(script, kind string, k *kernelstore.Info) bool {
+	arch := k.Architecture
+	if arch == "amd64" {
+		arch = "x86" // as the script names it
+	}
+	cmd := exec.Command("/bin/sh", filepath.Join(filepath.Dir(script), "check-config.sh"),
+		"--protections", filepath.Join(filepath.Dir(k.Path), "config"), kind, arch)
+	out, err := cmd.Output()
+	return err != nil && bytes.Contains(out, []byte("UNSAFE "))
+}
+
 // askKernelScript runs the kernel build script for an answer on its output. An
 // error is the last line that the script wrote about it.
 func askKernelScript(script string, args ...string) (answer string, code int, err error) {
