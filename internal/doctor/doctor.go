@@ -201,6 +201,9 @@ func Run(e Env) []Result {
 			"A Scuro package install is not finished. VMs cannot start")
 	case e.exists(helperipc.SourceMarker):
 		addH(Bad, "Wait for it, or run the installer again", "The Scuro installer is not finished. VMs cannot start")
+	case e.exists(helperipc.UnfinishedMarker):
+		addH(Bad, "Run the same install again. See scuro help guide getting-started",
+			"The last Scuro install did not finish. VMs cannot start")
 	}
 
 	// Kernel facilities.

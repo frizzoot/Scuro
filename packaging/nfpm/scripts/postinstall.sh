@@ -124,6 +124,12 @@ setup_owner package || fail "Could not write /etc/scuro/installer"
 if [ -d /run/scuro-upgrade-package ]; then
   rmdir /run/scuro-upgrade-package
 fi
+rm -f /var/lib/scuro/install-unfinished
+sync -f /var/lib/scuro
+if [ "${1:-}" = abort-upgrade ]; then
+  note "The other version was not installed. This version is ready again."
+  exit 0
+fi
 note "installed. Run scuro doctor to check this host."
 [ "$KEPT" -eq 0 ] || note "Kernels, images and VMs were kept. Run scuro upgrade to bring them up to date."
 exit 0

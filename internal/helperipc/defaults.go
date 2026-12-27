@@ -13,8 +13,9 @@ import (
 // builder all start from these, so they are named once here.
 const (
 	PeerSetupMarker      = "/run/scuro-peer-setup"
-	SourceMarker         = "/run/scuro-upgrade-source"  // packaging/install.sh
-	PackageMarker        = "/run/scuro-upgrade-package" // packaging/nfpm/scripts/preinstall.sh
+	SourceMarker         = "/run/scuro-upgrade-source"         // packaging/install.sh
+	PackageMarker        = "/run/scuro-upgrade-package"        // packaging/nfpm/scripts/preinstall.sh
+	UnfinishedMarker     = "/var/lib/scuro/install-unfinished" // both installers; a restart keeps it
 	OpBuildInfo          = "build-info"
 	OpUpgradeCheck       = "upgrade-check"
 	DefaultImagesDir     = "/var/lib/scuro/images"
@@ -76,6 +77,7 @@ func HostProgram(name string) string {
 // Scuro's programs, or nil. The markers live directly under root-owned /run and
 // span service restarts. An installer that was cut off leaves its marker,
 // because nobody knows then which files it replaced. So say how to go on.
+// A restart clears /run, so UnfinishedMarker says the same on the disk.
 func InstallRunning() error { return installRunning(marked) }
 
 // HostChange is InstallRunning, and also covers a change of the peering setting.
@@ -95,6 +97,8 @@ func installRunning(marked func(string) bool) error {
 		return errors.New("a Scuro package install is not finished. Wait for it, or run the same install again. See scuro help guide getting-started")
 	case marked(SourceMarker):
 		return errors.New("the Scuro installer is not finished. Wait for it, or run it again")
+	case marked(UnfinishedMarker):
+		return errors.New("the last Scuro install did not finish. Run the same install again. See scuro help guide getting-started")
 	}
 	return nil
 }

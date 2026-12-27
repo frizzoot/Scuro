@@ -39,6 +39,8 @@
   image, and says how to upgrade an imported image.
 - When a package upgrade refuses to start because VMs run, the installed package stays
   complete. Before, `apt` called it not fully installed until the next install.
+- After a power cut during an install, no VM starts until the install is complete. Before,
+  a restart of the host made Scuro forget that files were still missing.
 - When a package install did not finish, `scuro start` and `scuro doctor` say so and how
   to go on.
 - When background forwards cannot be read, `scuro forward ls`, `scuro report` and the

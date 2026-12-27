@@ -43,6 +43,7 @@ VM_UID_LAST=$SCURO_VM_UID_LAST
 
 ETC=/etc/scuro
 SOURCE_GATE=/run/scuro-upgrade-source
+UNFINISHED=/var/lib/scuro/install-unfinished
 UPGRADE_GUARDED=0
 UPGRADE_STARTED=0
 DOWNLOAD_PID=
@@ -92,6 +93,7 @@ finish() {
   if [ "$UPGRADE_GUARDED" -eq 1 ]; then
     if [ "$code" -eq 0 ] || [ "$UPGRADE_STARTED" -eq 0 ]; then
       sudo rmdir "$SOURCE_GATE"
+      [ "$code" -ne 0 ] || sudo rm -f "$UNFINISHED"
     else
       printf '   VM starts are blocked while the install is incomplete. Retry the same installer.\n' >&2
     fi
@@ -630,6 +632,9 @@ if [ -e /usr/lib/systemd/system/scuro.service ] || [ -e /usr/bin/scuro ]; then
 fi
 check_running
 UPGRADE_STARTED=1
+# A restart clears /run. This mark on the disk outlasts a power cut.
+sudo sh -c 'umask 022; mkdir -p /var/lib/scuro && : >"$1" && sync -f "$1"' mark "$UNFINISHED" ||
+  die "Could not write $UNFINISHED. Check the disk"
 setup_owner source || die "Could not write $ETC/installer"
 # Initialize the allowlist before replacing any live binaries or units. A
 # retry keeps an existing list, including any accounts deliberately removed.

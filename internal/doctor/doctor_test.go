@@ -392,8 +392,9 @@ func TestExplicitPeerChecksBeforePairing(t *testing.T) {
 // An installer that was cut off blocks every start, so doctor says it first.
 func TestUnfinishedInstall(t *testing.T) {
 	for marker, want := range map[string]string{
-		helperipc.PackageMarker: "A Scuro package install is not finished. VMs cannot start",
-		helperipc.SourceMarker:  "The Scuro installer is not finished. VMs cannot start",
+		helperipc.PackageMarker:    "A Scuro package install is not finished. VMs cannot start",
+		helperipc.SourceMarker:     "The Scuro installer is not finished. VMs cannot start",
+		helperipc.UnfinishedMarker: "The last Scuro install did not finish. VMs cannot start",
 	} {
 		e := fakeHost(t)
 		if err := os.MkdirAll(filepath.Join(e.Root, marker), 0o755); err != nil {
