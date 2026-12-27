@@ -18,6 +18,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/ovmf"
 	"scuro/internal/trust"
+	"scuro/internal/vm"
 )
 
 // Level is how serious a result is.
@@ -78,6 +79,8 @@ type Env struct {
 	Run          func(name string, args ...string) string
 	Trusted      func(path string) error // decides whether doctor may run a program; nil: trust.CheckProgram
 	Kernel       string                  // running kernel release, e.g. 7.2.11-arch1-1
+	Arch         string                  // architecture of the host as Go names it, e.g. arm64
+	PageSize     int                     // size of a memory page in bytes
 	// PackageManager is "apt", "dnf", "pacman" or "": it only chooses which package
 	// names are printed. Nothing is installed.
 	PackageManager string
@@ -88,18 +91,19 @@ var SystemDirs = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/us
 
 // packages maps a tool to its package name per package manager.
 var packages = map[string]map[string]string{
-	"qemu-system-x86_64": {"apt": "qemu-system-x86", "dnf": "qemu-system-x86-core", "pacman": "qemu-system-x86"},
-	"nft":                {"apt": "nftables", "dnf": "nftables", "pacman": "nftables"},
-	"setpriv":            {"apt": "util-linux", "dnf": "util-linux", "pacman": "util-linux"},
-	"mkfs.ext4":          {"apt": "e2fsprogs", "dnf": "e2fsprogs", "pacman": "e2fsprogs"},
-	"systemctl":          {"apt": "systemd", "dnf": "systemd", "pacman": "systemd"},
-	"mkosi":              {"apt": "mkosi", "dnf": "mkosi", "pacman": "mkosi"},
-	"debootstrap":        {"apt": "debootstrap", "dnf": "debootstrap", "pacman": "debootstrap"},
-	"mkfs.erofs":         {"apt": "erofs-utils", "dnf": "erofs-utils", "pacman": "erofs-utils"},
-	"veritysetup":        {"apt": "cryptsetup-bin", "dnf": "veritysetup", "pacman": "cryptsetup"},
-	"ssh":                {"apt": "openssh-client", "dnf": "openssh-clients", "pacman": "openssh"},
-	"swtpm":              {"apt": "swtpm", "dnf": "swtpm", "pacman": "swtpm"},
-	"qemu-img":           {"apt": "qemu-utils", "dnf": "qemu-img", "pacman": "qemu-img"},
+	"qemu-system-x86_64":  {"apt": "qemu-system-x86", "dnf": "qemu-system-x86-core", "pacman": "qemu-system-x86"},
+	"qemu-system-aarch64": {"apt": "qemu-system-arm", "dnf": "qemu-system-aarch64-core", "pacman": "qemu-system-aarch64"},
+	"nft":                 {"apt": "nftables", "dnf": "nftables", "pacman": "nftables"},
+	"setpriv":             {"apt": "util-linux", "dnf": "util-linux", "pacman": "util-linux"},
+	"mkfs.ext4":           {"apt": "e2fsprogs", "dnf": "e2fsprogs", "pacman": "e2fsprogs"},
+	"systemctl":           {"apt": "systemd", "dnf": "systemd", "pacman": "systemd"},
+	"mkosi":               {"apt": "mkosi", "dnf": "mkosi", "pacman": "mkosi"},
+	"debootstrap":         {"apt": "debootstrap", "dnf": "debootstrap", "pacman": "debootstrap"},
+	"mkfs.erofs":          {"apt": "erofs-utils", "dnf": "erofs-utils", "pacman": "erofs-utils"},
+	"veritysetup":         {"apt": "cryptsetup-bin", "dnf": "veritysetup", "pacman": "cryptsetup"},
+	"ssh":                 {"apt": "openssh-client", "dnf": "openssh-clients", "pacman": "openssh"},
+	"swtpm":               {"apt": "swtpm", "dnf": "swtpm", "pacman": "swtpm"},
+	"qemu-img":            {"apt": "qemu-utils", "dnf": "qemu-img", "pacman": "qemu-img"},
 }
 
 func (e *Env) path(p string) string { return filepath.Join(e.Root, p) }
@@ -169,7 +173,7 @@ const (
 // IsWSL reports whether a kernel release is a Microsoft WSL2 kernel.
 func IsWSL(kernel string) bool { return strings.Contains(strings.ToLower(kernel), "microsoft") }
 
-var versionRE = regexp.MustCompile(`version (\d+)\.`)
+var versionRE = regexp.MustCompile(`version (\d+)\.(\d+)`)
 
 // Run does every check, in a fixed order: the Required group, then Image
 // builds, then Optional features.
@@ -184,6 +188,11 @@ func Run(e Env) []Result {
 	}
 
 	wsl := IsWSL(e.Kernel)
+	arm := e.Arch == "arm64"
+	qemu, oldest, known := vm.QEMU(e.Arch)
+	if !known {
+		add(Bad, "Scuro cannot run VMs on this computer. Its architecture is %s, and Scuro needs amd64 or arm64", e.Arch)
+	}
 
 	// An installer that was cut off blocks every VM start until it runs again.
 	switch {
@@ -200,8 +209,13 @@ func Run(e Env) []Result {
 		add(OK, "/dev/kvm")
 	case wsl:
 		addH(Bad, wslNested, "/dev/kvm is missing. WSL2 runs VMs only with nested virtualization")
+	case arm:
+		addH(Bad, "Use a 64-bit kernel with KVM. On a VM, turn on nested virtualization", "/dev/kvm is missing")
 	default:
 		addH(Bad, "Enable virtualization (VT-x/AMD-V) in the firmware and load the kvm module", "/dev/kvm is missing")
+	}
+	if arm {
+		add(OK, "ARM computer with memory pages of %d KiB", e.PageSize/1024)
 	}
 	switch {
 	case e.exists("/run/systemd/system"):
@@ -211,12 +225,27 @@ func Run(e Env) []Result {
 	default:
 		add(Bad, "systemd is not running. Scuro's services need systemd")
 	}
-	if e.exists("/sys/fs/cgroup/cgroup.controllers") {
-		add(OK, "cgroup v2")
-	} else if wsl {
+	switch controllers, err := os.ReadFile(e.path("/sys/fs/cgroup/cgroup.controllers")); {
+	case err != nil && wsl:
 		addH(Bad, wslUpdate, "cgroup v2 is not mounted alone at /sys/fs/cgroup. This WSL kernel uses the mixed v1/v2 layout")
-	} else {
+	case err != nil:
 		add(Bad, "cgroup v2 is not mounted at /sys/fs/cgroup")
+	default:
+		if missing := helperipc.MissingControllers(string(controllers)); len(missing) > 0 {
+			hint := "Use a kernel that has them"
+			if slices.Contains(missing, "memory") {
+				hint = "Add cgroup_enable=memory to the kernel command line and restart the host. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt"
+			}
+			addH(Bad, hint, "The kernel does not offer these cgroup controllers, which limit each VM: %s", strings.Join(missing, " "))
+			break
+		}
+		add(OK, "cgroup v2")
+		// Another program can keep a controller from the services, for
+		// example cpu, if it runs with real-time priority.
+		own, err := os.ReadFile(e.path("/sys/fs/cgroup/system.slice/scuro-helper.service/cgroup.controllers"))
+		if missing := helperipc.MissingControllers(string(own)); err == nil && len(missing) > 0 {
+			addH(Bad, "See: systemctl status scuro-helper", "systemd does not give the scuro-helper service these cgroup controllers, which limit each VM: %s", strings.Join(missing, " "))
+		}
 	}
 	vsock := e.exists("/dev/vhost-vsock") || e.exists("/sys/module/vhost_vsock")
 	noModules := e.Kernel != "" && !e.exists("/lib/modules/"+e.Kernel) && !e.exists("/usr/lib/modules/"+e.Kernel)
@@ -234,7 +263,10 @@ func Run(e Env) []Result {
 	}
 
 	// Programs the root services run: only from root-owned system directories.
-	for _, t := range []string{"qemu-system-x86_64", "nft"} {
+	for _, t := range []string{qemu, "nft"} {
+		if t == "" {
+			continue
+		}
 		p := e.find(t)
 		if p == "" {
 			addH(Bad, e.hint(t), "%s is not installed", t)
@@ -245,11 +277,16 @@ func Run(e Env) []Result {
 		} else {
 			add(OK, "%s: %s", t, p)
 		}
-		if t == "qemu-system-x86_64" {
-			if m := versionRE.FindStringSubmatch(e.run(t, "--version")); m != nil {
-				if v, _ := strconv.Atoi(m[1]); v < 5 {
-					addH(Warn, "Install QEMU 5 or newer", "QEMU %d is too old for the -sandbox options Scuro uses", v)
+		if m := versionRE.FindStringSubmatch(e.run(t, "--version")); t == qemu && m != nil {
+			var v [2]int
+			v[0], _ = strconv.Atoi(m[1])
+			v[1], _ = strconv.Atoi(m[2])
+			if slices.Compare(v[:], oldest[:]) < 0 {
+				level := Warn
+				if arm {
+					level = Bad // no VM starts, because QEMU stops at an unknown option
 				}
+				addH(level, fmt.Sprintf("Install QEMU %d.%d or newer", oldest[0], oldest[1]), "QEMU %d.%d is too old for the options that Scuro uses", v[0], v[1])
 			}
 		}
 	}
@@ -292,6 +329,24 @@ func Run(e Env) []Result {
 
 	// Only some VMs and features need these.
 	group = Optional
+	if f := cpuFeatures(e.path("/proc/cpuinfo")); f != nil && !slices.Contains(f, "aes") {
+		add(Warn, "The CPU has no AES instructions. Encrypted disks are slow")
+	}
+	if e.find("ssh") == "" {
+		addH(Warn, e.hint("ssh"), "ssh is not installed. Only scuro ssh needs it")
+	}
+	if arm {
+		add(OK, "On an ARM computer, VMs cannot have a GPU or start from an imported disk")
+	} else {
+		e.x86Checks(add, addH)
+	}
+	out = append(out, InGroup(Optional, e.peerChecks())...)
+	return out
+}
+
+// x86Checks are the optional checks for GPU VMs and imported disks.
+func (e *Env) x86Checks(add func(l Level, f string, a ...any), addH func(l Level, hint, f string, a ...any)) {
+	wsl := IsWSL(e.Kernel)
 	iommu, _ := os.ReadDir(e.path("/sys/kernel/iommu_groups"))
 	cards, _ := gpu.Sysfs(e.path("/sys")).Display()
 	switch usable := slices.ContainsFunc(cards, gpu.Device.Supported); {
@@ -305,9 +360,6 @@ func Run(e Env) []Result {
 	default:
 		add(OK, "IOMMU active, and a supported GPU")
 	}
-	if e.find("ssh") == "" {
-		addH(Warn, e.hint("ssh"), "ssh is not installed. Only scuro ssh needs it")
-	}
 	// Importing existing VMs: raw disks need nothing; other formats need
 	// qemu-img, and guests that boot with UEFI need the OVMF firmware.
 	if e.find("qemu-img") == "" {
@@ -316,9 +368,18 @@ func Run(e Env) []Result {
 	if code, _ := ovmf.Find(e.Root); code == "" {
 		addH(Warn, e.ovmfHint(), "No OVMF firmware found. Imported VMs that use UEFI cannot start")
 	}
+}
 
-	out = append(out, InGroup(Optional, e.peerChecks())...)
-	return out
+// cpuFeatures returns the features of the first processor in a cpuinfo file,
+// or nil if it names none.
+func cpuFeatures(path string) []string {
+	b, _ := os.ReadFile(path)
+	for l := range strings.Lines(string(b)) {
+		if k, v, ok := strings.Cut(l, ":"); ok && slices.Contains([]string{"flags", "Features"}, strings.TrimSpace(k)) {
+			return strings.Fields(v)
+		}
+	}
+	return nil
 }
 
 func (e *Env) ovmfHint() string {

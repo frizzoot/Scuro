@@ -125,8 +125,10 @@ fi
 if have apt-get; then PM=apt; elif have dnf; then PM=dnf; elif have pacman; then PM=pacman; else PM=""; fi
 pkg() { # pkg KEY: the package that provides KEY on this distro
   case "$PM:$1" in
-    apt:qemu|pacman:qemu) echo qemu-system-x86 ;;
-    dnf:qemu) echo qemu-system-x86-core ;;
+    apt:qemu-system-aarch64) echo qemu-system-arm ;;
+    dnf:qemu-system-aarch64) echo qemu-system-aarch64-core ;;
+    apt:qemu-system-x86_64|pacman:qemu-system-x86_64) echo qemu-system-x86 ;;
+    dnf:qemu-system-x86_64) echo qemu-system-x86-core ;;
     *:nft) echo nftables ;;
     *:setpriv) echo util-linux ;;
     *:modprobe|*:modinfo) echo kmod ;;
@@ -205,14 +207,22 @@ if [ "$PREBUILT" -eq 0 ] && have go; then
     bad "Building Scuro needs Go 1.21 or newer, which fetches the pinned toolchain. Install Go from the distribution or go.dev, or use the prebuilt release"
   fi
 fi
-QEMU_PATH=$(trusted_tool qemu-system-x86_64) || QEMU_PATH=""
+QEMU_PROGRAM=$(qemu_program)
+ARM=""
+# The same oldest versions as in internal/vm.
+QEMU_OLDEST=5.0
+if [ "$QEMU_PROGRAM" = qemu-system-aarch64 ]; then ARM=1; QEMU_OLDEST=7.1; fi
+QEMU_PATH=$(trusted_tool "$QEMU_PROGRAM") || QEMU_PATH=""
 NFT_PATH=$(trusted_tool nft) || NFT_PATH=""
 if [ -n "$QEMU_PATH" ]; then
   ok "qemu: $QEMU_PATH"
-  QV=$("$QEMU_PATH" --version 2>/dev/null | sed -n '1s/[^0-9]*\([0-9][0-9]*\)\..*/\1/p')
-  if isnum "${QV:-}" && [ "$QV" -lt 5 ]; then warn "QEMU $QV is old; Scuro needs the -sandbox options of QEMU 5 or newer"; fi
+  QV=$("$QEMU_PATH" --version 2>/dev/null | sed -n '1s/[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+  if [ -n "$QV" ] && [ "$(printf '%s\n' "$QEMU_OLDEST" "$QV" | sort -V | head -n 1)" != "$QEMU_OLDEST" ]; then
+    OLD="QEMU $QV is too old for the options that Scuro uses. Install QEMU $QEMU_OLDEST or newer"
+    if [ -n "$ARM" ]; then bad "$OLD"; else warn "$OLD"; fi
+  fi
 else
-  bad "qemu-system-x86_64 is not installed, or is not in a root-owned system directory${PM:+ (package: $(pkg qemu))}"
+  bad "$QEMU_PROGRAM is not installed, or is not in a root-owned system directory${PM:+ (package: $(pkg "$QEMU_PROGRAM"))}"
 fi
 if [ -n "$NFT_PATH" ]; then ok "nft: $NFT_PATH"; else bad "nft is not installed, or is not in a root-owned system directory${PM:+ (package: $(pkg nft))}"; fi
 # A source install builds the debian image, and the CPU guest kernel when none
@@ -299,6 +309,8 @@ if [ -c /dev/kvm ]; then
 else
   if [ -n "$WSL" ]; then
     bad "/dev/kvm is missing. WSL2 needs Windows 11 for nested virtualization; check that nestedVirtualization is not false under [wsl2] in %UserProfile%\\.wslconfig, run wsl --shutdown, then run this again"
+  elif [ -n "$ARM" ]; then
+    bad "/dev/kvm is missing. Use a 64-bit kernel with KVM, or turn on nested virtualization if this host is a VM"
   else
     bad "/dev/kvm is missing. Enable Intel VT-x or AMD-V in firmware, or enable nested virtualization if this host is a VM"
   fi
@@ -312,9 +324,17 @@ else
 fi
 KVM_GID=$(getent group kvm | cut -d: -f3 || true)
 if isnum "${KVM_GID:-}"; then ok "kvm group (gid $KVM_GID)"; else bad "The kvm group is missing. Install or repair the distribution's QEMU package"; fi
-if [ -f /sys/fs/cgroup/cgroup.controllers ]; then ok "cgroup v2"; elif [ -n "$WSL" ]; then bad "cgroup v2 not mounted alone at /sys/fs/cgroup (this WSL kernel uses the mixed v1/v2 layout): $WSL_UPDATE"
+if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
+  CONTROLLERS=$(missing_controllers)
+  case " $CONTROLLERS " in
+    "  ") ok "cgroup v2" ;;
+    *" memory "*) bad "The kernel does not offer these cgroup controllers, which limit each VM: $CONTROLLERS. Add cgroup_enable=memory to the kernel command line and restart the host. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt" ;;
+    *) bad "The kernel does not offer these cgroup controllers, which limit each VM: $CONTROLLERS. Use a kernel that has them" ;;
+  esac
+elif [ -n "$WSL" ]; then bad "cgroup v2 not mounted alone at /sys/fs/cgroup (this WSL kernel uses the mixed v1/v2 layout): $WSL_UPDATE"
 else bad "cgroup v2 not mounted at /sys/fs/cgroup"; fi
-if [ -n "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; then ok "IOMMU active"
+if [ -n "$ARM" ]; then info "On an ARM computer, VMs cannot have a GPU or start from an imported disk"
+elif [ -n "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)" ]; then ok "IOMMU active"
 elif [ -n "$WSL" ]; then warn "This WSL2 host has no IOMMU. Only CPU VMs can run"; fi
 
 # The cards that a VM can use, by the same rule as gpu-host.sh: is each one alone
@@ -322,6 +342,7 @@ elif [ -n "$WSL" ]; then warn "This WSL2 host has no IOMMU. Only CPU VMs can run
 # VM? Reads sysfs only; changes nothing.
 VMGPU=""
 for D in /sys/bus/pci/devices/*; do
+  [ -z "$ARM" ] || break
   [ -r "$D/vendor" ] && [ "$(cat "$D/vendor")" = 0x10de ] || continue
   case "$(cat "$D/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
   [ $(($(cat "$D/device"))) -ge $((0x1e00)) ] || continue
@@ -346,7 +367,7 @@ for D in /sys/bus/pci/devices/*; do
     warn "NVIDIA card $A shares IOMMU group $GRP with$SHARED; a VM would need all of them, so use another slot or see: scuro gpu preflight"
   fi
 done
-if [ -z "$VMGPU" ] && [ -z "$WSL" ]; then
+if [ -z "$VMGPU" ] && [ -z "$WSL" ] && [ -z "$ARM" ]; then
   info "No supported GPU, so only CPU VMs can run. GPU VMs need an NVIDIA GPU of the Turing generation (GTX 16, RTX 20) or newer"
 fi
 
@@ -827,11 +848,13 @@ if [ -f /etc/apparmor.d/usr.bin.swtpm ]; then
 fi
 
 if [ ! -s /etc/modules-load.d/scuro.conf ] && [ ! -L /etc/modules-load.d/scuro.conf ]; then
-  printf 'vhost_vsock\nvfio-pci\n' | write_file /etc/modules-load.d/scuro.conf ||
+  { echo vhost_vsock; [ -n "$ARM" ] || echo vfio-pci; } | write_file /etc/modules-load.d/scuro.conf ||
     die "Could not write /etc/modules-load.d/scuro.conf"
   ok "Kernel modules load at boot"
 fi
-if sudo modprobe vfio-pci; then
+if [ -n "$ARM" ]; then
+  :  # no VM has a GPU
+elif sudo modprobe vfio-pci; then
   ok "vfio-pci loaded"
 else
   warn "Could not load vfio-pci (GPU guests unavailable)"

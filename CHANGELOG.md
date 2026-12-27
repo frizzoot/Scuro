@@ -47,6 +47,9 @@
 - On Fedora, `scuro doctor` and the installer name the package `veritysetup`. Before, they
   named `cryptsetup`, which does not have the program, so building or importing an image
   still failed. The RPM package installs it now.
+- `scuro doctor` and the installer check that the kernel can limit the memory, the
+  processor time and the number of processes of a VM. Before, the root helper stopped at
+  its start with an unclear error.
 
 ## v0.1.0-alpha.1
 

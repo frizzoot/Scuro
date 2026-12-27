@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"scuro/internal/helperipc"
 )
 
 // cgroup is one VM's cgroup v2 directory under the helper's delegated
@@ -81,6 +83,14 @@ func setupDelegation(fsRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	have, err := os.ReadFile(filepath.Join(own, "cgroup.controllers"))
+	if err != nil {
+		return "", err
+	}
+	// The kernel names no controller when it refuses one below.
+	if missing := helperipc.MissingControllers(string(have)); len(missing) > 0 {
+		return "", fmt.Errorf("this host does not have the cgroup controllers that limit VMs: %s. See: scuro doctor", strings.Join(missing, " "))
+	}
 	leaf := filepath.Join(own, "helper")
 	if err := os.Mkdir(leaf, 0o755); err != nil && !os.IsExist(err) {
 		return "", err
@@ -88,7 +98,7 @@ func setupDelegation(fsRoot string) (string, error) {
 	if err := os.WriteFile(filepath.Join(leaf, "cgroup.procs"), []byte(strconv.Itoa(os.Getpid())), 0); err != nil {
 		return "", fmt.Errorf("moving helper into %s: %w (is Delegate=yes set?)", leaf, err)
 	}
-	if err := os.WriteFile(filepath.Join(own, "cgroup.subtree_control"), []byte("+memory +cpu +pids"), 0); err != nil {
+	if err := os.WriteFile(filepath.Join(own, "cgroup.subtree_control"), []byte("+"+strings.Join(helperipc.Controllers, " +")), 0); err != nil {
 		return "", fmt.Errorf("enabling controllers: %w", err)
 	}
 	return own, nil

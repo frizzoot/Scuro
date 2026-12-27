@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 
 	"scuro/internal/buildinfo"
 	"scuro/internal/fit"
@@ -81,10 +82,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "scuro-helper:", err)
 		os.Exit(1)
 	}
+	qemu, _, _ := vm.QEMU(runtime.GOARCH)
 	var cfg helper.Config
 	flag.StringVar(&cfg.Socket, "socket", helperipc.DefaultSocket, "unix socket to listen on")
 	flag.IntVar(&cfg.DaemonUID, "daemon-uid", -1, "uid of the scuro daemon (required)")
-	flag.StringVar(&cfg.QEMU, "qemu", "/usr/bin/"+vm.QEMUProgram(), "QEMU binary")
+	flag.StringVar(&cfg.QEMU, "qemu", "/usr/bin/"+qemu, "QEMU binary")
 	flag.StringVar(&cfg.ImagesDir, "images", helperipc.DefaultImagesDir, "root-owned images directory")
 	flag.StringVar(&cfg.VolumesDir, "volumes", helperipc.DefaultVolumesDir, "root-owned data volumes directory")
 	kernelsDir := flag.String("kernels", kernelstore.DefaultDir, "root-owned store of selected signed guest kernels (scuro kernel install)")

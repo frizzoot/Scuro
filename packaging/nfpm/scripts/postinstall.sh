@@ -39,7 +39,8 @@ if ! getent group kvm >/dev/null; then
 fi
 KVM_GID=$(getent group kvm | cut -d: -f3 || true)
 [ -n "$KVM_GID" ] || fail "Could not read the kvm group. Check: getent group kvm"
-QEMU=$(trusted_tool qemu-system-x86_64) || fail "qemu-system-x86_64 was not found in a root-owned system directory"
+QEMU_PROGRAM=$(qemu_program)
+QEMU=$(trusted_tool "$QEMU_PROGRAM") || fail "$QEMU_PROGRAM was not found in a root-owned system directory"
 NFT=$(trusted_tool nft) || fail "nft was not found in a root-owned system directory"
 setup_unit_settings "$SCURO_UID" "$KVM_GID" "$QEMU" "$NFT" || fail "Could not write the unit settings in /etc/scuro"
 

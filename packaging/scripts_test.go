@@ -1,6 +1,7 @@
 package packaging
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"scuro/internal/helperipc"
+	"scuro/internal/vm"
 )
 
 // shellScripts are the files these tests run in a shell, from this folder.
@@ -397,6 +401,40 @@ func TestAdmissionCheckWithoutSystemd(t *testing.T) {
 	out, err = runHostSetup(t, "echo active", true, "check_admission")
 	if err == nil || !strings.Contains(out, "Could not confirm that VMs are stopped") {
 		t.Fatalf("a running service: %v\n%s", err, out)
+	}
+}
+
+// The installers must look for the same QEMU as the helper.
+func TestQEMUProgram(t *testing.T) {
+	installer, err := os.ReadFile("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for machine, arch := range map[string]string{"x86_64": "amd64", "aarch64": "arm64"} {
+		program, oldest, ok := vm.QEMU(arch)
+		if !ok {
+			t.Fatalf("no QEMU for %s", arch)
+		}
+		out, err := runHostSetup(t, "exit 1", true, "uname() { echo "+machine+"; }\nqemu_program")
+		if err != nil || out != program+"\n" {
+			t.Errorf("%s: %q, %v, want %s", machine, out, err, program)
+		}
+		if want := fmt.Sprintf("QEMU_OLDEST=%d.%d\n", oldest[0], oldest[1]); !strings.Contains(strings.ReplaceAll(string(installer), ";", "\n"), want) {
+			t.Errorf("install.sh does not have %s for %s", strings.TrimSpace(want), machine)
+		}
+	}
+}
+
+func TestMissingControllers(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cgroup.controllers")
+	for _, text := range []string{"cpuset cpu io memory hugetlb pids rdma misc\n", "cpuset cpu io pids\n", "memory\n", "\n", ""} {
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Join(helperipc.MissingControllers(text), " ")
+		if out, err := runHostSetup(t, "exit 1", true, "missing_controllers '"+file+"'"); err != nil || out != want {
+			t.Errorf("%q: %q, %v, want %q", text, out, err, want)
+		}
 	}
 }
 

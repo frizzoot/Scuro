@@ -1,6 +1,7 @@
 package hostinfo
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -200,5 +201,49 @@ func TestMissingTree(t *testing.T) {
 	}
 	if u := r.Sample(); u.CPU != -1 && u.CPU != 0 {
 		t.Errorf("cpu = %d", u.CPU)
+	}
+}
+
+// The part of /proc/cpuinfo that a Raspberry Pi 5 shows for each core.
+const piCore = `processor	: %d
+BogoMIPS	: 108.00
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+CPU implementer	: 0x41
+CPU architecture: 8
+CPU variant	: 0x4
+CPU part	: %s
+CPU revision	: 1
+
+`
+
+func TestStaticARM(t *testing.T) {
+	root := t.TempDir()
+	var info string
+	for i := range 4 {
+		info += fmt.Sprintf(piCore, i, "0xd0b")
+	}
+	put(t, root, "proc/cpuinfo", info+"Revision	: d04170\nModel		: Raspberry Pi 5 Model B Rev 1.0\n")
+	put(t, root, "sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "2400000\n")
+	put(t, root, "sys/firmware/devicetree/base/model", "Raspberry Pi 5 Model B Rev 1.0\x00")
+	put(t, root, "dev/kvm", "")
+	s := New(root).Static()
+	if want := (CPU{Model: "ARM Cortex-A76", Sockets: 1, Cores: 4, Threads: 4, MaxMHz: 2400}); s.CPU != want {
+		t.Errorf("cpu = %+v, want %+v", s.CPU, want)
+	}
+	if !s.Virt.KVM || s.Virt.Extension != "EL2" {
+		t.Errorf("virt = %+v", s.Virt)
+	}
+	if s.Machine != "Raspberry Pi 5 Model B Rev 1.0" {
+		t.Errorf("machine = %q", s.Machine)
+	}
+
+	// Two kinds of cores, and a core of another company.
+	c, _ := parseCPUInfo(fmt.Sprintf(piCore, 0, "0xd05")+fmt.Sprintf(piCore, 1, "0xd0b")+fmt.Sprintf(piCore, 2, "0xd0b"), nil)
+	if c.Model != "ARM Cortex-A55, ARM Cortex-A76" || c.Threads != 3 {
+		t.Errorf("two kinds: %+v", c)
+	}
+	c, _ = parseCPUInfo("processor	: 0\nCPU implementer	: 0xc0\nCPU part	: 0xac3\n", nil)
+	if c.Model != "ARM core 0xc0 0xac3" {
+		t.Errorf("unknown core: %+v", c)
 	}
 }

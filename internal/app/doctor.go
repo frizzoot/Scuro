@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -53,6 +54,8 @@ func DoctorResults(checkPeers bool) (doctor.Env, []doctor.Result) {
 			return string(out)
 		},
 		PackageManager: detectPackageManager(),
+		Arch:           runtime.GOARCH,
+		PageSize:       os.Getpagesize(),
 	}
 	if b, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
 		env.Kernel = strings.TrimSpace(string(b))

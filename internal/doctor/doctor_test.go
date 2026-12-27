@@ -17,9 +17,10 @@ func fakeHost(t *testing.T) Env {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
 	os.Chmod(root, 0o755)
-	for _, f := range []string{"dev/kvm", "dev/vhost-vsock", "sys/fs/cgroup/cgroup.controllers"} {
+	for _, f := range []string{"dev/kvm", "dev/vhost-vsock"} {
 		os.WriteFile(filepath.Join(root, f), nil, 0o644)
 	}
+	os.WriteFile(filepath.Join(root, "sys/fs/cgroup/cgroup.controllers"), []byte("cpuset cpu io memory hugetlb pids rdma misc\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "etc/resolv.conf"), []byte("nameserver 9.9.9.9\n"), 0o644)
 	tools := filepath.Join(root, "tools")
 	for _, n := range []string{"qemu-system-x86_64", "nft", "systemctl", "setpriv", "mkfs.ext4", "mkosi", "debootstrap", "mkfs.erofs", "veritysetup", "ssh", "swtpm", "qemu-img"} {
@@ -29,7 +30,7 @@ func fakeHost(t *testing.T) Env {
 	for _, f := range []string{"OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd"} {
 		os.WriteFile(filepath.Join(root, "usr/share/OVMF", f), nil, 0o644)
 	}
-	return Env{Root: root, ToolDirs: []string{tools}, Owner: uint32(os.Getuid()), Kernel: "6.1.0", PackageManager: "dnf",
+	return Env{Root: root, ToolDirs: []string{tools}, Owner: uint32(os.Getuid()), Kernel: "6.1.0", PackageManager: "dnf", Arch: "amd64", PageSize: 4096,
 		Trusted: func(string) error { return nil }, // the parents of a temporary directory are not
 		Run:     func(string, ...string) string { return "QEMU emulator version 9.0.0" }}
 }
@@ -199,7 +200,7 @@ func TestUntrustedProgram(t *testing.T) {
 func TestOldQEMU(t *testing.T) {
 	e := fakeHost(t)
 	e.Run = func(string, ...string) string { return "QEMU emulator version 4.2.1" }
-	if w := msgs(Run(e), Warn); !strings.Contains(w, "QEMU 4 is too old") {
+	if w := msgs(Run(e), Warn); !strings.Contains(w, "QEMU 4.2 is too old") {
 		t.Errorf("no old-QEMU warning:\n%s", w)
 	}
 }
@@ -401,5 +402,88 @@ func TestUnfinishedInstall(t *testing.T) {
 		if rs := Run(e); rs[0].Level != Bad || rs[0].Msg != want || !strings.Contains(rs[0].Hint, "again") || rs[0].GroupOf() != Required {
 			t.Errorf("%s: doctor says %+v", marker, rs[0])
 		}
+	}
+}
+
+// armHost is a capable ARM host without the things that only x86 needs.
+func armHost(t *testing.T) Env {
+	e := fakeHost(t)
+	e.Arch, e.PageSize = "arm64", 16384
+	os.Rename(filepath.Join(e.Root, "tools/qemu-system-x86_64"), filepath.Join(e.Root, "tools/qemu-system-aarch64"))
+	os.Remove(filepath.Join(e.Root, "tools/qemu-img"))
+	os.RemoveAll(filepath.Join(e.Root, "usr/share/OVMF"))
+	os.RemoveAll(filepath.Join(e.Root, "sys/kernel/iommu_groups/1"))
+	os.MkdirAll(filepath.Join(e.Root, "proc"), 0o755)
+	os.WriteFile(filepath.Join(e.Root, "proc/cpuinfo"), []byte("processor\t: 0\nBogoMIPS\t: 108.00\nFeatures\t: fp asimd evtstrm aes pmull sha1\n"), 0o644)
+	return e
+}
+
+func TestARMHost(t *testing.T) {
+	rs := Run(armHost(t))
+	for _, r := range rs {
+		if r.Level != OK {
+			t.Errorf("unexpected finding: %s", r.Msg)
+		}
+	}
+	ok := msgs(rs, OK)
+	for _, want := range []string{"memory pages of 16 KiB", "qemu-system-aarch64: ", "cannot have a GPU"} {
+		if !strings.Contains(ok, want) {
+			t.Errorf("missing %q in:\n%s", want, ok)
+		}
+	}
+	for _, not := range []string{"x86", "IOMMU", "NVIDIA", "OVMF", "VT-x"} {
+		if strings.Contains(ok, not) {
+			t.Errorf("%q on an ARM host:\n%s", not, ok)
+		}
+	}
+}
+
+func TestARMHostProblems(t *testing.T) {
+	e := armHost(t)
+	os.Remove(filepath.Join(e.Root, "dev/kvm"))
+	os.WriteFile(filepath.Join(e.Root, "proc/cpuinfo"), []byte("Features\t: fp asimd evtstrm crc32 cpuid\n"), 0o644)
+	// Raspberry Pi OS switches the memory controller off.
+	os.WriteFile(filepath.Join(e.Root, "sys/fs/cgroup/cgroup.controllers"), []byte("cpuset cpu io pids\n"), 0o644)
+	e.Run = func(string, ...string) string { return "QEMU emulator version 6.2.0 (Debian 1:6.2)" }
+	rs := Run(e)
+	bad := msgs(rs, Bad)
+	for _, want := range []string{"/dev/kvm is missing Use a 64-bit kernel", "limit each VM: memory Add cgroup_enable=memory", "QEMU 6.2 is too old", "Install QEMU 7.1 or newer"} {
+		if !strings.Contains(bad, want) {
+			t.Errorf("missing %q in:\n%s", want, bad)
+		}
+	}
+	if w := msgs(rs, Warn); !strings.Contains(w, "no AES instructions") {
+		t.Errorf("missing the AES warning in:\n%s", w)
+	}
+	os.Remove(filepath.Join(e.Root, "tools/qemu-system-aarch64"))
+	e.PackageManager = "apt"
+	if bad := msgs(Run(e), Bad); !strings.Contains(bad, "qemu-system-aarch64 is not installed Install the package: qemu-system-arm") {
+		t.Errorf("wrong package:\n%s", bad)
+	}
+}
+
+func TestOtherArchitecture(t *testing.T) {
+	e := fakeHost(t)
+	e.Arch = "riscv64"
+	if bad := msgs(Run(e), Bad); !strings.Contains(bad, "Its architecture is riscv64") {
+		t.Errorf("riscv64 is accepted:\n%s", bad)
+	}
+}
+
+func TestCgroupControllers(t *testing.T) {
+	e := fakeHost(t)
+	dir := filepath.Join(e.Root, "sys/fs/cgroup/system.slice/scuro-helper.service")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "cgroup.controllers"), []byte("cpuset cpu io memory pids\n"), 0o644)
+	if rs := Run(e); Worst(rs) != OK {
+		t.Errorf("unexpected finding:\n%s", msgs(rs, Bad))
+	}
+	os.WriteFile(filepath.Join(dir, "cgroup.controllers"), []byte("memory pids\n"), 0o644)
+	if bad := msgs(Run(e), Bad); !strings.Contains(bad, "does not give the scuro-helper service") || !strings.Contains(bad, ": cpu See") {
+		t.Errorf("missing the service in:\n%s", bad)
+	}
+	os.WriteFile(filepath.Join(e.Root, "sys/fs/cgroup/cgroup.controllers"), []byte("memory cpu\n"), 0o644)
+	if bad := msgs(Run(e), Bad); !strings.Contains(bad, "limit each VM: pids Use a kernel") || strings.Contains(bad, "cmdline.txt") {
+		t.Errorf("a kernel without pids:\n%s", bad)
 	}
 }
