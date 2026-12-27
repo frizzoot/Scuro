@@ -540,54 +540,62 @@ func (b *Builder) buildSystem(r *Resolved) error {
 	return b.assemble(stage, s.Name, r.Kernel, inventory)
 }
 
-// publicTreeDirs are the folders of a tree whose files each user of the machine
+// publicTreeFiles are the files of Scuro's Debian tree that each user of the machine
 // needs: programs, and settings of programs that run as that user.
-var publicTreeDirs = []string{"etc/profile.d", "etc/ssh/ssh_config.d", "usr/bin", "usr/libexec", "usr/sbin"}
+var publicTreeFiles = map[string]os.FileMode{
+	"etc/profile.d/scuro.sh":             0o644,
+	"etc/ssh/ssh_config.d/50-scuro.conf": 0o644,
+	"usr/libexec/scuro-ssh-proxy":        0o755,
+	"usr/sbin/halt":                      0o755,
+	"usr/sbin/poweroff":                  0o755,
+	"usr/sbin/reboot":                    0o755,
+	"usr/sbin/shutdown":                  0o755,
+}
 
-// publicTreeModes makes these files readable for everyone, and programs executable. A
-// checkout that was made with a private umask has them for its owner only. All other
-// files keep their modes, because a tree can have private ones.
+// publicTreeModes sets the modes of these files and of the folders that lead to them. A
+// checkout that was made with a private umask has them for its owner only. Everything else
+// keeps its mode, because the tree of another image can have private files anywhere.
 func publicTreeModes(tree string) error {
-	for _, dir := range publicTreeDirs {
-		root := filepath.Join(tree, dir)
-		if st, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
+	for name, mode := range publicTreeFiles {
+		file := filepath.Join(tree, filepath.FromSlash(name))
+		var dirs []string
+		for dir := filepath.Dir(file); len(dir) >= len(tree); dir = filepath.Dir(dir) {
+			dirs = append(dirs, dir)
+		}
+		if ok, err := plainPath(file, dirs); err != nil {
 			return err
-		} else if !st.IsDir() {
-			return fmt.Errorf("tree: %s is not a directory", dir)
+		} else if !ok {
+			continue
 		}
-		for p := filepath.Dir(root); len(p) >= len(tree); p = filepath.Dir(p) {
-			if err := os.Chmod(p, 0o755); err != nil {
+		for _, dir := range dirs {
+			if err := os.Chmod(dir, 0o755); err != nil {
 				return err
 			}
 		}
-		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				// Before the walk reads it.
-				return os.Chmod(p, 0o755)
-			}
-			if !d.Type().IsRegular() {
-				return nil
-			}
-			st, err := d.Info()
-			if err != nil {
-				return err
-			}
-			mode := os.FileMode(0o644)
-			if st.Mode()&0o100 != 0 {
-				mode = 0o755
-			}
-			return os.Chmod(p, mode)
-		})
-		if err != nil {
+		if err := os.Chmod(file, mode); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// plainPath reports whether file is a regular file and each of dirs a real folder. A
+// change of a mode follows a link, which can lead out of the tree.
+func plainPath(file string, dirs []string) (bool, error) {
+	for _, dir := range slices.Backward(dirs) {
+		st, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil || !st.IsDir() {
+			return false, err
+		}
+	}
+	st, err := os.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && st.Mode().IsRegular(), err
 }
 
 func bootstrapInventory(list *SystemList, inputs []string) ([]byte, error) {
