@@ -108,6 +108,7 @@ type Config struct {
 	LogDir             string // console logs, e.g. /var/log/scuro
 	UIDBase            int    // per-VM uids are UIDBase..UIDBase+MaxVMs-1
 	KVMGid             int    // group that owns /dev/kvm
+	DevKVM             string // "/dev/kvm"
 	MaxVMs             int
 	CIDBase            uint32 // vsock CIDs are CIDBase..CIDBase+MaxVMs-1
 	Sysfs              gpu.Sysfs

@@ -1,12 +1,30 @@
 package helper
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 
 	"scuro/internal/sandbox"
 	"scuro/internal/vm"
 )
+
+// kvmGid returns the group that lets a VM open the KVM device. All WSL2
+// distributions share the files in /dev, and each gives the device to its own
+// kvm group, so the group can change under a running host. The number can mean
+// another group here. In the sandbox that is safe, because nothing else there
+// belongs to a group of the host.
+func kvmGid(dev string, configured int) int {
+	st, err := os.Stat(dev)
+	if err != nil || st.Mode()&os.ModeCharDevice == 0 || st.Mode().Perm()&0o060 != 0o060 {
+		return configured
+	}
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok && sys.Uid == 0 && sys.Gid != 0 {
+		return int(sys.Gid)
+	}
+	return configured
+}
 
 // sandboxSpec moves every host path in c to its place inside the QEMU
 // sandbox (see package sandbox) and returns the spec that puts the files
@@ -18,7 +36,7 @@ func (s *Server) sandboxSpec(c *vm.Config, r *running, uid int) *sandbox.Spec {
 		Sysfs:   len(c.GPUs) > 0,
 		UID:     uid,
 		GID:     uid,
-		Groups:  []int{s.cfg.KVMGid},
+		Groups:  []int{kvmGid(s.cfg.DevKVM, s.cfg.KVMGid)},
 	}
 	ro := func(src, dst string) string {
 		sp.Binds = append(sp.Binds, sandbox.Bind{Src: src, Dst: dst})

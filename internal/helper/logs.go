@@ -52,7 +52,21 @@ func (s *Server) consoleBoot(name string) (boot consoleBoot, live bool) {
 // The log is written by the guest, so it is untrusted: control characters
 // (terminal escape sequences included) are replaced before it is returned.
 func (s *Server) consoleTail(name string, lines int) (string, error) {
-	f, size, err := s.openConsole(name)
+	text, err := s.logTail(name, consoleExt, lines)
+	if text != "" || err != nil {
+		return text, err
+	}
+	// Nothing ran in the VM. If QEMU could not start it, QEMU said why.
+	text, err = s.logTail(name, qemuLogExt, lines)
+	if err != nil {
+		return "", nil
+	}
+	return text, nil
+}
+
+// logTail returns the last lines of one of the logs of name.
+func (s *Server) logTail(name, ext string, lines int) (string, error) {
+	f, size, err := s.openLog(name, ext)
 	if err != nil {
 		return "", err
 	}
@@ -83,7 +97,7 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 	if !first && owner != 0 && owner != boot.owner {
 		return "", nil, fmt.Errorf("helper: %s belongs to another user", name)
 	}
-	f, size, err := s.openConsole(name)
+	f, size, err := s.openLog(name, consoleExt)
 	if err != nil {
 		return "", nil, err
 	}
@@ -121,12 +135,12 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 	return text, next, nil
 }
 
-// openConsole opens the console log of name for reading.
-func (s *Server) openConsole(name string) (f *os.File, size int64, err error) {
+// openLog opens the console log or the QEMU log of name for reading.
+func (s *Server) openLog(name, ext string) (f *os.File, size int64, err error) {
 	if !policy.ValidName(name) {
 		return nil, 0, fmt.Errorf("helper: bad VM name %q", name)
 	}
-	f, err = os.OpenFile(filepath.Join(s.cfg.LogDir, name+consoleExt), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err = os.OpenFile(filepath.Join(s.cfg.LogDir, name+ext), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, 0, fmt.Errorf("helper: no console log for %q", name)
 	}
