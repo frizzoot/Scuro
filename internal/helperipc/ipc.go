@@ -302,8 +302,8 @@ type Request struct {
 	// Logs: how many lines from the end (default 40, at most MaxLogLines)
 	Lines int `json:"lines,omitempty"`
 	// Follow asks Logs for what comes next: the text after this position. An
-	// empty position asks for the last lines and where to go on. The helper
-	// needs Owner with a position, 0 for a caller who may read every log.
+	// empty position asks for the last lines and where to go on. Logs
+	// needs Owner, 0 for a caller who may read every log.
 	Follow *LogPosition `json:"follow,omitempty"`
 	// Forward: the port in the VM named by Name
 	Port int `json:"port,omitempty"`

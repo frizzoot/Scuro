@@ -377,3 +377,51 @@ func TestKVMGroup(t *testing.T) {
 		}
 	}
 }
+
+// Logs outlive their VM. Another user can create one with the same name, and
+// must not read what the first one wrote.
+func TestLogsStayWithTheirOwner(t *testing.T) {
+	s := testServer(t)
+	s.cfg.LogDir = t.TempDir()
+	write := func(ext, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(s.cfg.LogDir, "web"+ext), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(owner int, follow bool) helperipc.Response {
+		req := helperipc.Request{Op: helperipc.OpLogs, Name: "web", Owner: owner}
+		if follow {
+			req.Follow = &helperipc.LogPosition{}
+		}
+		return s.Do(req)
+	}
+	write(consoleExt, "secret\n")
+	if r := read(1002, false); r.Log != "secret\n" {
+		t.Errorf("a log without a record: %+v", r)
+	}
+	if err := s.recordLogOwner("web", 1001); err != nil {
+		t.Fatal(err)
+	}
+	for _, follow := range []bool{false, true} {
+		for owner, may := range map[int]bool{0: true, 1001: true, 1002: false, 100: false} {
+			if r := read(owner, follow); (r.Error == "") != may || (r.Log == "secret\n") != may {
+				t.Errorf("owner %d, follow %v: %+v", owner, follow, r)
+			}
+		}
+	}
+	// A record that was not written completely names nobody.
+	write(logOwnerExt, "")
+	if r := read(1001, false); r.Error == "" {
+		t.Errorf("an empty record: %+v", r)
+	}
+	if err := s.recordLogOwner("web", 1002); err != nil {
+		t.Fatal(err)
+	}
+	if r := read(1002, false); r.Error != "" {
+		t.Error(r.Error)
+	}
+	if r := s.Do(helperipc.Request{Op: helperipc.OpLogs, Name: "../web", Owner: 1001}); r.Error == "" {
+		t.Error("accepted a path")
+	}
+}

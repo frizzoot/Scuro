@@ -123,6 +123,11 @@ func TestLogsPassesOnlyLogFields(t *testing.T) {
 	if want := (helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Lines: 5}); h.last.Op != want.Op || h.last.Name != want.Name || h.last.Lines != want.Lines || h.last.Policy != "" || h.last.Image != "" {
 		t.Fatalf("helper got %+v", h.last)
 	}
+	// The helper compares the owner with that of the log.
+	h.last = helperipc.Request{}
+	if d.DoAs(0, helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Owner: 7}); h.last.Op != helperipc.OpLogs || h.last.Owner != 0 {
+		t.Fatalf("helper got %+v", h.last)
+	}
 }
 
 // A reader that follows a log asks all the time. It must not wait for a start,
@@ -367,7 +372,7 @@ func TestApplyNetworkOnly(t *testing.T) {
 }
 
 func TestOwnersGateStopLogsApplyForward(t *testing.T) {
-	d, _ := newD()
+	d, h := newD()
 	const alice, bob = 1001, 1002
 	if r := d.DoAs(alice, helperipc.Request{Op: helperipc.OpStart, Policy: pol, Image: "base"}); r.Error != "" {
 		t.Fatal(r.Error)
@@ -394,6 +399,11 @@ func TestOwnersGateStopLogsApplyForward(t *testing.T) {
 	// The owner and root may.
 	if r := d.DoAs(alice, helperipc.Request{Op: helperipc.OpApply, Policy: withNet}); r.Error != "" {
 		t.Errorf("owner apply: %s", r.Error)
+	}
+	for _, follow := range []*helperipc.LogPosition{nil, {}} {
+		if r := d.DoAs(alice, helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Follow: follow}); r.Error != "" || h.last.Owner != alice {
+			t.Errorf("owner logs: %s, helper got %+v", r.Error, h.last)
+		}
 	}
 	if r := d.DoAs(0, helperipc.Request{Op: helperipc.OpLogs, Name: "demo"}); r.Error != "" {
 		t.Errorf("root logs: %s", r.Error)

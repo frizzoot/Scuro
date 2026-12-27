@@ -394,6 +394,11 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	}
 	console := filepath.Join(s.cfg.LogDir, p.Name+consoleExt)
 	os.Remove(console)
+	os.Remove(filepath.Join(s.cfg.LogDir, p.Name+qemuLogExt))
+	// The old logs are gone before the new owner may read.
+	if err = s.recordLogOwner(p.Name, owner); err != nil {
+		return info, err
+	}
 	if err = createOwned(console, uid, 0); err != nil {
 		return info, err
 	}
