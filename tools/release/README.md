@@ -60,7 +60,8 @@ Every item passes on the release revision, or the candidate is not built.
 
 1. Put the release version in `VERSION`, remove "(in development)" from its heading in
    `CHANGELOG.md`, and put its tag in the commands of the guides. `go test ./docs` finds a
-   guide with another tag. Build the [release archive](#build-the-release-archive) from this
+   guide with another tag. For v0.1.0-alpha.2, also replace the commands for the `main` branch in
+   [ARM computers](../../docs/getting-started.md#arm-computers) with a link to the source install. Build the [release archive](#build-the-release-archive) from this
    clean revision.
 2. Install the archive on a fresh KVM host and run the first-run check: install,
    the Debian machine's first start, ssh login and a clean stop. Write the result
