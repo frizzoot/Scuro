@@ -65,6 +65,10 @@ type ConnectRequest struct {
 	// with one TypeCAReply. The agent installs it into the workload's trust
 	// bundle so read_only egress rules can work.
 	CA bool `json:"ca,omitempty"`
+	// NamePlaceholders, with CA, asks for CAReply.Placeholders. Each side refuses a
+	// field that it does not know, so the router sends that list only to an agent
+	// that asks, and an agent asks an older router again without this.
+	NamePlaceholders bool `json:"name_placeholders,omitempty"`
 	// Restart, when set (Host, VM and Port empty), asks the host to start
 	// this VM again from its saved policy and image once it has powered
 	// off: a reboot inside a machine whose root is its vault. The router
@@ -81,9 +85,13 @@ type CAReply struct {
 	Code string `json:"code"`
 	PEM  string `json:"pem,omitempty"`
 	// Env is KEY=VALUE entries for the workload's environment: the
-	// placeholder of each credential-swap secret in the VM's policy. Left out
-	// for a VM with no secrets.
+	// placeholder of each credential-swap secret in the VM's policy, and the
+	// real value of each verify secret. Left out for a VM with no secrets.
 	Env []string `json:"env,omitempty"`
+	// Placeholders names the variables in Env that hold a placeholder and not a
+	// real value. Only the router knows this: a real value can look the same. Sent
+	// only for ConnectRequest.NamePlaceholders.
+	Placeholders []string `json:"placeholders,omitempty"`
 	// Swaps are the credential swaps the guest's own agent makes in plain
 	// HTTP requests to other VMs, which the router cannot read because they
 	// are encrypted end to end. The agent keeps these values; the workload

@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -561,7 +560,7 @@ func MachineTrust() error {
 	if len(ca) > 0 {
 		TrustEnv = append(TrustEnv, "NODE_EXTRA_CA_CERTS="+filepath.Join(TrustDir, inspectCAName))
 	}
-	return nil
+	return writeSessionEnv(filepath.Join(TrustDir, sessionEnvFile), SessionEnv, TrustEnv)
 }
 
 // startMachine starts the first program of a machine whose root is its vault:
@@ -574,9 +573,6 @@ func startMachine(w *Workload) (<-chan syscall.WaitStatus, error) {
 	env := append([]string{systemPath, "HOME=/root"}, ProxyEnv...)
 	env = append(env, TrustEnv...)
 	env = append(env, SecretEnv...)
-	if line := sessionEnv(slices.Concat(ProxyEnv, TrustEnv), SecretEnv); line != "" {
-		env = append(env, sessionEnvName+"="+line)
-	}
 	env = append(env, w.Env...)
 	cmd := &exec.Cmd{
 		Path: w.Argv[0], Args: w.Argv, Env: env, Dir: dir,

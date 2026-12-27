@@ -60,6 +60,11 @@ func (r *Router) serveCA(c net.Conn, vm *VM, req proto.ConnectRequest) {
 				rep.Code = proto.CodeDenied
 			} else {
 				rep.Env, rep.Swaps = env, swaps
+				for _, s := range vm.Policy.Network.Secrets {
+					if req.NamePlaceholders && !s.Verify {
+						rep.Placeholders = append(rep.Placeholders, s.Env)
+					}
+				}
 				for _, lp := range vm.Policy.Network.LocalPorts {
 					rep.Ports = append(rep.Ports, proto.LocalPort{Local: lp.Local, VM: lp.To, Port: lp.Port})
 				}

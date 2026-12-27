@@ -270,6 +270,33 @@ func TestGuestSecretsVMSwapAndVerify(t *testing.T) {
 	}
 }
 
+// Only the router knows which variable has a placeholder, because a real value can look
+// the same. It says so only to an agent that asks: an older one refuses the field.
+func TestCAReplyNamesPlaceholders(t *testing.T) {
+	for _, ask := range []bool{true, false} {
+		h := newSwap(t)
+		h.vm.Policy.Network.Secrets = []policy.SecretRule{
+			{Name: "gh", Env: "WEB", Hosts: []string{"example.com"}, Header: "Authorization"},
+			{Name: "gh", Env: "LLM", Hosts: []string{"srv.scuro"}, Header: "Authorization"},
+			{Name: "key", Env: "OWN", Verify: true},
+		}
+		h.r.Secrets = fakeSecrets{vals: map[string]string{"gh": "x", "key": "scuro-0123456789abcdef0123456789abcdef"}, owner: 1005}
+		a, b := net.Pipe()
+		go h.r.serveCA(b, h.vm, proto.ConnectRequest{CA: true, NamePlaceholders: ask})
+		var rep proto.CAReply
+		if err := proto.Read(a, proto.TypeCAReply, &rep); err != nil || rep.Code != proto.CodeOK {
+			t.Fatalf("%+v, %v", rep, err)
+		}
+		want := ""
+		if ask {
+			want = "WEB LLM"
+		}
+		if got := strings.Join(rep.Placeholders, " "); got != want || len(rep.Env) != 3 {
+			t.Errorf("asked %v: names %q, want %q, %d variables", ask, got, want, len(rep.Env))
+		}
+	}
+}
+
 func TestSwapRefusesSecretInHeaderName(t *testing.T) {
 	h := newSwap(t)
 	ph := h.vm.Placeholders()

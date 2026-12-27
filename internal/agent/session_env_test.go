@@ -1,40 +1,70 @@
 package agent
 
 import (
+	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"scuro/internal/proto"
 )
 
-const testPlaceholder = "TOK=scuro-0123456789abcdef0123456789abcdef"
+const (
+	testToken = "TOK=scuro-0123456789abcdef0123456789abcdef"
+	testLLM   = "LLM=scuro-fedcba9876543210fedcba9876543210"
+	// The real value of a verify rule that looks like a placeholder.
+	testOwn = "OWN=scuro-00000000000000000000000000000000"
+)
 
-func TestSessionEnv(t *testing.T) {
-	base := slices.Concat(ProxyEnv, []string{"GIT_SSL_CAINFO=/run/scuro-ca/ca-bundle.pem", "BAD=a b", "BAD2=\"x"})
+func TestFetchSessionEnv(t *testing.T) {
+	env := []string{testToken, testOwn, "KEY=real", testLLM}
 	for _, c := range []struct {
-		name    string
-		secrets []string
-		want    string
+		name  string
+		older bool // the router of v0.1.0-alpha.1
+		names []string
+		want  []string
 	}{
-		{"no secret", nil, ""},
-		{"only a real value of a verify rule", []string{"KEY=real-value"}, ""},
-		{"a real value stays out", []string{testPlaceholder, "KEY=real-value", "KEY2=scuro-real"},
-			strings.Join(ProxyEnv, " ") + " GIT_SSL_CAINFO=/run/scuro-ca/ca-bundle.pem " + testPlaceholder},
+		{"placeholders only", false, []string{"TOK", "LLM"}, []string{testToken, testLLM}},
+		{"a name with another value", false, []string{"KEY"}, nil},
+		{"none", false, nil, nil},
+		{"older router", true, []string{"TOK"}, nil},
 	} {
-		if got := sessionEnv(base, c.secrets); got != c.want {
-			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		SessionEnv = []string{"OLD=1"}
+		_, got, _, err := FetchInspectCA(func() (net.Conn, error) {
+			a, b := net.Pipe()
+			go func() {
+				defer b.Close()
+				var req proto.ConnectRequest
+				if proto.Read(b, proto.TypeConnectRequest, &req) != nil || !req.CA {
+					return
+				}
+				if c.older && req.NamePlaceholders {
+					proto.Write(b, proto.TypeConnectReply, proto.ConnectReply{Code: proto.CodeBadRequest})
+					return
+				}
+				rep := proto.CAReply{Code: proto.CodeOK, PEM: "PEM", Env: env}
+				if req.NamePlaceholders {
+					rep.Placeholders = c.names
+				}
+				proto.Write(b, proto.TypeCAReply, rep)
+			}()
+			return a, nil
+		})
+		if err != nil || !slices.Equal(got, env) {
+			t.Fatalf("%s: %d variables for the workload, %v", c.name, len(got), err)
+		}
+		if !slices.Equal(SessionEnv, c.want) {
+			t.Errorf("%s: %d variables for sessions, want %d", c.name, len(SessionEnv), len(c.want))
 		}
 	}
-	for _, e := range ProxyEnv {
-		if !plainEnv.MatchString(e) {
-			t.Errorf("%s would be left out", e)
-		}
-	}
+	SessionEnv = nil
 }
 
-// The first program of the Debian machine gives the line to sshd as one argument,
-// and starts sshd as before without it.
+// The first program of the Debian machine adds the file to the SetEnv that sshd already
+// has, and starts sshd as before without the file.
 func TestDebianWorkloadSessionEnv(t *testing.T) {
 	w, err := LoadWorkload("../../images/debian/workload.json")
 	if err != nil {
@@ -44,23 +74,52 @@ func TestDebianWorkloadSessionEnv(t *testing.T) {
 		t.Fatalf("argv %q", w.Argv)
 	}
 	dir := t.TempDir()
-	sshd := dir + "/sshd"
-	if err := os.WriteFile(sshd, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755); err != nil {
+	sshd, file := filepath.Join(dir, "sshd"), filepath.Join(dir, sessionEnvFile)
+	fake := `#!/bin/sh
+if [ "$1" = -T ]; then
+	[ ! -e "$0.broken" ] || exit 1
+	printf '%s\n' 'port 22' 'setenv https_proxy=http://127.0.0.1:3128' 'setenv MINE=a "b" c\d' 'usepam yes'
+	exit
+fi
+printf '<%s>' "$@"
+`
+	if err := os.WriteFile(sshd, []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	script := strings.NewReplacer("/run/sshd", dir+"/run", "/usr/sbin/sshd", sshd).Replace(w.Argv[2])
-	for line, want := range map[string]string{
-		"":                       "-D\n-e\n",
-		"A=b " + testPlaceholder: "-D\n-e\n-o\nSetEnv=A=b " + testPlaceholder + "\n",
-	} {
+	if !strings.Contains(w.Argv[2], filepath.Join(TrustDir, sessionEnvFile)) {
+		t.Fatalf("the workload does not read %s", sessionEnvFile)
+	}
+	script := strings.NewReplacer("/run/sshd", dir+"/run", "/usr/sbin/sshd", sshd, filepath.Join(TrustDir, sessionEnvFile), file).Replace(w.Argv[2])
+	run := func() string {
 		cmd := exec.Command("/bin/sh", "-c", script)
-		cmd.Env = []string{"PATH=/usr/bin:/bin"}
-		if line != "" {
-			cmd.Env = append(cmd.Env, sessionEnvName+"="+line)
-		}
+		// A policy can name a variable like this. It must not reach the command.
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "SCURO_SESSION_ENV=real", "f=real", "c=real"}
 		out, err := cmd.CombinedOutput()
-		if err != nil || string(out) != want {
-			t.Errorf("%q: got %q, %v, want %q", line, out, err, want)
+		if err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+		return string(out)
+	}
+	check := func(what string, held, trust []string, want string) {
+		t.Helper()
+		if err := writeSessionEnv(file, held, trust); err != nil {
+			t.Fatal(err)
+		}
+		if got := run(); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", what, got, want)
 		}
 	}
+	node := "NODE_EXTRA_CA_CERTS=/run/scuro-ca/inspect-ca.pem"
+	check("no secret", nil, []string{node}, "<-D><-e>")
+	check("two secrets", []string{testToken, testLLM}, []string{"CURL_CA_BUNDLE=/x", node},
+		`<-D><-e><-o><SetEnv=`+testToken+" "+testLLM+" "+node+` "https_proxy=http://127.0.0.1:3128" "MINE=a \"b\" c\\d" >`)
+	if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("file: %v, %v", st, err)
+	}
+	if err := os.WriteFile(sshd+".broken", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check("sshd cannot show its settings", []string{testToken}, nil, "<-D><-e>")
+	os.Remove(sshd + ".broken")
+	check("the secrets are gone", nil, nil, "<-D><-e>")
 }
