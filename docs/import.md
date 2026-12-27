@@ -28,7 +28,7 @@ entrypoint or command: this example starts Python's default command, and importi
 
 What you need:
 
-- A `linux/amd64` Docker save or OCI layout archive with one platform. Registry pulls, multi-platform images and
+- A Docker save or OCI layout archive with one platform: `linux/amd64`, or `linux/arm64` on an ARM host. Registry pulls, multi-platform images and
   zstd-compressed layers are not supported.
 - The installed guest agent, which comes with Scuro and sits next to the `scuro` program. In a Scuro source or release
   folder (or with `-root DIR`) the importer builds a matching agent there instead. Without either, the import builds
@@ -402,7 +402,7 @@ If it finds none, the VM was not started by Scuro, so the guest agent does nothi
 
 ## Limits
 
-- Linux x86-64 hosts. The guest can be any OS that boots with SeaBIOS or OVMF. Secure Boot is off, because it needs
+- Linux x86-64 hosts. An ARM host can import containers, but no VM disks. The guest can be any OS that boots with SeaBIOS or OVMF. Secure Boot is off, because it needs
   SMM, which the minimal machine does not have.
 - One disk per imported VM: the boot disk. Each other disk is named in a warning and not carried over.
 - The VM's disk is a plain file in `/var/lib/scuro/disks/NAME/`. It is not encrypted by Scuro and not backed up. Use

@@ -1,8 +1,8 @@
 # Security policy
 
-During alpha development, the maintainer applies security fixes to `main`. The first public alpha is a CPU release for the Debian machine. See the [release notes](https://github.com/frizzoot/Scuro/releases) for qualified host versions.
+During alpha development, only the newest release gets security fixes. A fix goes to `main` and into a new release. To get it, [upgrade](docs/upgrade.md). The first public alpha is a CPU release for the Debian machine. See the [release notes](https://github.com/frizzoot/Scuro/releases) for qualified host versions.
 
-WSL2 CPU operation is experimental. GPU passthrough supports only [NVIDIA GPUs of the Turing generation or newer](docs/gpu.md#supported-gpus) and requires a separate guest kernel and driver. GPU memory wipe guarantees apply to specific single-GPU configurations.
+CPU operation on WSL2 and on 64-bit ARM is experimental. GPU passthrough supports only [NVIDIA GPUs of the Turing generation or newer](docs/gpu.md#supported-gpus) and requires a separate guest kernel and driver. GPU memory wipe guarantees apply to specific single-GPU configurations.
 
 ## Report a vulnerability
 

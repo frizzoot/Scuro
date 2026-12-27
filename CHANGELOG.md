@@ -4,6 +4,10 @@
 
 - The source install uses the newest release. The `main` branch has the unfinished next
   version, and `scuro version` says so with `-dev`.
+- CPU VMs run on 64-bit ARM Linux, such as a Raspberry Pi 5 with Ubuntu 24.04. This is
+  experimental and needs an install from source. GPUs and imported disks do not work there.
+  See [ARM computers](docs/getting-started.md#arm-computers).
+- Only the newest release gets security fixes.
 - A policy can give a VM full Internet: `"host": "*"` with `"access": "full"`, or
   `scuro policy new NAME -network web-full`. The VM can then send data to any public site,
   and Scuro says so wherever it shows the policy. It is never a default. The local

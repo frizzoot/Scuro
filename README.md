@@ -68,7 +68,7 @@ If you grant permission, they can start and use VMs under saved policies.
 
 ## Quick start
 
-The first public alpha targets CPU-only Debian VMs on x86-64 Linux hosts. Check the [host requirements](docs/getting-started.md#what-you-need)
+The first public alpha targets CPU-only Debian VMs on x86-64 Linux hosts. On 64-bit ARM, [install from source](docs/getting-started.md#arm-computers). Check the [host requirements](docs/getting-started.md#what-you-need)
 before you install.
 
 ### Install a signed release
@@ -127,8 +127,8 @@ preview removal, then `scuro uninstall`. [Uninstall](docs/getting-started.md#uni
 ## Host platforms
 
 Use an x86-64 Linux host with hardware virtualization, `/dev/kvm`, systemd, cgroup v2,
-and nftables. Ubuntu 26.04 is the reference host. CPU guest boot is experimental on
-Windows 11 with WSL2. [Host requirements](docs/getting-started.md#what-you-need) ·
+and nftables. Ubuntu 26.04 is the reference host. CPU VMs are experimental on
+Windows 11 with WSL2, and on [64-bit ARM Linux](docs/getting-started.md#arm-computers) such as a Raspberry Pi 5. [Host requirements](docs/getting-started.md#what-you-need) ·
 [WSL2 requirements](docs/getting-started.md#windows-with-wsl2)
 
 CPU VMs do not use the GPU, so they run on a host with any graphics card or none. GPU

@@ -1,7 +1,7 @@
 # Scuro features and potential uses
 
 Scuro is a lightweight, security-focused microVM engine for Linux. It brings virtual machine management, network isolation, encrypted storage and access control together in a single system.
-Each x86-64 Linux microVM has a name, an owner, and a policy. A guest with the Scuro guest agent reaches permitted services through the policy router.
+Each Linux microVM has a name, an owner, and a policy. A guest with the Scuro guest agent reaches permitted services through the policy router.
 
 You trust the host administrators, the hypervisor, and the approved publishers. Ubuntu 26.04 is the reference host. Check the [release notes](https://github.com/frizzoot/Scuro/releases) for qualified host versions. WSL2 and GPU passthrough are experimental.
 
@@ -17,7 +17,7 @@ The guest profile determines which protections a VM can use.
 |---|---|
 | Prebuilt CPU distribution | Debian, RPM and Arch package builders bundle the Scuro programs, signed CPU kernel, signed Debian bootstrap image and Debian policy. The standalone CPU archive includes an installer and uninstaller. The uninstaller keeps saved data by default. [Packages][packages] |
 | Source installation | Clone Scuro and run the installer as the intended user. On a fresh host it builds the programs, compiles and signs the CPU guest kernel, builds the Debian image and installs host services. An independently trusted signed kernel bundle can be supplied. The separate optional image named `base` is built explicitly. [Getting started][start] |
-| Host integration | KVM on x86-64 Linux, systemd services, cgroup v2 and nftables. Installer preflight, `scuro doctor`, kernel verification and package/source upgrade guards help identify host and upgrade problems. WSL2 CPU operation needs a suitable Windows/WSL kernel and nested KVM. [Host compatibility][distros] |
+| Host integration | KVM on x86-64 Linux, and on [64-bit ARM](getting-started.md#arm-computers) for CPU VMs, systemd services, cgroup v2 and nftables. Installer preflight, `scuro doctor`, kernel verification and package/source upgrade guards help identify host and upgrade problems. WSL2 CPU operation needs a suitable Windows/WSL kernel and nested KVM. [Host compatibility][distros] |
 | Native workload image | A Scuro kernel and PID 1 guest agent start the configured program as a restricted user over a dm-verity-verified read-only root. The workload may receive scratch, a persistent vault or signed data volumes. [Guest profiles][arch] |
 | Persistent Debian machine | A signed bootstrap installs Debian into an encrypted vault on first boot. The operator logs in over a policy-granted host SSH route with their SSH key and administers a writable guest. `scuro create -connect Debian`, or Create and Connect in the dashboard, creates the VM and logs in to the boot it started. First boot needs access to Debian archives. [Debian][debian] |
 | Optional workload environments | Build Base for a short network check, Workbench for command execution and file processing, or specialized application and GPU images with the relevant prerequisites. [Image guide][images] |
@@ -43,7 +43,7 @@ The guest profile determines which protections a VM can use.
 
 - **Image construction and trust.** Build package-based images from specs, workloads and pinned snapshots. Sign manifests, scope publisher keys by name, pin expected artifacts, check kernel/root hashes, and enforce release floors. Inspect, sign, remove or prune images, transfer a signed native image over SSH, and recover or reconcile interrupted publication. [Images][images]
 - **Managed kernels.** Build, sign, verify, inspect and select CPU or optional GPU kernel releases. Retained generations and rollback checks support controlled updates. The GPU path requires matching driver modules and a signed driver volume where applicable. [Kernels][kernel] · [GPU guide][gpu]
-- **Container application import.** Convert a supported single-platform linux/amd64 Docker-save or OCI-layout archive into a signed native image with a VM policy. Explicit writable directories can be seeded onto scratch. Registry pulls, multi-platform images and zstd layers are outside this import path. [Import guide][import]
+- **Container application import.** Convert a supported single-platform Docker-save or OCI-layout archive into a signed native image with a VM policy. Explicit writable directories can be seeded onto scratch. Registry pulls, multi-platform images and zstd layers are outside this import path. [Import guide][import]
 - **Existing VM import.** Import supported disk formats, libvirt definitions or supported QEMU descriptions into a VM with its own disk copy and console. An agentless guest has host containment and no network. A compatible imported Linux guest can add the guest agent for mediated connectivity, forwarding, health and clean stop. Its own mutable OS and kernel retain their original trust model. [Import guide][import]
 - **Measured boot.** A supported guest can enroll a virtual TPM key. `scuro attest` verifies a fresh quote and compares boot measurements with the signed image. The host runs the virtual TPM. The currently displayed policy digest is separate from the TPM-signed measurements. [Boot trust][boot]
 
