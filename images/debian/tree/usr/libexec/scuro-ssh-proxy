@@ -1,19 +1,85 @@
-#!/bin/bash
+#!/usr/bin/env -S LC_ALL=C perl
 # scuro-ssh-proxy HOST PORT: connect ssh to HOST through the proxy of the Scuro
-# agent. /etc/ssh/ssh_config.d/50-scuro.conf uses it.
-fail() { printf 'scuro: %s\n' "$*" >&2; exit 1; }
-[ $# -eq 2 ] || fail "usage: scuro-ssh-proxy HOST PORT"
-host=$1
-case $host in *:*) host="[$host]" ;; esac
-exec 3<>/dev/tcp/127.0.0.1/3128 || fail "The proxy of the Scuro agent does not answer"
-printf 'CONNECT %s:%s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$host" "$2" "$host" "$2" >&3
-IFS= read -r -t 60 status <&3 || fail "No answer about $1 port $2"
-while IFS= read -r -t 60 line <&3 && [ "${line%$'\r'}" ]; do :; done
-case $status in
-  'HTTP/1.'?' 200'*) ;;
-  *) fail "No connection to $1 port $2. The policy of this machine does not allow it, or the site does not answer" ;;
-esac
-# When the server ends the connection, ssh must see the end of standard output, so
-# only the first cat may hold it.
-cat <&3 &
-exec cat >&3
+# agent. /etc/ssh/ssh_config.d/50-scuro.conf uses it. Perl is in every Debian system,
+# and unlike a shell it can end one direction of a connection.
+use strict;
+use warnings;
+use Socket;
+
+my $answer_limit = 60;    # seconds for the answer of the proxy
+my $drain_limit  = 30;    # seconds without data, after ssh has ended its side
+
+sub fail { print STDERR "scuro: @_\n"; exit 1 }
+
+@ARGV == 2 or fail('usage: scuro-ssh-proxy HOST PORT');
+my ( $host, $port ) = @ARGV;
+$host =~ /\A[A-Za-z0-9._:%-]+\z/ && $port =~ /\A[0-9]{1,5}\z/ or fail('Wrong host or port');
+
+socket( my $sock, PF_INET, SOCK_STREAM, 0 ) or fail("No socket: $!");
+connect( $sock, sockaddr_in( 3128, INADDR_LOOPBACK ) )
+  or fail('The proxy of the Scuro agent does not answer');
+
+sub send_all {
+    my ( $to, $data ) = @_;
+    while ( length $data ) {
+        my $n = syswrite( $to, $data );
+        if ( !defined $n ) { next if $!{EINTR}; return 0 }
+        substr( $data, 0, $n ) = '';
+    }
+    return 1;
+}
+
+my $to = $host =~ /:/ ? "[$host]:$port" : "$host:$port";
+local $SIG{ALRM} = sub { fail("No answer about $host port $port") };
+alarm $answer_limit;
+send_all( $sock, "CONNECT $to HTTP/1.1\r\nHost: $to\r\n\r\n" );
+
+# One byte at a time: the first data of the server can come right after the answer.
+my $head = '';
+while ( $head !~ /\r?\n\r?\n\z/ && length $head < 16384 ) {
+    my $n = sysread( $sock, $head, 1, length $head );
+    next if !defined $n && $!{EINTR};
+    last if !$n;
+}
+alarm 0;
+$head =~ m{\AHTTP/1\.[01] 200\b.*\n\r?\n\z}s
+  or fail("No connection to $host port $port. The policy of this machine does not allow it, or the site does not answer");
+
+# This process copies from the server to ssh, a second one from ssh to the server.
+my $sender;
+my $ended = 0;
+sub finish {
+    $SIG{CHLD} = 'DEFAULT';
+    if ( $sender && !$ended ) { kill 'TERM', $sender; waitpid $sender, 0 }
+    exit $_[0];
+}
+$SIG{CHLD} = sub {
+    if ( $sender && !$ended && waitpid( $sender, 1 ) == $sender ) { $ended = 1; alarm $drain_limit }
+};
+$SIG{ALRM} = sub { finish(0) };
+$SIG{$_} = sub { finish(1) } for qw(HUP INT TERM PIPE);
+
+$sender = fork;
+defined $sender or fail("No process: $!");
+if ( !$sender ) {
+    $SIG{$_} = 'DEFAULT' for qw(ALRM CHLD HUP INT TERM PIPE);
+    close STDOUT;
+    copy( \*STDIN, $sock );
+    shutdown( $sock, 1 );    # the server sees the end, and can still answer
+    exit 0;
+}
+$SIG{CHLD}->();    # it can end before its number is known here
+close STDIN;
+copy( $sock, \*STDOUT );
+finish(0);
+
+sub copy {
+    my ( $from, $dst ) = @_;
+    while (1) {
+        my $n = sysread( $from, my $data, 65536 );
+        next if !defined $n && $!{EINTR};
+        return if !$n;
+        send_all( $dst, $data ) or return;
+        alarm $drain_limit if $ended;
+    }
+}

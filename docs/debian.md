@@ -50,12 +50,12 @@ clients (curl, Python requests, Git, Cargo) at its CA bundle, for login shells a
 `-allow-full github.com:22` or `-network web-full`. The settings are in `/etc/ssh/ssh_config.d/50-scuro.conf`.
 
 A machine that was installed with Scuro v0.1.0-alpha.1 does not have this file, because its system is in its vault. Add
-the same setting there:
+the same setting there, once. `ssh` uses the first value that it finds, so settings of your own in `~/.ssh/config` for
+one site stay valid:
 
 ```sh
 sudo apt install netcat-openbsd
-mkdir -p ~/.ssh
-printf 'Host *\n  ProxyCommand nc -X connect -x 127.0.0.1:3128 %%h %%p\n' >> ~/.ssh/config
+printf 'Host * !localhost !127.0.0.1 !::1\n  ProxyCommand nc -X connect -x 127.0.0.1:3128 %%h %%p\n' | sudo tee /etc/ssh/ssh_config.d/50-scuro.conf
 ```
 
 ## The account

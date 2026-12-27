@@ -521,7 +521,12 @@ func (b *Builder) buildSystem(r *Resolved) error {
 		}
 	}
 	if r.SystemTree != "" {
-		if err := b.Run.Run(Cmd{Argv: []string{"cp", "-R", r.SystemTree, filepath.Join(sys, systemlist.TreeDir)}}); err != nil {
+		tree := filepath.Join(sys, systemlist.TreeDir)
+		// -p keeps the modes of the source, whatever the umask of the build is.
+		if err := b.Run.Run(Cmd{Argv: []string{"cp", "-R", "-p", r.SystemTree, tree}}); err != nil {
+			return err
+		}
+		if err := publicTreeModes(tree); err != nil {
 			return err
 		}
 	}
@@ -533,6 +538,56 @@ func (b *Builder) buildSystem(r *Resolved) error {
 		return err
 	}
 	return b.assemble(stage, s.Name, r.Kernel, inventory)
+}
+
+// publicTreeDirs are the folders of a tree whose files each user of the machine
+// needs: programs, and settings of programs that run as that user.
+var publicTreeDirs = []string{"etc/profile.d", "etc/ssh/ssh_config.d", "usr/bin", "usr/libexec", "usr/sbin"}
+
+// publicTreeModes makes these files readable for everyone, and programs executable. A
+// checkout that was made with a private umask has them for its owner only. All other
+// files keep their modes, because a tree can have private ones.
+func publicTreeModes(tree string) error {
+	for _, dir := range publicTreeDirs {
+		root := filepath.Join(tree, dir)
+		if st, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		} else if !st.IsDir() {
+			return fmt.Errorf("tree: %s is not a directory", dir)
+		}
+		for p := filepath.Dir(root); len(p) >= len(tree); p = filepath.Dir(p) {
+			if err := os.Chmod(p, 0o755); err != nil {
+				return err
+			}
+		}
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				// Before the walk reads it.
+				return os.Chmod(p, 0o755)
+			}
+			if !d.Type().IsRegular() {
+				return nil
+			}
+			st, err := d.Info()
+			if err != nil {
+				return err
+			}
+			mode := os.FileMode(0o644)
+			if st.Mode()&0o100 != 0 {
+				mode = 0o755
+			}
+			return os.Chmod(p, mode)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func bootstrapInventory(list *SystemList, inputs []string) ([]byte, error) {
