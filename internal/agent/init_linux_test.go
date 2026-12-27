@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -30,6 +32,44 @@ func inReaperProcess(t *testing.T) bool {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	return false
+}
+
+// reapedOutput is cmd.CombinedOutput while Reap runs, which would otherwise
+// collect cmd before its own Wait does. A file takes any amount of output, also
+// when nobody reads it before cmd ends.
+func reapedOutput(cmd *exec.Cmd) ([]byte, error) {
+	f, err := os.CreateTemp("", "scuro-test-output-")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := os.Remove(f.Name()); err != nil {
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = f, f
+	if err = runChildFor(cmd, 30*time.Second); err != nil {
+		err = fmt.Errorf("%s: %w", cmd.Path, err)
+	}
+	// The child wrote through the same file offset.
+	if _, seekErr := f.Seek(0, io.SeekStart); seekErr != nil {
+		return nil, errors.Join(err, seekErr)
+	}
+	out, readErr := io.ReadAll(f)
+	return out, errors.Join(err, readErr)
+}
+
+func TestReapedOutput(t *testing.T) {
+	if !inReaperProcess(t) {
+		return
+	}
+	// More than a pipe holds.
+	out, err := reapedOutput(exec.Command("/bin/sh", "-c", "head -c 1048576 /dev/zero; echo end >&2"))
+	if err != nil || len(out) != 1048576+4 || string(out[1048576:]) != "end\n" {
+		t.Errorf("%d bytes, %v", len(out), err)
+	}
+	if out, err := reapedOutput(exec.Command("/bin/sh", "-c", "echo no; exit 3")); err == nil || string(out) != "no\n" {
+		t.Errorf("%q %v", out, err)
+	}
 }
 
 // childStatus runs a shell command as the agent runs its children.
