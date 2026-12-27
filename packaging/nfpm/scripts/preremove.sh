@@ -18,4 +18,5 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl disable --now scuro-firewall-refresh.path scuro scuro-helper scuro-firewall
 fi
 if [ -d /run/scuro-upgrade-package ]; then rmdir /run/scuro-upgrade-package; fi
+rm -f /var/lib/scuro/install-unfinished
 exit 0

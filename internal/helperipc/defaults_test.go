@@ -15,6 +15,7 @@ func TestHostChange(t *testing.T) {
 		{nil, "", ""},
 		{[]string{PackageMarker}, "run the same install again", "run the same install again"},
 		{[]string{SourceMarker}, "the Scuro installer is not finished", "the Scuro installer is not finished"},
+		{[]string{UnfinishedMarker}, "the last Scuro install did not finish", "the last Scuro install did not finish"},
 		{[]string{PeerSetupMarker}, "peering setting", ""}, // the setup makes this marker itself
 		{[]string{PeerSetupMarker, PackageMarker}, "package install", "package install"},
 	} {

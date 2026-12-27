@@ -93,7 +93,9 @@ them up to date with the new version ([Upgrading](upgrade.md)).
 
 A full disk, a power cut or an interrupted package manager can stop an install in the middle. Then nobody
 knows which files are new, so Scuro starts no VM until the install is complete. `scuro start` and
-`scuro doctor` say "A Scuro package install is not finished". VMs, vaults and settings stay as they are.
+`scuro doctor` say "A Scuro package install is not finished", or "The last Scuro install did not finish"
+after a restart of the host. VMs, vaults and settings stay as they are. When the power goes off before any
+new file is in place, the old version goes on as before.
 
 1. Correct the problem that the package manager printed. For example, free some disk space.
 2. Run the same install command again. On Debian and Ubuntu, `sudo dpkg --configure scuro` is enough if the

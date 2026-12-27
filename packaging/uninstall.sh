@@ -152,6 +152,7 @@ release_guard() {
       printf 'Could not clear the Scuro removal guard at %s. Run the uninstaller again.\n' "$SOURCE_GATE" >&2
       exit 1
     }
+    [ "$status" -ne 0 ] || sudo rm -f /var/lib/scuro/install-unfinished
   elif [ "$REMOVAL_STARTED" -eq 1 ]; then
     printf 'VM starts are blocked while removal is incomplete. Run the uninstaller again.\n' >&2
   fi

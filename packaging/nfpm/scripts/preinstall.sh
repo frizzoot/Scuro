@@ -8,6 +8,7 @@ SYSTEMD_DIR=/run/systemd/system
 SOCKET=/run/scuro/daemon.sock
 GATE=/run/scuro-upgrade-package
 SOURCE_GATE=/run/scuro-upgrade-source
+UNFINISHED=/var/lib/scuro/install-unfinished
 
 fail() { printf 'scuro: %s\n' "$*" >&2; exit 1; }
 
@@ -46,4 +47,11 @@ if [ "$live" -ne 0 ] || [ -S "$SOCKET" ]; then
     printf '%s\n' "$result" >&2
     fail "Cannot confirm that the VMs are stopped and starts are blocked. Stop all VMs, then retry"
   fi
+fi
+
+# A restart clears /run. This mark on the disk outlasts a power cut, so that no VM
+# starts with half of the new files. The post-install step removes it.
+if [ ! -e "$UNFINISHED" ]; then
+  { [ -d /var/lib/scuro ] || mkdir -m 0755 /var/lib/scuro; } && : >"$UNFINISHED" && sync -f "$UNFINISHED" ||
+    fail "Could not write $UNFINISHED. Check the disk"
 fi
