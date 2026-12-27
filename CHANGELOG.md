@@ -30,6 +30,8 @@
 - `scuro vault restore` works for backups of any size. Before, it stopped with a `broken
   pipe` error when the restore took longer than 30 seconds. The backup itself is good: restore
   it with this version. A restore that Scuro refuses now also says why.
+- On Debian, `scuro import-oci`, `scuro build` and `scuro gpu setup` find the tools in
+  `/usr/sbin`. Before, a normal user got the error that `veritysetup` was not found.
 - `scuro vault rm -id ""` is refused, as in `scuro disk rm`.
 - A power cut or a full disk during an install leaves no empty files in `/etc/scuro`.
   The next install repairs a release key that an unfinished first install left empty.
