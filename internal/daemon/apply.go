@@ -297,7 +297,10 @@ func startNetworkLines(a, b *policy.Network) []string {
 	secrets := func(n *policy.Network) map[string]bool {
 		m := map[string]bool{}
 		for _, s := range n.Secrets {
-			k := "secret " + s.Name + " as " + s.Env + " for " + strings.Join(s.Hosts, ", ") + ", header " + s.Header
+			k := "secret " + s.Name + " as " + s.Env
+			if !s.Verify {
+				k += " for " + strings.Join(s.Hosts, ", ") + ", header " + s.Header
+			}
 			if s.Type != "" {
 				k += ", type " + string(s.Type)
 			}

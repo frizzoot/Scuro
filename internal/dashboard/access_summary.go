@@ -130,14 +130,26 @@ func (m *dashModel) accessSummary(pg *detailPage, v helperipc.VMInfo, d *helperi
 	if len(d.Secrets) == 0 {
 		add("Credentials", "None", term.AnsiDim, "")
 	} else {
-		var names, to []string
+		var names, to, held []string
 		for _, s := range d.Secrets {
 			cred, rest, _ := strings.Cut(s, " -> ")
 			hosts, _, _ := strings.Cut(rest, " via ")
 			names = append(names, term.Clean(cred))
-			to = append(to, term.Clean(hosts))
+			toVM := strings.HasSuffix(hosts, policy.VMDomain) && hosts != policy.HostDomain
+			if toVM || strings.HasPrefix(hosts, helperipc.SecretInVM+",") {
+				held = append(held, term.Clean(cred))
+			} else {
+				to = append(to, term.Clean(hosts))
+			}
 		}
-		add("Credentials", strings.Join(names, ", "), "", "Sent to "+strings.Join(to, ", ")+" by the router. The VM never holds them")
+		var note []string
+		if len(to) > 0 {
+			note = append(note, "Sent to "+strings.Join(to, ", ")+" by the router. The VM never holds them")
+		}
+		if len(held) > 0 {
+			note = append(note, "The VM holds the real value of "+strings.Join(held, ", "))
+		}
+		add("Credentials", strings.Join(names, ", "), "", strings.Join(note, ". "))
 	}
 
 	// What changes at the next start, and what is not known.

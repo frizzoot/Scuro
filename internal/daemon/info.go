@@ -195,6 +195,10 @@ func describe(p *policy.Policy, live bool) *helperipc.VMDetail {
 		d.Listen = append(d.Listen, strconv.Itoa(l.Port)+" <- "+strings.Join(l.From, ","))
 	}
 	for _, s := range n.Secrets {
+		if s.Verify {
+			d.Secrets = append(d.Secrets, s.Name+" -> "+helperipc.SecretInVM+", real value in "+s.Env)
+			continue
+		}
 		d.Secrets = append(d.Secrets, s.Name+" -> "+strings.Join(s.Hosts, ",")+" via "+s.Header)
 	}
 	rate := policy.DefaultConnectRate
