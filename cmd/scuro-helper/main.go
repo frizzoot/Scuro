@@ -145,6 +145,7 @@ func main() {
 		cfg.Fit = fit.Current
 	}
 	cfg.CgroupRoot = "/sys/fs/cgroup"
+	cfg.DevKVM = "/dev/kvm"
 	cfg.DevVFIO = "/dev/vfio"
 	cfg.DevVsock = "/dev/vhost-vsock"
 

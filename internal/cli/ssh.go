@@ -225,6 +225,19 @@ func sshPort(name string, explicit int, stderr io.Writer) (port int, stable, ok 
 	return p, v.Console, true
 }
 
+// notRunningHint names the next step for a VM that does not run. The log of a
+// saved VM says why it stopped.
+func notRunningHint(name string) string {
+	if resp, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpList, All: true}); err == nil {
+		for _, v := range resp.VMs {
+			if v.Name == name {
+				return "To see why, run scuro logs " + name + ". To start it, run scuro start " + name
+			}
+		}
+	}
+	return "List running VMs: scuro ps"
+}
+
 // sshVM finds the running VM NAME, printing the error if it is not running.
 func sshVM(name string, stderr io.Writer) (helperipc.VMInfo, bool) {
 	vms, ok := listVMs(stderr)
@@ -236,7 +249,7 @@ func sshVM(name string, stderr io.Writer) (helperipc.VMInfo, bool) {
 			return v, true
 		}
 	}
-	term.UIErr(stderr, name+" is not running", "List running VMs: scuro ps")
+	term.UIErr(stderr, name+" is not running", notRunningHint(name))
 	return helperipc.VMInfo{}, false
 }
 
@@ -553,7 +566,7 @@ func sshCheck(a sshArgs, stdout, stderr io.Writer) int {
 		targets = append(targets, v)
 	}
 	if a.name != "" && len(targets) == 0 {
-		term.UIErr(stderr, a.name+" is not running", "List running VMs: scuro ps")
+		term.UIErr(stderr, a.name+" is not running", notRunningHint(a.name))
 		return 1
 	}
 	if len(targets) == 0 {
