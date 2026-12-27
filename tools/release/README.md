@@ -98,8 +98,9 @@ Every item passes on the release revision, or the candidate is not built.
    Then tag the revision, make a draft release
    from the tag, download its assets, verify them, publish, and verify the download
    again while signed out.
-7. On `main`, put the next version with `-dev` in `VERSION`, such as `v0.1.0-alpha.3-dev`, and
-   add its heading with "(in development)" to `CHANGELOG.md`.
+7. On `main`, add the kernel and the image of the release to `published.txt`. Put the next
+   version with `-dev` in `VERSION`, such as `v0.1.0-alpha.3-dev`, and add its heading with
+   "(in development)" to `CHANGELOG.md`.
 
 ## First-run evidence
 
@@ -148,10 +149,30 @@ sh tools/release/package-release.sh /path/to/qualified-cpu.tar \
   build/images/debian build/scuro-cpu-x86_64.tar.gz
 ```
 
+The kernel and the image have signed [release numbers](#release-numbers) of their own. Give the
+next ones when you sign them:
+
+```sh
+bin/scuro kernel pack -key /path/to/kernel-publisher.key -release N cpu KERNEL CONFIG \
+  > qualified-cpu.tar
+bin/scuro image sign -key /path/to/image-publisher.key -release N -name debian \
+  -dir build/images/debian
+```
+
 `SCURO_RELEASE_KERNEL_PUB` and `SCURO_RELEASE_IMAGE_PUB` name the public keys if
 they are not in `packaging/keys`. The packer checks both signatures and that the
 Debian image holds the agent and workload of this checkout, then prints the
 archive's size and SHA-256. It warns above 50 MB.
+
+### Release numbers
+
+A host takes a kernel or an image only when its release number is higher than the one it has, and the same
+publisher signed it. The number has nothing to do with the version of Scuro. `scuro build` counts from the images on
+the build machine, so a clean machine starts at 1 again. Then no host would get the new image.
+
+[`published.txt`](published.txt) has the numbers of each published release. The archive builder refuses a number that
+is not higher, unless it is the same kernel or image as before. When a new candidate has other content, give it a new
+number. For a test build with test keys, `SCURO_RELEASE_NUMBERS=FILE` names another list.
 
 ## Build the packages
 
@@ -186,6 +207,7 @@ the image that is installed on the host, which can be another build.
 
 | Tool | Use |
 |---|---|
+| `check-numbers.sh` | Refuses a kernel or image whose release number is not new (run by `package-release.sh`) |
 | `build-stamp.sh` | Build provenance for the programs' build ID (run by `make`) |
 | `extract-package-payload.py` | Reads the fixed payload files out of a release archive (run by `build-packages.sh`) |
 | `stage-licenses.sh` | Copies the license texts into a package or archive |

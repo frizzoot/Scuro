@@ -18,13 +18,14 @@ import (
 // Go caches a test result and checks only the files the test itself reads,
 // not those a shell reads. TestShellScriptsExist reads them, so a changed or
 // moved script makes the tests run again.
-var shellScripts = []string{"host-setup.sh", "nfpm/scripts/postremove.sh", signRelease, buildKernel, checkConfig, buildVolume, "ui.sh"}
+var shellScripts = []string{"host-setup.sh", "nfpm/scripts/postremove.sh", signRelease, buildKernel, checkConfig, buildVolume, checkNumbers, "ui.sh"}
 
 var (
-	signRelease = filepath.Join("..", "tools", "release", "sign-release.sh")
-	buildKernel = filepath.Join("..", "images", "kernel", "build-kernel.sh")
-	checkConfig = filepath.Join("..", "images", "kernel", "check-config.sh")
-	buildVolume = filepath.Join("..", "images", "build-volume.sh")
+	signRelease  = filepath.Join("..", "tools", "release", "sign-release.sh")
+	checkNumbers = filepath.Join("..", "tools", "release", "check-numbers.sh")
+	buildKernel  = filepath.Join("..", "images", "kernel", "build-kernel.sh")
+	checkConfig  = filepath.Join("..", "images", "kernel", "check-config.sh")
+	buildVolume  = filepath.Join("..", "images", "build-volume.sh")
 )
 
 func TestShellScriptsExist(t *testing.T) {
