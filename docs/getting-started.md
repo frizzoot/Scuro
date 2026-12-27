@@ -587,6 +587,11 @@ CPU guest boot has been demonstrated on WSL2. Guest egress, local image builds a
 
 Then follow the steps above. `scuro doctor` recognizes WSL2 and says which of these is missing.
 
+Only one distribution can run Scuro at a time, because all WSL2 distributions share one kernel. If the Scuro service
+does not start and its log says `address already in use`, close Scuro Desktop and list the running distributions in
+PowerShell with `wsl --list --running`. Stop the other one with `wsl --terminate NAME`, then run
+`sudo systemctl restart scuro`. If an install stopped with this error, run the installer again instead.
+
 What does not work in WSL2: GPU passthrough (WSL2 has no IOMMU, and its GPU cannot be
 handed to a nested VM) and host TPM sealing (WSL2 exposes no TPM). A virtual TPM for the
 VMs works.
