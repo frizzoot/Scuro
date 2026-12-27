@@ -195,7 +195,15 @@ func describe(p *policy.Policy, live bool) *helperipc.VMDetail {
 		d.Listen = append(d.Listen, strconv.Itoa(l.Port)+" <- "+strings.Join(l.From, ","))
 	}
 	for _, s := range n.Secrets {
-		d.Secrets = append(d.Secrets, s.Name+" -> "+strings.Join(s.Hosts, ",")+" via "+s.Header)
+		if s.Verify {
+			d.Secrets = append(d.Secrets, s.Name+" -> "+helperipc.SecretInVM+", real value in "+s.Env)
+			continue
+		}
+		e := s.Name + " -> " + strings.Join(s.Hosts, ",") + " via " + s.Header
+		if swappedInVM(s) {
+			e += ", sent by the guest agent"
+		}
+		d.Secrets = append(d.Secrets, e)
 	}
 	rate := policy.DefaultConnectRate
 	if n.ConnectRate != nil {
@@ -227,4 +235,10 @@ func gpuShown(g policy.GPU) []string {
 		return []string{"card " + g.Card}
 	}
 	return g.Devices
+}
+
+// swappedInVM says that the guest agent, and not the router, puts the value into the
+// requests, so the agent holds it. A rule has either VMs or other hosts.
+func swappedInVM(s policy.SecretRule) bool {
+	return len(s.Hosts) > 0 && strings.HasSuffix(s.Hosts[0], policy.VMDomain) && s.Hosts[0] != policy.HostDomain
 }

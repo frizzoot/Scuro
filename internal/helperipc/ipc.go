@@ -836,6 +836,10 @@ type NetListen struct {
 	From []string `json:"from"`
 }
 
+// SecretInVM stands for the hosts in VMDetail.Secrets when the VM itself holds the
+// value, to check what others send it (verify in the policy).
+const SecretInVM = "this VM"
+
 // VMDetail is a VM's policy boiled down for display. It carries no secret
 // values: credential-swap rules show the secret's name and where it may go.
 // Settings are words: "default", "required" or "off" (insecure opt-out).
@@ -864,7 +868,7 @@ type VMDetail struct {
 	Egress     []string `json:"egress,omitempty"`  // "host ports [read-only]"
 	Routes     []string `json:"routes,omitempty"`  // "to:port"
 	Listen     []string `json:"listen,omitempty"`  // "port from a,b"
-	Secrets    []string `json:"secrets,omitempty"` // "NAME -> hosts via Header"
+	Secrets    []string `json:"secrets,omitempty"` // "NAME -> hosts via Header[, sent by the guest agent]", or "NAME -> this VM, real value in ENV"
 	// FullInternet says that a rule gives full access to any public site.
 	FullInternet bool   `json:"full_internet,omitempty"`
 	HostExec     bool   `json:"host_exec,omitempty"` // the host may run commands and copy files (network.host_exec)

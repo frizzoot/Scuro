@@ -42,6 +42,9 @@
 - `scuro vault upgrade -policy FILE NAME` works for a vault without a saved VM, such as a
   restored one. Before, nothing could open such a vault after another VM had used a newer
   build of its image.
+- `scuro info`, `scuro policy apply` and the dashboard say which secrets a VM or its guest agent holds.
+  Before, the dashboard said for every secret that the VM never holds the value. That is
+  wrong for a secret with `verify`, and for one that is sent to another VM.
 - `scuro upgrade` prints the digest that a policy with `image.digests` needs for the new
   image, and says how to upgrade an imported image.
 - When a package upgrade refuses to start because VMs run, the installed package stays

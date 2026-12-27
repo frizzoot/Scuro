@@ -130,14 +130,22 @@ func (m *dashModel) accessSummary(pg *detailPage, v helperipc.VMInfo, d *helperi
 	if len(d.Secrets) == 0 {
 		add("Credentials", "None", term.AnsiDim, "")
 	} else {
-		var names, to []string
+		var names, to, note []string
+		routed := 0 // secrets that only the router holds
 		for _, s := range d.Secrets {
-			cred, rest, _ := strings.Cut(s, " -> ")
-			hosts, _, _ := strings.Cut(rest, " via ")
+			cred, _, _ := strings.Cut(s, " -> ")
 			names = append(names, term.Clean(cred))
-			to = append(to, term.Clean(hosts))
+			hosts, text := secretHolder(s)
+			if hosts != "" {
+				routed++
+			}
+			to, note = append(to, hosts), append(note, text)
 		}
-		add("Credentials", strings.Join(names, ", "), "", "Sent to "+strings.Join(to, ", ")+" by the router. The VM never holds them")
+		text := strings.Join(note, ". ")
+		if routed == len(d.Secrets) {
+			text = "Sent to " + strings.Join(to, ", ") + " by the router. The VM never holds them"
+		}
+		add("Credentials", strings.Join(names, ", "), "", text)
 	}
 
 	// What changes at the next start, and what is not known.
@@ -212,4 +220,32 @@ func (m *dashModel) execIdentity(image string) string {
 		}
 	}
 	return "Their privileges depend on the image"
+}
+
+// secretHolder says in a sentence where the real value of one entry of
+// VMDetail.Secrets is. The daemon of v0.1.0-alpha.1 writes an entry without a host for
+// a secret that the VM checks itself. routed is empty unless only the router holds it.
+func secretHolder(entry string) (routed, text string) {
+	name, rest, _ := strings.Cut(entry, " -> ")
+	name = term.Clean(name)
+	hosts, _, _ := strings.Cut(rest, " via ")
+	if strings.HasPrefix(hosts, helperipc.SecretInVM+",") {
+		return "", "The VM holds the real value of " + name
+	}
+	inVM, all := 0, strings.Split(hosts, ",")
+	for i, h := range all {
+		h = strings.TrimSpace(h)
+		if h == "" || strings.ContainsAny(h, " \t") {
+			return "", "Scuro cannot tell if the VM holds the real value of " + name
+		}
+		if strings.HasSuffix(h, policy.VMDomain) && h != policy.HostDomain {
+			inVM++
+		}
+		all[i] = term.Clean(h)
+	}
+	if inVM > 0 { // a policy cannot mix VMs with other hosts
+		return "", "The guest agent of the VM holds the real value of " + name + " and sends it to " + strings.Join(all, ", ")
+	}
+	routed = strings.Join(all, ", ")
+	return routed, "The router sends " + name + " to " + routed + ", and the VM never holds it"
 }
