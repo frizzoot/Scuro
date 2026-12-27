@@ -1,6 +1,7 @@
 # The signed CPU kernel and Debian image of each published release, also of a hotfix.
 # A host takes a kernel or an image only when its release number is higher than the one
 # it has, so the next numbers must be higher than all of these (check-numbers.sh).
+# Each release has both lines, also when it ships the same kernel or image as before.
 #
 # VERSION       WHAT    RELEASE  SHA-256 of manifest.json
 v0.1.0-alpha.1  kernel  1        b0b28f23eb2ef04513ee5b6558b430616c18eceb2c1b9910461c61ae3a6ccaf5
