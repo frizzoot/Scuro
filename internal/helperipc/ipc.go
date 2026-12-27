@@ -868,7 +868,7 @@ type VMDetail struct {
 	Egress     []string `json:"egress,omitempty"`  // "host ports [read-only]"
 	Routes     []string `json:"routes,omitempty"`  // "to:port"
 	Listen     []string `json:"listen,omitempty"`  // "port from a,b"
-	Secrets    []string `json:"secrets,omitempty"` // "NAME -> hosts via Header", or "NAME -> this VM, real value in ENV"
+	Secrets    []string `json:"secrets,omitempty"` // "NAME -> hosts via Header[, sent by the guest agent]", or "NAME -> this VM, real value in ENV"
 	// FullInternet says that a rule gives full access to any public site.
 	FullInternet bool   `json:"full_internet,omitempty"`
 	HostExec     bool   `json:"host_exec,omitempty"` // the host may run commands and copy files (network.host_exec)

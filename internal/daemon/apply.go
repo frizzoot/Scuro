@@ -310,6 +310,9 @@ func startNetworkLines(a, b *policy.Network) []string {
 			if s.Verify {
 				k += ", real value"
 			}
+			if swappedInVM(s) {
+				k += ", sent by the guest agent"
+			}
 			m[k] = true
 		}
 		return m
