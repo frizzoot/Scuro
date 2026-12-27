@@ -25,7 +25,7 @@ func TestReleaseNumbersAreNew(t *testing.T) {
 	published := "# a comment\n\n" +
 		line("v0.0.1", "kernel", 2, manifest(2, "old")) + line("v0.0.1", "image", 10, manifest(10, "old")) +
 		// A hotfix of the older version, which came later.
-		line("v0.0.0.1", "image", 9, manifest(9, "hotfix"))
+		line("v0.0.0.1", "image", 9, manifest(9, "hotfix")) + line("v0.0.0.1", "kernel", 1, manifest(1, "hotfix"))
 	version, err := os.ReadFile("../VERSION")
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +41,14 @@ func TestReleaseNumbersAreNew(t *testing.T) {
 		{"image from a clean machine", manifest(3, "new"), manifest(1, "new"), published, "Sign it with release 11 or higher", false},
 		{"image of the hotfix", manifest(3, "new"), manifest(9, "hotfix"), published, "Sign it with release 11 or higher", false},
 		{"version is published", manifest(3, "new"), manifest(11, "new"), published + line(current, "image", 1, ""), "already published", false},
+		{"no image in the list", manifest(3, "new"), manifest(1, "new"), line("v0.0.1", "kernel", 2, ""), "the image of v0.0.1 is missing", false},
+		{"no kernel of the newest", manifest(3, "new"), manifest(12, "new"), published + line("v0.0.2", "image", 11, ""), "the kernel of v0.0.2 is missing", false},
+		{"the same kernel again", manifest(3, "new"), manifest(12, "new"), published + line("v0.0.2", "kernel", 2, manifest(2, "old")) + line("v0.0.2", "image", 11, ""), "image release 12: higher", true},
+		{"two builds with one number", manifest(3, "new"), manifest(12, "new"), published + line("v0.0.2", "kernel", 2, "other") + line("v0.0.2", "image", 11, ""), "another SHA-256", false},
+		{"one release twice", manifest(3, "new"), manifest(12, "new"), published + line("v0.0.1", "image", 11, ""), "the image of v0.0.1 again", false},
+		{"empty list", manifest(1, "new"), manifest(1, "new"), "# nothing\n", "the list needs", false},
+		{"test without releases", manifest(1, "new"), manifest(1, "new"), "none\n", "image release 1: higher", true},
+		{"none and a release", manifest(3, "new"), manifest(11, "new"), published + "none\n", "the list needs", false},
 		{"damaged list", manifest(3, "new"), manifest(11, "new"), "v0.0.1 image 10\n", "line 1 is not", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,6 +98,15 @@ func TestPublishedReleaseNumbers(t *testing.T) {
 			t.Errorf("%s %s: published twice, or the version of this checkout", f[0], f[1])
 		}
 		seen[f[0]+f[1]] = true
+	}
+	for key := range seen {
+		version, ok := strings.CutSuffix(key, "kernel")
+		if !ok {
+			version = strings.TrimSuffix(key, "image")
+		}
+		if !seen[version+"kernel"] || !seen[version+"image"] {
+			t.Errorf("%s needs a line for the kernel and one for the image", version)
+		}
 	}
 	if !seen["v0.1.0-alpha.1kernel"] || !seen["v0.1.0-alpha.1image"] {
 		t.Error("v0.1.0-alpha.1 is missing")

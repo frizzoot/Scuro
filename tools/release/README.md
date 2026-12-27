@@ -96,10 +96,13 @@ Every item passes on the release revision, or the candidate is not built.
    `ALLOWED_SIGNERS` holds one line, `frizzoot` followed by the public tag-signing key.
 
 6. Install the signed packages on fresh Ubuntu, Debian, Fedora and Arch hosts. Run doctor, start the Debian VM, log in over SSH, test the two network decisions, stop, and restart. Stop the VM and remove Scuro with the package manager. Use `scuro uninstall -check` and `scuro uninstall` for the source and standalone routes.
+   Also install the packages over the previous release on a host with a saved VM. `scuro upgrade` must take the new
+   kernel and the new image, and the VM must start and still have its files.
    Then tag the revision, make a draft release
    from the tag, download its assets, verify them, publish, and verify the download
    again while signed out.
-7. On `main`, add the kernel and the image of the release to `published.txt`. Put the next
+7. On `main`, add the kernel and the image of the release to `published.txt`. Take the numbers and the
+   SHA-256 of each `manifest.json` from the published archive, not from the build folder. Put the next
    version with `-dev` in `VERSION`, such as `v0.1.0-alpha.3-dev`, and add its heading with
    "(in development)" to `CHANGELOG.md`.
 
@@ -142,23 +145,38 @@ Start from the release checkout with the qualified CPU kernel selected. The
 builder needs Go, make, debootstrap, the Debian archive keyring, erofs-utils with
 `dump.erofs --cat`, veritysetup and sudo.
 
-```sh
-make build &&
-bin/scuro build -y -no-install -no-policy -kernel cpu \
-  -key /path/to/image-publisher.key debian &&
-sh tools/release/package-release.sh /path/to/qualified-cpu.tar \
-  build/images/debian build/scuro-cpu-x86_64.tar.gz
-```
+The kernel and the image have signed [release numbers](#release-numbers) of their own. Read
+[`published.txt`](published.txt) at the time of the build, and put the next number of each for
+`KERNEL_RELEASE` and `IMAGE_RELEASE`. `KERNEL` and `CONFIG` are the `bzImage` and the `.config` of
+the qualified build, which must also be the selected kernel.
 
-The kernel and the image have signed [release numbers](#release-numbers) of their own. Give the
-next ones when you sign them:
+1. Build the programs and pack the kernel:
 
-```sh
-bin/scuro kernel pack -key /path/to/kernel-publisher.key -release N cpu KERNEL CONFIG \
-  > qualified-cpu.tar
-bin/scuro image sign -key /path/to/image-publisher.key -release N -name debian \
-  -dir build/images/debian
-```
+   ```sh
+   make build &&
+   bin/scuro kernel pack -key /path/to/kernel-publisher.key -release KERNEL_RELEASE \
+     cpu KERNEL CONFIG > build/qualified-cpu.tar
+   ```
+
+2. Build the image, then sign it with its number:
+
+   ```sh
+   bin/scuro build -y -no-install -no-policy -kernel cpu \
+     -key /path/to/image-publisher.key debian &&
+   bin/scuro image sign -key /path/to/image-publisher.key -release IMAGE_RELEASE \
+     -name debian -dir build/images/debian
+   ```
+
+   `scuro build` also signs the image, with a number that it counts itself. The second command
+   replaces that number. Do not use `scuro build -release` for it: that option selects the Debian
+   release, such as `trixie`.
+
+3. Package exactly these files:
+
+   ```sh
+   sh tools/release/package-release.sh build/qualified-cpu.tar \
+     build/images/debian build/scuro-cpu-x86_64.tar.gz
+   ```
 
 `SCURO_RELEASE_KERNEL_PUB` and `SCURO_RELEASE_IMAGE_PUB` name the public keys if
 they are not in `packaging/keys`. The packer checks both signatures and that the
@@ -173,7 +191,11 @@ the build machine, so a clean machine starts at 1 again. Then no host would get 
 
 [`published.txt`](published.txt) has the numbers of each published release. The archive builder refuses a number that
 is not higher, unless it is the same kernel or image as before. When a new candidate has other content, give it a new
-number. For a test build with test keys, `SCURO_RELEASE_NUMBERS=FILE` names another list.
+number. After v0.1.0-alpha.1, a changed kernel needs at least 2 and a changed image at least 5.
+
+Each release in the list has a line for its kernel and one for its image, also when one of them did not change. The
+archive builder refuses a list with a missing or contradictory line. For a test build with test keys,
+`SCURO_RELEASE_NUMBERS=FILE` names another list. If that list has no release, it must have the line `none`.
 
 ## Build the packages
 
