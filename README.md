@@ -68,7 +68,7 @@ If you grant permission, they can start and use VMs under saved policies.
 
 ## Quick start
 
-The first public alpha targets CPU-only Debian VMs on x86-64 Linux hosts. On 64-bit ARM, [install from source](docs/getting-started.md#arm-computers). Check the [host requirements](docs/getting-started.md#what-you-need)
+The packages of this alpha are for CPU-only Debian VMs on x86-64 Linux hosts. On 64-bit ARM, [install from source](docs/getting-started.md#arm-computers). Check the [host requirements](docs/getting-started.md#what-you-need)
 before you install.
 
 ### Install a signed release

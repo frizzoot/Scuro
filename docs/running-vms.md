@@ -265,7 +265,7 @@ connection to a public address. If either works, `scuro ps` shows `Net Open` in 
 VM has no network device, so `scuro ps -v` shows `Net Isolated` in green.
 
 To type at an imported VM's serial console (the login prompt): `scuro console NAME`. Leave with
-Ctrl-] then q, or Enter ~ . (inside an ssh session type Enter ~~ .).
+Ctrl-] then q, or press Enter and type `~~.` (two tildes and a period), also over SSH.
 
 ### Check the host inventory
 

@@ -228,9 +228,9 @@ directly (`-kernel`) is refused, because Scuro boots imported VMs from their dis
 ### The console
 
 `scuro console NAME` connects your terminal to the guest's serial port. Press Enter for the login prompt. Leave with
-**Ctrl-]** then **q**, or **Enter**, **~**, **.** as in ssh. Inside an ssh session, type **Enter**, **~**, **~**, **.**, because
-a single **~** ends the ssh session. Closing the terminal window also works.
-The guest keeps running.
+**Ctrl-]** then **q**. You can also press **Enter** and type `~~.` (two tildes and a period). Both work on the host itself
+and over SSH. With only one tilde, `~.` leaves the console on the host itself, but over SSH it ends your SSH session.
+Closing the terminal window also works. The guest keeps running.
 
 - Most cloud images and installers print to the serial console. A guest that only writes to a screen looks silent:
   add `console=ttyS0` to its boot loader.
@@ -239,8 +239,10 @@ The guest keeps running.
 - Ubuntu and Fedora cloud images have no password and expect a cloud-init disk. Set a password on a copy first
   (`virt-customize -a FILE --root-password password:PW`), or use an image that allows login, such as Debian's
   "nocloud" image. Older builds let root log in without a password. Newer ones ask for a root password on the console at
-  their first start. Type one, because an empty answer can leave the VM without a login. To get the question again, stop
-  the VM and delete its disk with `scuro disk rm NAME`.
+  their first start. Type one, because an empty answer can leave the VM without a login.
+- To get the question again, stop the VM, delete its disk with `scuro disk rm NAME` and start it. **This deletes
+  everything that was changed or saved in the VM since the import**, and Scuro cannot bring it back. The imported
+  image stays. Do it only with a new VM, or after you copied out what you need.
 
 ### The VM's own disk
 
@@ -255,7 +257,7 @@ packages and data stay.
 
 ```
 scuro disk ls            # each VM's own disk: size, image, kept or not, owner
-scuro disk rm NAME       # delete one; the next start copies the image again
+scuro disk rm NAME       # delete one and all changes in it; the next start copies the image again
 ```
 
 `scuro disk ls -json` gives the `id` of each disk. `scuro disk rm -id ID NAME` deletes the disk only if it still has
