@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -573,6 +574,9 @@ func startMachine(w *Workload) (<-chan syscall.WaitStatus, error) {
 	env := append([]string{systemPath, "HOME=/root"}, ProxyEnv...)
 	env = append(env, TrustEnv...)
 	env = append(env, SecretEnv...)
+	if line := sessionEnv(slices.Concat(ProxyEnv, TrustEnv), SecretEnv); line != "" {
+		env = append(env, sessionEnvName+"="+line)
+	}
 	env = append(env, w.Env...)
 	cmd := &exec.Cmd{
 		Path: w.Argv[0], Args: w.Argv, Env: env, Dir: dir,
