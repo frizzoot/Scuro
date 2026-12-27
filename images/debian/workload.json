@@ -1,6 +1,6 @@
 {
   "root": "vault",
-  "argv": ["/bin/sh", "-c", "mkdir -p -m 0755 /run/sshd && exec /usr/sbin/sshd -D -e"],
+  "argv": ["/bin/sh", "-c", "mkdir -p -m 0755 /run/sshd || exit; f=/run/scuro-ca/session-env; if [ -s $f ] && c=$(/usr/sbin/sshd -T); then set -- -o \"SetEnv=$(cat $f) $(printf '%s\\n' \"$c\" | sed -n 's/[\"\\\\]/\\\\&/g; s/^setenv \\(.*\\)/\"\\1\"/p' | tr '\\n' ' ')\"; fi; exec /usr/sbin/sshd -D -e \"$@\""],
   "uid": 0,
   "gid": 0
 }

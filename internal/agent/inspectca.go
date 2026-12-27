@@ -28,10 +28,14 @@ const (
 // common clients trust the router's inspection CA for read_only egress rules.
 var TrustEnv []string
 
-// SecretEnv holds the credential-swap placeholders the router gave this VM,
-// as KEY=VALUE, set in the workload's environment. The real values never
-// reach the guest.
+// SecretEnv holds what the router gave this VM for the workload's environment,
+// as KEY=VALUE: the placeholders of credential swaps, and the real value of
+// each secret that this VM checks itself (verify in the policy).
 var SecretEnv []string
+
+// SessionEnv is the part of SecretEnv for the login sessions of a machine: only
+// the variables that the router names as placeholders. Set by FetchInspectCA.
+var SessionEnv []string
 
 // parseSecretEnv checks entries from the router before they go into the
 // workload's environment.
@@ -73,24 +77,37 @@ func checkPolicyPorts(in []proto.LocalPort) ([]VMPort, error) {
 	return out, nil
 }
 
+func askInspectCA(dial func() (net.Conn, error), req proto.ConnectRequest) (*proto.CAReply, error) {
+	c, err := dial()
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(handshakeTimeout))
+	if err := proto.Write(c, proto.TypeConnectRequest, req); err != nil {
+		return nil, err
+	}
+	var rep proto.CAReply
+	if err := proto.Read(c, proto.TypeCAReply, &rep); err != nil {
+		return nil, fmt.Errorf("no inspection CA from the router (an older router?): %w", err)
+	}
+	return &rep, nil
+}
+
 // FetchInspectCA asks the router for this VM's inspection CA certificate. A
 // router that has inspection off, or is too old to know the request, answers
 // with a refusal or just closes: the caller carries on without it, and
 // read_only rules fail closed (the client cannot verify the router's
 // certificate).
 func FetchInspectCA(dial func() (net.Conn, error)) ([]byte, []string, []proto.VMSwap, error) {
-	c, err := dial()
+	rep, err := askInspectCA(dial, proto.ConnectRequest{CA: true, NamePlaceholders: true})
+	if err != nil {
+		// v0.1.0-alpha.1 refuses the request. Without the names, no secret goes into
+		// the login sessions of a machine.
+		rep, err = askInspectCA(dial, proto.ConnectRequest{CA: true})
+	}
 	if err != nil {
 		return nil, nil, nil, err
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(handshakeTimeout))
-	if err := proto.Write(c, proto.TypeConnectRequest, proto.ConnectRequest{CA: true}); err != nil {
-		return nil, nil, nil, err
-	}
-	var rep proto.CAReply
-	if err := proto.Read(c, proto.TypeCAReply, &rep); err != nil {
-		return nil, nil, nil, fmt.Errorf("no inspection CA from the router (an older router?): %w", err)
 	}
 	if rep.Code != proto.CodeOK {
 		return nil, nil, nil, fmt.Errorf("the router did not give an inspection CA: %s", rep.Code)
@@ -107,6 +124,7 @@ func FetchInspectCA(dial func() (net.Conn, error)) ([]byte, []string, []proto.VM
 		return nil, nil, nil, err
 	}
 	PolicyPorts = ports
+	SessionEnv = placeholderEnv(env, rep.Placeholders)
 	HostLogin = nil
 	if rep.Login != nil {
 		if err := rep.Login.Validate(); err != nil {

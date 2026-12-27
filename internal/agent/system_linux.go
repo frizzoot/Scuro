@@ -560,7 +560,7 @@ func MachineTrust() error {
 	if len(ca) > 0 {
 		TrustEnv = append(TrustEnv, "NODE_EXTRA_CA_CERTS="+filepath.Join(TrustDir, inspectCAName))
 	}
-	return nil
+	return writeSessionEnv(filepath.Join(TrustDir, sessionEnvFile), SessionEnv, TrustEnv)
 }
 
 // startMachine starts the first program of a machine whose root is its vault:

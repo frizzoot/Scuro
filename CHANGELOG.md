@@ -16,6 +16,8 @@
   the site on port 22. Before, they did not use the proxy of the VM.
   [An older VM needs a setting](docs/debian.md#ssh-and-git-from-the-machine).
 - `scuro attest -json` and `scuro image prune -dry-run`, also with `-json`.
+- In a Debian VM, programs that you start through `scuro ssh` get the placeholders of the
+  stored secrets that the policy gives to the VM. Before, only `scuro exec` had them.
 - `scuro logs -f` goes on with new text until the VM stops. `scuro logs` also works when a
   long log has many characters such as `<`. Before, it failed with an error.
 - Scuro keeps the image build that an encrypted vault needs, also for a restored vault

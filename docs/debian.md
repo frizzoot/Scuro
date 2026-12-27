@@ -72,6 +72,13 @@ If no usable key/account was supplied on first start, the console explains why. 
 `network.host_exec` in this machine's policy and apply it, then use `scuro exec` to administer the guest and add your
 public key. You can turn host exec off again afterward. It grants root administration while enabled.
 
+### Stored secrets in a session
+
+The placeholder of a [stored secret](secrets.md#let-a-vm-use-a-secret) is in its variable in the sessions of
+`scuro ssh` too, so a program can use the secret without a setting. `sudo` leaves the variable out, unless you use
+`sudo -E`. The real value of a `verify` rule is not in the sessions, because each program there could read it. Only the
+first program of the machine and `scuro exec` have it.
+
 ## Updating and restarting
 
 `sudo apt update && sudo apt upgrade` works as on any Debian machine, through the policy's software sources. The
