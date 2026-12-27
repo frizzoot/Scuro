@@ -511,7 +511,7 @@ installing, or `modprobe` and `nft` fail. On Fedora, SELinux can block things: l
 ## ARM computers
 
 Scuro runs CPU VMs on 64-bit ARM Linux. This is new and experimental. The tested computer is a Raspberry Pi 5
-with Ubuntu 24.04. There are no ARM packages, so install from source.
+with Ubuntu 24.04. Raspberry Pi OS is not tested yet. There are no ARM packages, so install from source.
 
 The newest release, v0.1.0-alpha.1, does not support ARM. Until the next release, only the unfinished `main` branch
 does. Prepare the computer as below. Then use these commands in place of the ones in
