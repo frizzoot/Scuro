@@ -24,6 +24,9 @@
 - `scuro attest -json` and `scuro image prune -dry-run`, also with `-json`.
 - In a Debian VM, programs that you start through `scuro ssh` get the placeholders of the
   stored secrets that the policy gives to the VM. Before, only `scuro exec` had them.
+- The clock of a VM follows the host within a few seconds after the host slept or the VM
+  was paused. Before, it stayed behind by that time. This needs the new guest kernel and
+  image from `scuro upgrade`.
 - The first start of a Debian VM waits for the disk less often. An install that did not
   reach the disk is no longer marked as finished.
 - `scuro logs -f` goes on with new text until the VM stops. `scuro logs` also works when a

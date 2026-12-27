@@ -159,7 +159,10 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 
 // addedOptions are the options that the kernels have since v0.1.0-alpha.1. Each
 // change here gives every user a new kernel.
-var addedOptions = []string{"CONFIG_CPU_MITIGATIONS=y", "CONFIG_MITIGATION_SLS=y"}
+var addedOptions = []string{
+	"CONFIG_CPU_MITIGATIONS=y", "CONFIG_MITIGATION_SLS=y",
+	"CONFIG_RTC_CLASS=y", "CONFIG_RTC_INTF_DEV=y", "CONFIG_RTC_DRV_CMOS=y", "CONFIG_RTC_HCTOSYS=n",
+}
 
 // The guest kernels for x86-64 have the options of v0.1.0-alpha.1 and the added
 // ones. The order does not count.

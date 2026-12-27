@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"scuro/internal/agent"
 )
 
 func say(name string, value any) { fmt.Printf("guest %s: %v\n", name, value) }
@@ -58,6 +60,11 @@ func main() {
 	for _, f := range flaws {
 		say("flaw "+filepath.Base(f), file(f))
 	}
+	// The test stops the VM here for a few seconds, as a host that sleeps does.
+	go agent.KeepClock(500 * time.Millisecond)
+	say("clock before the pause", time.Now().Unix())
+	time.Sleep(6 * time.Second)
+	say("clock after the pause", time.Now().Unix())
 	disks, _ := filepath.Glob("/sys/block/vd*/serial")
 	for _, d := range disks {
 		say("disk "+filepath.Base(filepath.Dir(d)), file(d))
