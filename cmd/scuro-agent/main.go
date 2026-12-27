@@ -50,6 +50,7 @@ func run() error {
 		return err
 	}
 	agent.Logf("booted; mounts ready")
+	go agent.KeepClock(agent.ClockInterval)
 	cmdline, err := os.ReadFile("/proc/cmdline")
 	if err != nil {
 		return err

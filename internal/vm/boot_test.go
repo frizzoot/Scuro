@@ -2,6 +2,8 @@ package vm
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,6 +123,8 @@ func TestKernelStarts(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	const pause = 10 * time.Second
+	go pauseVM(ctx, c, pause)
 	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
 	console, _ := os.ReadFile(c.ConsoleLog)
 	t.Logf("console:\n%s", console)
@@ -153,10 +157,32 @@ func TestKernelStarts(t *testing.T) {
 	expect("disk vdb", guest["disk vdb"] == "scuro-scratch")
 	clock, _ := strconv.ParseInt(guest["clock"], 10, 64)
 	expect("clock", time.Since(time.Unix(clock, 0)).Abs() < 5*time.Minute)
+	before, _ := strconv.ParseInt(guest["clock before the pause"], 10, 64)
+	after, _ := strconv.ParseInt(guest["clock after the pause"], 10, 64)
+	expect("clock after the pause", time.Duration(after-before)*time.Second >= pause)
 	expect("flaw meltdown", guest["flaw meltdown"] != "Vulnerable" && guest["flaw meltdown"] != "")
 	if arch == "arm64" {
 		expect("crypto", strings.Contains(guest["crypto"], "xts-aes-ce"))
 	} else {
 		expect("crypto", strings.Contains(guest["crypto"], "xts-aes-aesni"))
 	}
+}
+
+// pauseVM stops the VM of c for a while when its first program asks for it.
+func pauseVM(ctx context.Context, c *Config, pause time.Duration) {
+	for ctx.Err() == nil {
+		if console, _ := os.ReadFile(c.ConsoleLog); strings.Contains(string(console), "clock before the pause") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	qmp, err := net.Dial("unix", c.QMPSocket)
+	if err != nil {
+		return
+	}
+	defer qmp.Close()
+	fmt.Fprintln(qmp, `{"execute": "qmp_capabilities"} {"execute": "stop"}`)
+	time.Sleep(pause)
+	fmt.Fprintln(qmp, `{"execute": "cont"}`)
+	time.Sleep(time.Second)
 }
