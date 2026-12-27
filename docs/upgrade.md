@@ -125,9 +125,44 @@ still upgraded. Scuro lists the components that it upgraded, and those stay. Run
 continue. A second run compares the versions again, so it does not build or install a component that is
 current. It also uses a kernel build that was finished but not selected.
 
-If a VM does not answer with its new versions, read `scuro logs NAME`. When only the kernel or the driver
-changed, the previous versions still open the vault: stop the VM and use `scuro start -recover NAME`. When the image changed, use
-the backup ([restore a vault](storage.md#back-up-a-vault)).
+After a power cut during the upgrade, `sudo scuro image recover` deletes the unfinished copy of an image.
+
+### Go back to the previous versions
+
+If a VM does not work with its new versions, read `scuro logs NAME` first. Then stop the VM and go back:
+
+1. **Only the kernel or the driver changed**, or no VM has started on the new image yet: use
+   `scuro start -recover NAME`. This starts the previous versions once.
+2. **A VM has already started on the new image.** From then on the host refuses the older build, also for
+   the other VMs. Allow it for this VM in a copy of its policy: in `image`, set `rollback_protection` to
+   `off_insecure`. The saved policy of the VM stays as it is, and this start is for one time.
+
+   ```sh
+   scuro policy save web web-old.json
+   nano web-old.json
+   scuro start -recover -policy web-old.json web
+   ```
+
+3. **This VM itself has started completely on the new versions.** Then the vault has changed, and Scuro says
+   `Web has no pending boot to recover from`. Use the backup from before the upgrade. Files that are newer than
+   the backup are lost, so copy them out of the VM first. `scuro vault rm` deletes the vault of today:
+
+   ```sh
+   scuro policy save web web-old.json
+   nano web-old.json
+   scuro vault verify -identity vault-backup-keys/identity.key backups/web-DATE.scuro-vault
+   scuro rm web
+   scuro vault rm web
+   scuro vault restore -identity vault-backup-keys/identity.key -image backups/web-DATE.scuro-vault.image web backups/web-DATE.scuro-vault
+   scuro create -start -reuse-vault -hostname web -from web-old.json -image debian web
+   ```
+
+   Set `rollback_protection` in `web-old.json` as in step 2. Here the VM keeps this policy, so it also starts
+   builds that have known faults. Upgrade it again when the new image works for it. `scuro rm` also removes the
+   VM from its projects.
+
+A VM without an encrypted vault always starts on the installed image. For an older build of an image that you
+built, see [rollback protection](images.md#rollback-protection).
 
 ## Several users
 

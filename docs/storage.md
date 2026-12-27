@@ -158,8 +158,8 @@ measured artifacts for that boot. If the previous policy was not kept, use
 again. When the new key has been committed, recovery uses a pre-upgrade backup.
 Make a stopped backup with `scuro vault backup -with-image` and keep the matching policy,
 volumes and managed kernel. Recovery checks current publisher trust and the image release
-floor. If publishing a newer image advanced that floor, use the retained old boot to reseal
-through `scuro vault upgrade` or restore a backup on a host that accepts that release.
+floor. When a VM has already started on a newer image, that floor refuses the previous build.
+[Go back to the previous versions](upgrade.md#go-back-to-the-previous-versions) has the steps for this case.
 
 Neither maintenance boot runs the workload or gets a network route, and a failed step leaves
 the vault as it was. `scuro vault show NAME` has an `Upgrade` row while one is planned or
