@@ -383,10 +383,30 @@ func peerAdd(dir string, args []string, stdin io.Reader, stdout, stderr io.Write
 		info, err = peer.DialConn(ctx, conn, 3*time.Minute, me, *code, localHost(), 0, peerConfirm(in, stdout))
 	}
 	if err != nil {
-		term.UIErr(stderr, term.ErrText(err))
+		pairFailed(stderr, addr, term.ErrText(err))
 		return 1
 	}
 	return savePeer(dir, *name, addr, false, info, stdout, stderr)
+}
+
+// pairFailed reports a pairing that did not finish. When ssh ended before it
+// began, msg has only what ssh printed last, so the hint names the next step.
+func pairFailed(stderr io.Writer, addr, msg string) {
+	reason, early := strings.CutPrefix(msg, "EOF (ssh: ")
+	if !early {
+		term.UIErr(stderr, msg)
+		return
+	}
+	reason = strings.TrimSuffix(strings.TrimSuffix(reason, ")"), ".")
+	login := "ssh " + strings.TrimPrefix(addr, peer.SSHScheme)
+	if to, err := peer.ParseSSH(addr); err == nil && to.Port != "" {
+		login = "ssh -p " + to.Port + " " + to.User + "@" + to.Host
+	}
+	hint := "Check that this works: " + login
+	if strings.Contains(reason, "Host key verification failed") {
+		hint = "Run " + login + " to see the reason. If ssh reports a changed key, compare the fingerprint on the other host before you replace the saved key"
+	}
+	term.UIErr(stderr, "Cannot log in to the other host: "+reason, hint)
 }
 
 func peerRm(dir string, args []string, stdout, stderr io.Writer) int {
