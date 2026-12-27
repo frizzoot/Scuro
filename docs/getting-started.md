@@ -1,19 +1,20 @@
 # Getting started
 
-Use this guide to install Scuro on an x86-64 Linux host, start the supplied Debian VM, and connect to it over SSH.
+Use this guide to install Scuro on an x86-64 or 64-bit ARM Linux host, start the supplied Debian VM, and connect to it over SSH.
 
 Check the [release notes](https://github.com/frizzoot/Scuro/releases) for qualified hosts, then choose one of these options:
 
 - [Install a distribution package](#quick-start-from-a-package) if the release lists one for your distribution.
 - [Install the standalone archive](#quick-start-from-the-archive) if your host meets the requirements but has no matching package.
-- [Build from source](#quick-start-from-source) if you want to sign the guest kernel and the Debian image with your own keys.
+- [Build from source](#quick-start-from-source) if you want to sign the guest kernel and the Debian image with your own keys. On an [ARM computer](#arm-computers), this is the only option.
 
 After installation, [try one isolated task](recipes.md#try-one-isolated-task) with the supplied Debian image. The exercise shows how to check a network rule and copy a result back to the host.
 
 ## What you need
 
 - An x86-64 computer with hardware virtualization (Intel VT-x or AMD-V), running Linux.
-  `ls /dev/kvm` should find a file.
+  `ls /dev/kvm` should find a file. A 64-bit ARM computer such as the Raspberry Pi 5 works for
+  CPU VMs, with [some limits](#arm-computers).
 - systemd, cgroup v2, and nftables on the host.
   The CPU-only WSL2 path on Windows 11 is experimental (see [WSL2](#windows-with-wsl2)).
 - No GPU is necessary. CPU VMs run on a host with any graphics card, or with none. GPU VMs
@@ -505,7 +506,49 @@ Keep `/etc/scuro`, `/var/lib/scuro`, and `/var/lib/scuro-daemon` for either swit
 installing, or `modprobe` and `nft` fail. On Fedora, SELinux can block things: look at
 `ausearch -m avc` if a service will not start.
 
-**Not supported as a host:** Alpine and other non-systemd systems, NixOS, ARM machines.
+**Not supported as a host:** Alpine and other non-systemd systems, NixOS, 32-bit ARM.
+
+## ARM computers
+
+Scuro runs CPU VMs on 64-bit ARM Linux. This is new and experimental. The tested computer is a Raspberry Pi 5
+with Ubuntu 24.04. There are no ARM packages, so [install from source](#quick-start-from-source).
+
+**Before the install**
+
+1. Install `qemu-system-arm` instead of `qemu-system-x86` on Ubuntu or Debian, `qemu-system-aarch64-core` instead of
+   `qemu-system-x86-core` on Fedora, and `qemu-system-aarch64` instead of `qemu-system-x86` on Arch. Scuro needs
+   QEMU 7.1 or newer. The other tools have the same names.
+2. Raspberry Pi OS starts with the memory limits of the kernel off. Scuro cannot limit a VM without them. Add
+   `cgroup_enable=memory` to the end of the only line in `/boot/firmware/cmdline.txt`, then restart the computer.
+   `sh packaging/install.sh --check` says if this is necessary.
+3. Keep `/var/lib/scuro` and the build folder on an SSD. An SD card is slow, and the writes of a vault wear it out.
+   If the system is on an SD card and the SSD is mounted at `/mnt/ssd`, run this once, before the install:
+
+   ```sh
+   sudo mkdir -p /mnt/ssd/scuro /var/lib/scuro &&
+   echo '/mnt/ssd/scuro /var/lib/scuro none bind,x-systemd.requires-mounts-for=/mnt/ssd 0 0' | sudo tee -a /etc/fstab &&
+   sudo systemctl daemon-reload &&
+   sudo mount /var/lib/scuro
+   ```
+
+   `SCURO_KERNEL_DIR=/mnt/ssd/scuro-kernel sh packaging/install.sh` also compiles the kernel there. The SSD must have a
+   Linux file system such as ext4, and `/etc/fstab` must mount it at each start.
+
+The installer compiles the guest kernel on the ARM computer. On a Raspberry Pi 5 with an SSD, the whole install takes
+about 10 minutes. The first start of a Debian VM takes about 25 seconds until SSH answers, and later starts take 5.
+
+**What is different on ARM**
+
+- GPU VMs and imported disk images do not work. Scuro Desktop has no ARM version. Use the command line or
+  `scuro dashboard`.
+- An image, a kernel or a vault backup works only on the architecture that made it. Scuro refuses the other one before
+  it changes anything.
+- A Raspberry Pi has no TPM chip, so [stored secrets](secrets.md) are not encrypted on its disk. Only root and the
+  Scuro service can read the file. The virtual TPM of each VM works, so vaults are encrypted.
+- The log of each VM has one line about a TPM error 256 at the start. It means nothing: no firmware starts the virtual
+  TPM on ARM, so the guest kernel does it itself.
+- Encrypted disks need a processor with AES instructions to be fast. The Raspberry Pi 5 has them, and the Raspberry
+  Pi 4 does not.
 
 ## Windows with WSL2
 

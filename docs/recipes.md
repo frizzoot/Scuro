@@ -238,7 +238,7 @@ To open the page in a browser, see [browsers](running-vms.md#ssh-and-forwarded-p
 browser needs `scuro forward -raw`, which lets any program on this machine reach the port while
 the forward runs.
 
-Only single-platform `linux/amd64` archives from `docker save` or an OCI layout work, and there are no registry pulls.
+Only single-platform `linux/amd64` archives (`linux/arm64` on an ARM host) from `docker save` or an OCI layout work, and there are no registry pulls.
 More in [importing](import.md).
 
 ## 3. A VM you already have

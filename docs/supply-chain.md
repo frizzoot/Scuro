@@ -76,9 +76,9 @@ To add an inventory to an image that has none, rebuild it.
 
 | Need | Used for | Notes |
 |---|---|---|
-| x86-64 Linux, `/dev/kvm`, cgroup v2 | Running VMs | The installer checks all three |
+| x86-64 or 64-bit ARM Linux, `/dev/kvm`, cgroup v2 | Running VMs | The installer checks all three |
 | `vhost_vsock` kernel module | The VM's only link to the host | The installer makes it load at boot |
-| QEMU (`qemu-system-x86_64`) | Running VMs | Root must own QEMU in a system directory. Scuro checks it at every start. |
+| QEMU (`qemu-system-x86_64`, or `qemu-system-aarch64` on ARM) | Running VMs | Root must own QEMU in a system directory. Scuro checks it at every start. |
 | systemd | Services, `scuro forward` | |
 | nftables | The host firewall | Scuro uses its own `inet scuro` table |
 | `mkfs.ext4` (e2fsprogs) | Scratch disks | |
