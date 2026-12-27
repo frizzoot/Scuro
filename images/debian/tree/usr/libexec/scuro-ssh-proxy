@@ -1,0 +1,19 @@
+#!/bin/bash
+# scuro-ssh-proxy HOST PORT: connect ssh to HOST through the proxy of the Scuro
+# agent. /etc/ssh/ssh_config.d/50-scuro.conf uses it.
+fail() { printf 'scuro: %s\n' "$*" >&2; exit 1; }
+[ $# -eq 2 ] || fail "usage: scuro-ssh-proxy HOST PORT"
+host=$1
+case $host in *:*) host="[$host]" ;; esac
+exec 3<>/dev/tcp/127.0.0.1/3128 || fail "The proxy of the Scuro agent does not answer"
+printf 'CONNECT %s:%s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$host" "$2" "$host" "$2" >&3
+IFS= read -r -t 60 status <&3 || fail "No answer about $1 port $2"
+while IFS= read -r -t 60 line <&3 && [ "${line%$'\r'}" ]; do :; done
+case $status in
+  'HTTP/1.'?' 200'*) ;;
+  *) fail "No connection to $1 port $2. The policy of this machine does not allow it, or the site does not answer" ;;
+esac
+# When the server ends the connection, ssh must see the end of standard output, so
+# only the first cat may hold it.
+cat <&3 &
+exec cat >&3

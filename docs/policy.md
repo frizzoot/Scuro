@@ -69,6 +69,7 @@ folder is never searched.
 
 A development VM often needs more than a list of sites. `-network web-full` writes one rule that
 allows full access to any public site on ports 22, 80 and 443. Port 22 is for Git over SSH.
+In a Debian VM, `ssh` and `git` use it without a setting ([details](debian.md#ssh-and-git-from-the-machine)).
 `-allow-full '*:PORT'` adds the rule for another port:
 
 ```json

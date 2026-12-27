@@ -44,6 +44,20 @@ Programs reach the network through the guest agent's proxies. The machine sets t
 clients (curl, Python requests, Git, Cargo) at its CA bundle, for login shells and for commands that
 `scuro ssh NAME COMMAND` runs.
 
+### SSH and Git from the machine
+
+`ssh`, `scp` and Git over SSH go through the same proxy, if the policy allows the site on port 22. For example,
+`-allow-full github.com:22` or `-network web-full`. The settings are in `/etc/ssh/ssh_config.d/50-scuro.conf`.
+
+A machine that was installed with Scuro v0.1.0-alpha.1 does not have this file, because its system is in its vault. Add
+the same setting there:
+
+```sh
+sudo apt install netcat-openbsd
+mkdir -p ~/.ssh
+printf 'Host *\n  ProxyCommand nc -X connect -x 127.0.0.1:3128 %%h %%p\n' >> ~/.ssh/config
+```
+
 ## The account
 
 The machine has an account with your user name on the host. It has no password and uses `sudo` without one. You log in

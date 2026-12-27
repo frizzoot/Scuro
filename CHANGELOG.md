@@ -12,6 +12,9 @@
 - `scuro attest` compares a VM with the image build and the kernel that it started. Before,
   it reported a wrong kernel for a healthy VM whose policy sets `boot.kernel`, such as a
   GPU VM, and a wrong image after the image was replaced while the VM ran.
+- In a new Debian VM, `ssh` and Git over SSH work without a setting when the policy allows
+  the site on port 22. Before, they did not use the proxy of the VM.
+  [An older VM needs a setting](docs/debian.md#ssh-and-git-from-the-machine).
 - `scuro attest -json` and `scuro image prune -dry-run`, also with `-json`.
 - `scuro logs -f` goes on with new text until the VM stops. `scuro logs` also works when a
   long log has many characters such as `<`. Before, it failed with an error.
