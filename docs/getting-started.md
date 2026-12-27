@@ -562,7 +562,10 @@ about 10 minutes. The first start of a Debian VM takes about 25 seconds until SS
 
 ## Windows with WSL2
 
-CPU guest boot has been demonstrated on WSL2. Guest egress, local image builds and shutdown still need release qualification. WSL2 is itself a VM, so Scuro's VMs run nested inside it. Before installing, set up WSL once:
+Scuro runs CPU VMs in WSL2. WSL2 is itself a VM, so Scuro's VMs run nested inside it. This is experimental. It was
+checked on one Windows 11 computer with Ubuntu 26.04 in WSL2: an install from source with a local kernel and image
+build, network rules, vault backup and restore, an upgrade of an encrypted vault, `wsl --shutdown` with a running VM,
+and sleep. Before installing, set up WSL once:
 
 1. **The current WSL kernel.** In Windows, run `wsl --update`. The older 5.15 kernel has
    no `vhost_vsock`.
@@ -583,7 +586,18 @@ CPU guest boot has been demonstrated on WSL2. Guest egress, local image builds a
    systemd=true
    ```
 
-4. **Restart WSL** from Windows with `wsl --shutdown`, then open the distribution again.
+4. **No automatic stop.** By default, WSL stops a distribution 15 seconds after its last terminal or command ends, also
+   when Scuro runs in it. Your VMs then stop like computers that lose their power. To keep them running, add this to
+   `%UserProfile%\.wslconfig`. It applies to all distributions, and WSL then uses memory until you run
+   `wsl --shutdown`:
+
+   ```ini
+   [general]
+   instanceIdleTimeout=-1
+   ```
+
+   Without this setting, keep a terminal of the distribution open while VMs run.
+5. **Restart WSL** from Windows with `wsl --shutdown`, then open the distribution again.
 
 Then follow the steps above. `scuro doctor` recognizes WSL2 and says which of these is missing.
 
@@ -591,6 +605,9 @@ Only one distribution can run Scuro at a time, because all WSL2 distributions sh
 does not start and its log says `address already in use`, close Scuro Desktop and list the running distributions in
 PowerShell with `wsl --list --running`. Stop the other one with `wsl --terminate NAME`, then run
 `sudo systemctl restart scuro`. If an install stopped with this error, run the installer again instead.
+
+Stop your VMs with `scuro stop` before you run `wsl --shutdown`, restart Windows or update WSL. If you forget it, the
+saved VMs and their vaults stay, but a program can lose what it did not write to the disk yet.
 
 What does not work in WSL2: GPU passthrough (WSL2 has no IOMMU, and its GPU cannot be
 handed to a nested VM) and host TPM sealing (WSL2 exposes no TPM). A virtual TPM for the

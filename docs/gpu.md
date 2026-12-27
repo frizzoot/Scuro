@@ -25,7 +25,7 @@ a VM, and `auto` and `scuro gpu take` choose it without its address.
 - **The host loses the card while a VM has it.** On a machine with one GPU, that means the local desktop stops and the
   screen goes dark. Connect to the host over SSH and verify that you can administer it remotely before assigning its display GPU.
 - You need an IOMMU (VT-d or AMD-Vi) turned on, and the card in its own IOMMU group (`scuro doctor` checks).
-- You need a [supported GPU](#supported-gpus) on a Linux host. WSL2 has experimental CPU guest boot only.
+- You need a [supported GPU](#supported-gpus) on a Linux host. WSL2 can run only CPU VMs.
 - Passing several cards to one VM is supported, but without the memory wipe (see [memory wipe](#memory-wipe)).
 
 ## One-time setup
