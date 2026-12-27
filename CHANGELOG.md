@@ -1,5 +1,7 @@
 # Changelog
 
+## v0.1.0-alpha.3 (in development)
+
 ## v0.1.0-alpha.2
 
 - The source install uses the newest release. The `main` branch has the unfinished next
