@@ -337,6 +337,19 @@ func TestLogOfAFailedStart(t *testing.T) {
 	if got := logs(); !strings.Contains(got, "Permission denied") || strings.Contains(got, "\x1b") {
 		t.Errorf("failed start: %q", got)
 	}
+	// A reader that follows gets it at the end, once.
+	early := follow(t, s, "a", 0, helperipc.LogPosition{})
+	if early.Log != "" || early.Follow.Ended {
+		t.Errorf("before the end: %q, %+v", early.Log, early.Follow)
+	}
+	vm := s.vms["a"]
+	delete(s.vms, "a")
+	for _, at := range []helperipc.LogPosition{{}, early.Follow.LogPosition} {
+		if r := follow(t, s, "a", 0, at); !strings.Contains(r.Log, "Permission denied") || strings.Contains(r.Log, "\x1b") || !r.Follow.Ended {
+			t.Errorf("from %+v: %q, %+v", at, r.Log, r.Follow)
+		}
+	}
+	s.vms["a"] = vm
 	fmt.Fprintln(f, "Linux")
 	if got := logs(); got != "Linux\n" {
 		t.Errorf("a VM that ran: %q", got)

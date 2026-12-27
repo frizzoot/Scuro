@@ -117,6 +117,13 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 	if err != nil {
 		return "", nil, err
 	}
+	// Nothing ran in the VM. If QEMU could not start it, QEMU said why.
+	why := ""
+	if !live && next.Offset == 0 {
+		if why, err = s.logTail(name, qemuLogExt, lines); err != nil {
+			why = ""
+		}
+	}
 	// A start makes a new empty log, names its boot and only then runs the VM.
 	// So this is the text of the boot above if that boot is still named.
 	if now, _ := s.consoleBoot(name); now != boot {
@@ -134,6 +141,9 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 	text := sanitize(buf)
 	if first {
 		text = lastLines(text, lines, cutStart)
+	}
+	if text == "" {
+		text = why
 	}
 	return text, next, nil
 }
