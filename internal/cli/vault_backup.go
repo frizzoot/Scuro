@@ -149,7 +149,7 @@ func vaultImageStep(name, bundle string, stdout, stderr io.Writer) int {
 		term.UIOK(stdout, "Installed the image %s as the build that this vault is sealed to", boot.Image)
 	default:
 		term.UIOK(stdout, "Kept the sealed build of %s next to the installed build", boot.Image)
-		term.UINote(stdout, "The installed build is a different one. Move the vault to it before starting")
+		term.UINote(stdout, "The installed build is a different one. Move the vault to it before the first start: scuro vault upgrade -policy FILE "+name)
 	}
 	return 0
 }

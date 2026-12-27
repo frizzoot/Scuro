@@ -202,6 +202,18 @@ func TestPoliciesThatPinPartsKeepThem(t *testing.T) {
 	if i := item(t, p, Machines, "web"); i.State != Current {
 		t.Errorf("%+v", i)
 	}
+	// The package has a new build: the plan names it, and a policy that
+	// allows it too does not hold the image back.
+	f = current()
+	f.Images[0].Package = &Build{Release: 8, Publisher: f.Images[0].Publisher, Manifest: "debian-8"}
+	f.Machines[0].Pins = []string{"debian-7"}
+	if i := item(t, Make(f, Options{Restart: true}), Images, "debian"); i.Action != Manual || !strings.Contains(i.Note, "Add debian-8 to image.digests") {
+		t.Errorf("%+v", i)
+	}
+	f.Machines[0].Pins = []string{"debian-7", "debian-8"}
+	if i := item(t, Make(f, Options{Restart: true}), Images, "debian"); i.Action != Install {
+		t.Errorf("%+v", i)
+	}
 	f = current()
 	f.GPU.Newer = "Linux 6.18.72 replaces 6.18.71"
 	f.Machines[1].NamedDriver = true
@@ -280,10 +292,10 @@ func TestAnImageNamesTheVaultsThatStayBehind(t *testing.T) {
 	f.Images[0].Agent = oldAgent
 	f.Vaults = []Vault{{Name: "archive", Image: "debian"}, {Name: "other", Image: "mine"}}
 	f.Machines[0].Sealed, f.Machines[0].Running = true, false
-	if i := item(t, Make(f, Options{}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of archive. Run") {
+	if i := item(t, Make(f, Options{}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of archive, which have no saved VM") {
 		t.Errorf("%+v", i)
 	}
-	if i := item(t, Make(f, Options{Only: []Component{Images}}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of archive and web. Run") {
+	if i := item(t, Make(f, Options{Only: []Component{Images}}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of web. Run") || !strings.Contains(i.Note, "the vaults of archive, which") {
 		t.Errorf("%+v", i)
 	}
 	// A running one is not stopped by -only images, even with -restart.

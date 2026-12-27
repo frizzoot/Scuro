@@ -55,6 +55,11 @@ only what is on the host and do not connect to kernel.org.
   than the selected one. An image build uses `images/NAME/spec.json` in the Scuro folder. Run the command in that
   folder, or give `-root FOLDER`. Options that were given to `scuro build` on the command line are used
   only if they were saved with `-save`.
+- **A policy can hold an image back.** With `image.digests`, it allows only the builds that it names. Then the
+  list prints the digest of the new build. Add it to the policy and apply the policy with `scuro policy apply NAME FILE`. When
+  the VM has started on the new build, you can remove the old digest.
+- **An imported container image** has no build file. Import its archive again with
+  [`scuro import-oci`](import.md).
 - **The GPU driver is out of date** when it does not fit the selected GPU kernel, when Scuro uses a newer version, or when
   Scuro adds newer files to its volume, such as the wipe tool. In the last case the list shows the same version twice.
 - **The new GPU kernel is selected last**, after its driver volume is installed. GPU VMs can start at any time during
@@ -103,8 +108,10 @@ it can continue without a backup. In a script, use `-no-backup`.
   starts the VMs that it stopped again, with their old versions.
 - A vault without a key needs no upgrade. This occurs when the first start of its VM failed. The vault gets its
   key at the next start.
-- A vault without a saved VM is not upgraded. The list names it. Use
-  `scuro vault upgrade -policy FILE NAME`.
+- A vault without a saved VM is not upgraded. The list names it. This is a restored vault, or one whose VM was
+  removed. Upgrade it with the policy of its VM, then make the VM again:
+  `scuro vault upgrade -policy FILE NAME`, then
+  `scuro create -start -reuse-vault -hostname NAME -from FILE -image IMAGE LABEL`.
 - If the list says that the last upgrade of a vault is not finished, start the VM once, then stop it. Do this
   before its image is replaced. After that, use `scuro vault upgrade NAME`.
 

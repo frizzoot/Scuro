@@ -157,6 +157,7 @@ type Build struct {
 	Version   string // of a kernel
 	SHA256    string // of a kernel
 	Publisher string // key ID
+	Manifest  string // digest of the manifest of an image
 }
 
 // KernelFacts is one kind of guest kernel.
@@ -456,7 +457,7 @@ func (b *builder) images() {
 	for _, im := range b.f.Images {
 		i := b.image(im)
 		if names := b.pinned(im); i.State == Outdated && i.Action != Manual && len(names) > 0 {
-			i.Action, i.Note = Manual, "The policy of "+strings.Join(names, ", ")+" allows only this build (image.digests)"
+			i.Action, i.Note = Manual, "The policy of "+strings.Join(names, ", ")+" allows only this build. "+pinHint(im)
 		}
 		if i.State == Outdated && i.Action != Manual {
 			if i.WaitsFor = b.sealedAndRunning(im.Name); len(i.WaitsFor) == 0 {
@@ -488,10 +489,10 @@ func (b *builder) sealedAndRunning(image string) []string {
 // leftSealed says which vaults still open only for the present build of image
 // after this run, or "".
 func (b *builder) leftSealed(image string) string {
-	var out, unfinished []string
+	var out, unfinished, alone []string
 	for _, v := range b.f.Vaults {
 		if v.Image == image {
-			out = append(out, v.Name)
+			alone = append(alone, v.Name)
 		}
 	}
 	for _, m := range b.f.Machines {
@@ -509,6 +510,9 @@ func (b *builder) leftSealed(image string) string {
 	}
 	if len(out) > 0 {
 		notes = append(notes, "This upgrade skips the vaults of "+listed(out)+". Run scuro vault upgrade for each one before its next start")
+	}
+	if len(alone) > 0 {
+		notes = append(notes, "This upgrade skips the vaults of "+listed(alone)+", which have no saved VM. Before you use one, run scuro vault upgrade -policy FILE NAME")
 	}
 	return strings.Join(notes, ". ")
 }
@@ -545,7 +549,7 @@ func (b *builder) image(im Image) Item {
 		i.Action, i.Note = Manual, "Another publisher signed this image. Get the new version from there"
 		i.Command = "scuro image update USER@HOST " + im.Name
 	case !b.f.Source:
-		i.Action, i.Note = Manual, "A build needs the Scuro folder. Run scuro upgrade in that folder, or add -root FOLDER"
+		i.Action, i.Note = Manual, "Import an imported image again. To build one, run scuro upgrade in the Scuro folder, or add -root FOLDER"
 	case !im.Spec:
 		i.Action, i.Note = Manual, "The Scuro folder has no build file for this image. Build it again the way it was made"
 	default:
@@ -554,11 +558,22 @@ func (b *builder) image(im Image) Item {
 	return i
 }
 
+// pinHint says how a policy with image.digests can go on to the new build.
+func pinHint(im Image) string {
+	if im.Package != nil && im.Package.Publisher == im.Publisher && im.Package.Manifest != "" {
+		return "Add " + im.Package.Manifest + " to image.digests"
+	}
+	return "To go on, remove image.digests from it"
+}
+
 // pinned lists the machines whose policy allows only the installed build of
 // the image. They could not start with a new one.
 func (b *builder) pinned(im Image) []string {
 	var out []string
 	for _, m := range b.f.Machines {
+		if im.Package != nil && im.Package.Manifest != "" && slices.Contains(m.Pins, im.Package.Manifest) {
+			continue
+		}
 		if m.Image == im.Name && slices.Contains(m.Pins, im.Manifest) {
 			out = append(out, m.Name)
 		}
