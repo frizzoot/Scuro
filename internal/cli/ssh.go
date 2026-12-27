@@ -526,6 +526,19 @@ func plainText(s string, limit int) string {
 	return b.String()
 }
 
+// login is the command that logs in to what a check looked at: the same boot
+// and port when they were given, and the VM by its hostname, not a label.
+func (a sshArgs) login(name string) string {
+	cmd := "scuro ssh "
+	if a.port != 0 {
+		cmd += fmt.Sprintf("-port %d ", a.port)
+	}
+	if a.instance != "" {
+		cmd += "-instance " + a.instance + " "
+	}
+	return cmd + "@" + name
+}
+
 // sshCheck says whether ssh answers in one VM, or in each running VM.
 func sshCheck(a sshArgs, stdout, stderr io.Writer) int {
 	vms, ok := listVMs(stderr)
@@ -572,7 +585,7 @@ func sshCheck(a sshArgs, stdout, stderr io.Writer) int {
 			}
 			term.UIWarn(stderr, "SSH on %s is not ready: %v", v.Name, err)
 			if a.name != "" {
-				term.UINote(stderr, "The VM can still be starting. To wait for SSH and log in, use scuro ssh %s", v.Name)
+				term.UINote(stderr, "The VM can still be starting. To wait for SSH and log in, use %s", a.login(v.Name))
 			}
 		case a.name != "":
 			term.UIErr(stderr, v.Name+": "+err.Error())

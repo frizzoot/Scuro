@@ -3,7 +3,6 @@ package agent
 import (
 	"bufio"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -87,21 +86,6 @@ func TestInstallSystemEndToEnd(t *testing.T) {
 	if err := InstallSystem(root, nil); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// reapedOutput is cmd.CombinedOutput while Reap runs, which would otherwise
-// collect cmd before its own Wait does.
-func reapedOutput(cmd *exec.Cmd) ([]byte, error) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	cmd.Stdout, cmd.Stderr = w, w
-	err = runChild(cmd)
-	w.Close()
-	out, _ := io.ReadAll(r)
-	return out, err
 }
 
 func testUpstream(t *testing.T) Upstream {

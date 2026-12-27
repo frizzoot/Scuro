@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -287,6 +288,10 @@ func currentUser() string {
 	return "USER"
 }
 
+// noPairing is how peerPairBridge says that no window is open. pairFailed looks
+// for it, so keep the words.
+const noPairing = "No pairing is waiting for this user on this host"
+
 // peerPairBridge joins this process's standard input and output to the
 // pairing window the same user opened with `scuro peer pair`. The other host
 // runs it through ssh when it pairs with `scuro peer add ssh://...`.
@@ -302,7 +307,7 @@ func peerPairBridge(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 	}
 	c, err := net.DialTimeout("unix", path, 3*time.Second)
 	if err != nil {
-		fmt.Fprintln(stderr, "No pairing is waiting for this user on this host. Start it with: scuro peer pair")
+		fmt.Fprintln(stderr, noPairing+". Start it with: scuro peer pair")
 		return 1
 	}
 	defer c.Close()
@@ -389,8 +394,9 @@ func peerAdd(dir string, args []string, stdin io.Reader, stdout, stderr io.Write
 	return savePeer(dir, *name, addr, false, info, stdout, stderr)
 }
 
-// pairFailed reports a pairing that did not finish. When ssh ended before it
-// began, msg has only what ssh printed last, so the hint names the next step.
+// pairFailed reports a pairing that did not finish. When the ssh session ended
+// before the pairing began, msg has only the last line of its errors. That line
+// is from ssh, or from the command that ssh started on the other host.
 func pairFailed(stderr io.Writer, addr, msg string) {
 	reason, early := strings.CutPrefix(msg, "EOF (ssh: ")
 	if !early {
@@ -402,12 +408,20 @@ func pairFailed(stderr io.Writer, addr, msg string) {
 	if to, err := peer.ParseSSH(addr); err == nil && to.Port != "" {
 		login = "ssh -p " + to.Port + " " + to.User + "@" + to.Host
 	}
-	hint := "Check that this works: " + login
-	if strings.Contains(reason, "Host key verification failed") {
-		hint = "Run " + login + " to see the reason. If ssh reports a changed key, compare the fingerprint on the other host before you replace the saved key"
+	switch {
+	case strings.Contains(reason, noPairing):
+		term.UIErr(stderr, "No pairing is waiting on the other host", "Run scuro peer pair there, as the user in "+addr+". Then run this command again with the new code")
+	case strings.Contains(reason, "Host key verification failed"):
+		term.UIErr(stderr, "Cannot log in to the other host: "+reason, "Run "+login+" to see the reason. If ssh reports a changed key, compare the fingerprint on the other host before you replace the saved key")
+	case slices.ContainsFunc(sshLoginErrors, func(s string) bool { return strings.Contains(reason, s) }):
+		term.UIErr(stderr, "Cannot log in to the other host: "+reason, "Check that this works: "+login)
+	default:
+		term.UIErr(stderr, "The connection ended before the pairing began: "+reason)
 	}
-	term.UIErr(stderr, "Cannot log in to the other host: "+reason, hint)
 }
+
+// sshLoginErrors are what ssh says when it did not get as far as a login.
+var sshLoginErrors = []string{"Permission denied", "Too many authentication failures", "Connection refused", "timed out", "No route to host", "Network is unreachable", "Could not resolve hostname"}
 
 func peerRm(dir string, args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
