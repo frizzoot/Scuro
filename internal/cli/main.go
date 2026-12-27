@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -34,7 +35,24 @@ func Main() {
 	if len(os.Args) > 1 && os.Args[1] == "--import-tool" {
 		os.Exit(runImportTool(os.Args[2:]))
 	}
+	os.Setenv("PATH", withSystemDirs(os.Getenv("PATH")))
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// withSystemDirs adds the folders for system programs that path lacks to its end.
+// Debian leaves them out for normal users, but veritysetup, debootstrap and
+// modinfo are there. The installers do the same.
+func withSystemDirs(path string) string {
+	if path == "" {
+		path = "/usr/bin:/bin"
+	}
+	dirs := filepath.SplitList(path)
+	for _, d := range []string{"/usr/local/sbin", "/usr/sbin", "/sbin"} {
+		if !slices.Contains(dirs, d) {
+			path += string(filepath.ListSeparator) + d
+		}
+	}
+	return path
 }
 
 // run answers a request for help on any command (`scuro vault backup -h`)
