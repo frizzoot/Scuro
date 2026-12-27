@@ -65,6 +65,7 @@
 - `scuro doctor` and the installer check that the kernel can limit the memory, the
   processor time and the number of processes of a VM. Before, the root helper stopped at
   its start with an unclear error.
+- `scuro peer add` says what to do when `ssh` cannot log in to the other host.
 
 ## v0.1.0-alpha.1
 

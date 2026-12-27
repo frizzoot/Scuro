@@ -142,3 +142,19 @@ func TestPairBridgeJoinsInputToTheWindow(t *testing.T) {
 		t.Fatalf("window got %q, caller got %q", s, out.String())
 	}
 }
+
+func TestPairFailed(t *testing.T) {
+	for msg, want := range map[string][]string{
+		"EOF (ssh: Host key verification failed.)":                 {"Error: Cannot log in to the other host: Host key verification failed\n", "ssh me@192.0.2.24", "fingerprint"},
+		"EOF (ssh: me@192.0.2.24: Permission denied (publickey).)": {"Permission denied (publickey)\n", "Check that this works: ssh me@192.0.2.24"},
+		"the code does not match":                                  {"Error: The code does not match\n"},
+	} {
+		var b bytes.Buffer
+		pairFailed(&b, "ssh://me@192.0.2.24", msg)
+		for _, w := range want {
+			if !strings.Contains(b.String(), w) {
+				t.Errorf("%q: %q does not contain %q", msg, b.String(), w)
+			}
+		}
+	}
+}
