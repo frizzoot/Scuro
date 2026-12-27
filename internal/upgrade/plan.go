@@ -489,10 +489,10 @@ func (b *builder) sealedAndRunning(image string) []string {
 // leftSealed says which vaults still open only for the present build of image
 // after this run, or "".
 func (b *builder) leftSealed(image string) string {
-	var out, unfinished []string
+	var out, unfinished, alone []string
 	for _, v := range b.f.Vaults {
 		if v.Image == image {
-			out = append(out, v.Name)
+			alone = append(alone, v.Name)
 		}
 	}
 	for _, m := range b.f.Machines {
@@ -510,6 +510,9 @@ func (b *builder) leftSealed(image string) string {
 	}
 	if len(out) > 0 {
 		notes = append(notes, "This upgrade skips the vaults of "+listed(out)+". Run scuro vault upgrade for each one before its next start")
+	}
+	if len(alone) > 0 {
+		notes = append(notes, "This upgrade skips the vaults of "+listed(alone)+", which have no saved VM. Before you use one, run scuro vault upgrade -policy FILE NAME")
 	}
 	return strings.Join(notes, ". ")
 }

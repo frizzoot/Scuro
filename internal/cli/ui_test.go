@@ -39,6 +39,12 @@ func TestErrTextAndHints(t *testing.T) {
 	if got := term.ErrText(errors.New("plain")); got != "plain" {
 		t.Errorf("errText = %q", got)
 	}
+	if h := opHint(helperipc.Request{Op: helperipc.OpVaultUpgrade, Name: "db"}, "Db is not a saved VM. The vault upgrade needs its policy"); !strings.Contains(h, "scuro vault upgrade -policy FILE db") {
+		t.Fatal(h)
+	}
+	if h := opHint(helperipc.Request{Op: helperipc.OpCreate}, "A vault or imported disk of an earlier VM uses the hostname db"); !strings.Contains(h, "-reuse-vault") {
+		t.Fatal(h)
+	}
 	if h := opHint(helperipc.Request{Op: helperipc.OpStart}, "image clone is not installed"); h != "List installed images: scuro image ls" {
 		t.Errorf("hint = %q", h)
 	}

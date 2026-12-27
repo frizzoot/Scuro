@@ -44,8 +44,12 @@ func vaultUpgradeCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	req := helperipc.Request{Op: helperipc.OpVaultUpgrade, Name: name, VaultUpgrade: helperipc.VaultUpgradePlan}
 	if *policyFile != "" {
 		text, err := os.ReadFile(*policyFile)
+		if err == nil {
+			// A copy with this hostname, as for scuro policy apply.
+			text, _, err = app.PolicyForVM(text, name)
+		}
 		if err != nil {
-			term.UIErr(stderr, err.Error())
+			term.UIErr(stderr, term.ErrText(err))
 			return 1
 		}
 		req.Policy = string(text)
@@ -57,7 +61,7 @@ func vaultUpgradeCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 			return helperipc.VaultInfo{}, false
 		}
 		if resp.Error != "" {
-			term.UIErr(stderr, resp.Error)
+			term.UIErr(stderr, resp.Error, opHint(req, resp.Error))
 			return helperipc.VaultInfo{}, false
 		}
 		if len(resp.Vaults) != 1 {

@@ -292,10 +292,10 @@ func TestAnImageNamesTheVaultsThatStayBehind(t *testing.T) {
 	f.Images[0].Agent = oldAgent
 	f.Vaults = []Vault{{Name: "archive", Image: "debian"}, {Name: "other", Image: "mine"}}
 	f.Machines[0].Sealed, f.Machines[0].Running = true, false
-	if i := item(t, Make(f, Options{}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of archive. Run") {
+	if i := item(t, Make(f, Options{}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of archive, which have no saved VM") {
 		t.Errorf("%+v", i)
 	}
-	if i := item(t, Make(f, Options{Only: []Component{Images}}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of archive and web. Run") {
+	if i := item(t, Make(f, Options{Only: []Component{Images}}), Images, "debian"); !i.Ready() || !strings.Contains(i.Note, "the vaults of web. Run") || !strings.Contains(i.Note, "the vaults of archive, which") {
 		t.Errorf("%+v", i)
 	}
 	// A running one is not stopped by -only images, even with -restart.

@@ -52,6 +52,10 @@ type SavedVM struct {
 	// same hostname, even with the same settings, has a different one. A
 	// start or a removal that names it acts only on this definition.
 	Definition string `json:"definition,omitempty"`
+
+	// vaultOnly: nothing is saved. It stands for a kept or restored vault
+	// during its upgrade.
+	vaultOnly bool
 }
 
 // newDefinition is a fresh definition identity.

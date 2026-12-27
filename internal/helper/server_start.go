@@ -761,7 +761,7 @@ func (s *Server) checkBootRelease(p *policy.Policy, image string, img *Image, se
 		minRel = 0
 	} else if err := RollbackCheck(image, img.Release, minRel, p.Image.RollbackProtection, s.cfg.AllowImageRollback); err != nil {
 		if sealed && img.Release < minRel {
-			return 0, fmt.Errorf("helper: the vault of %s is sealed to release %d of image %s, older than release %d already used on this host. Upgrade the vault first: scuro vault upgrade %s", p.Name, img.Release, image, minRel, p.Name)
+			return 0, fmt.Errorf("helper: the vault of %s is sealed to release %d of image %s, older than release %d already used on this host. Upgrade the vault first: scuro vault upgrade %s (add -policy FILE when no VM is saved for it)", p.Name, img.Release, image, minRel, p.Name)
 		}
 		return 0, err
 	}

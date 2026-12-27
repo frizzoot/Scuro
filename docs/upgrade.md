@@ -108,8 +108,10 @@ it can continue without a backup. In a script, use `-no-backup`.
   starts the VMs that it stopped again, with their old versions.
 - A vault without a key needs no upgrade. This occurs when the first start of its VM failed. The vault gets its
   key at the next start.
-- A vault without a saved VM is not upgraded. The list names it. Use
-  `scuro vault upgrade -policy FILE NAME`.
+- A vault without a saved VM is not upgraded. The list names it. This is a restored vault, or one whose VM was
+  removed. Upgrade it with the policy of its VM, then make the VM again:
+  `scuro vault upgrade -policy FILE NAME`, then
+  `scuro create -start -reuse-vault -hostname NAME -from FILE -image IMAGE LABEL`.
 - If the list says that the last upgrade of a vault is not finished, start the VM once, then stop it. Do this
   before its image is replaced. After that, use `scuro vault upgrade NAME`.
 

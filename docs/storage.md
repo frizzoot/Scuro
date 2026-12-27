@@ -127,6 +127,7 @@ An encrypted vault opens only with the kernel, image and settings that it was se
 `scuro vault upgrade NAME` changes the vault of a stopped, saved VM to open with the new ones. The data in the
 vault stays the same. The new ones are the installed build of the same image name, the selected managed
 kernel and driver, and the saved policy or the policy you supply with `-policy FILE`. The key stays inside the guest.
+A vault without a saved VM, such as a restored one, needs `-policy FILE` with the policy of its VM.
 
 ```
 Checking the new versions of web. The VM starts briefly without its workload
@@ -256,6 +257,9 @@ Start the VM with that image and the saved policy. Replace `IMAGE` with the name
 ```
 scuro create -start -reuse-vault -hostname project -from ./project.json -image IMAGE Project
 ```
+
+If the host has already used a newer build of the image, the start says so. Then run
+`scuro vault upgrade -policy ./project.json project` first, and start the VM again.
 
 Check a file that you know is in the vault.
 

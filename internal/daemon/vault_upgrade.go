@@ -31,10 +31,28 @@ func (d *Daemon) vaultUpgrade(uid int, req helperipc.Request) helperipc.Response
 	recoverBoot := req.VaultUpgrade == helperipc.VaultRecoverBoot
 	sv, ok := d.saved().Get(name)
 	if !ok {
-		if !recoverBoot || req.Image == "" || req.Policy == "" {
+		_, _, unreadable := d.saved().Unreadable(name)
+		switch {
+		case unreadable:
+			return fail(fmt.Errorf("the saved definition of %s cannot be read", name))
+		case recoverBoot && (req.Image == "" || req.Policy == ""):
 			return fail(fmt.Errorf("%s is not a saved VM. Vault boot recovery needs the original image and policy", name))
+		case !recoverBoot && req.Policy == "":
+			return fail(fmt.Errorf("%s is not a saved VM. The vault upgrade needs its policy", name))
 		}
-		sv = SavedVM{Name: name, Image: req.Image, Policy: req.Policy, Owner: uid}
+		sv = SavedVM{Name: name, Image: req.Image, Policy: req.Policy, Owner: uid, vaultOnly: true}
+		if !recoverBoot {
+			// A restored vault, or one whose VM was removed. The helper shows
+			// it only to its owner and root.
+			v, err := d.showUpgradeVault(sv)
+			if err != nil {
+				return fail(err)
+			}
+			if v.Boot == nil {
+				return fail(fmt.Errorf("the vault of %s has no boot record. Run scuro vault recover-boot first", name))
+			}
+			sv.Image, sv.Owner = v.Boot.Image, v.OwnerUID
+		}
 	}
 	if recoverBoot && req.Image != "" {
 		sv.Image = req.Image
@@ -139,9 +157,13 @@ func (d *Daemon) saveUpgradedPolicy(sv SavedVM, text string) error {
 }
 
 // sameSaved returns the saved VM behind sv if its owner, image and policy are
-// still those of sv. The caller holds d.mu.
+// still those of sv. A vault without a saved VM must still have none. The
+// caller holds d.mu.
 func (d *Daemon) sameSaved(sv SavedVM) (SavedVM, error) {
 	now, ok := d.saved().Get(sv.Name)
+	if sv.vaultOnly && !ok {
+		return sv, nil
+	}
 	if !ok || now.Definition != sv.Definition || now.Owner != sv.Owner || now.Image != sv.Image || now.Policy != sv.Policy {
 		return now, fmt.Errorf("the saved definition of %s changed meanwhile", sv.Name)
 	}

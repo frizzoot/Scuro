@@ -117,6 +117,68 @@ func TestVaultUpgradeKeepsAChangeMadeMeanwhile(t *testing.T) {
 	}
 }
 
+// A restored vault, or one whose VM was removed, moves with the policy that
+// the caller gives. Otherwise nothing could open it once the host refuses its
+// image build.
+func TestVaultUpgradeWithoutASavedVM(t *testing.T) {
+	d := vaultPeerDaemon(t)
+	sv, _ := d.Saved.Get("demo")
+	if err := d.Saved.Delete("demo"); err != nil {
+		t.Fatal(err)
+	}
+	status := helperipc.VaultUpgradePlanned
+	var starts []helperipc.Request
+	d.Helper = helperFunc(func(req helperipc.Request) (*helperipc.Response, error) {
+		switch req.Op {
+		case helperipc.OpStart:
+			starts = append(starts, req)
+			return &helperipc.Response{VMs: []helperipc.VMInfo{{Name: "demo", Instance: "maintenance"}}}, nil
+		case helperipc.OpVaultShow:
+			if req.Owner != 0 && req.Owner != 1000 {
+				return &helperipc.Response{Error: helperipc.ErrNoVault.Error()}, nil
+			}
+			boot := &vaultbackup.Boot{Image: "base", ManifestDigest: "sha256:" + strings.Repeat("a", 64), Cmdline: "scuro.vault=seal"}
+			return &helperipc.Response{Vaults: []helperipc.VaultInfo{{Name: "demo", OwnerUID: 1000, Upgrade: status, UpgradeID: "id", Boot: boot}}}, nil
+		}
+		return &helperipc.Response{}, nil
+	})
+	plan := helperipc.Request{Op: helperipc.OpVaultUpgrade, Name: "demo", VaultUpgrade: helperipc.VaultUpgradePlan, Policy: sv.Policy}
+
+	noPolicy := plan
+	noPolicy.Policy = ""
+	if r := d.DoAs(1000, noPolicy); !strings.Contains(r.Error, "needs its policy") {
+		t.Fatalf("%+v", r)
+	}
+	if r := d.DoAs(2000, plan); !strings.Contains(r.Error, helperipc.ErrNoVault.Error()) || len(starts) != 0 {
+		t.Fatalf("another user: %+v", r)
+	}
+	for _, uid := range []int{1000, 0} {
+		starts = nil
+		status = helperipc.VaultUpgradePlanned
+		must(t, d.DoAs(uid, plan))
+		status = helperipc.VaultUpgradeReady
+		apply := plan
+		apply.VaultUpgrade, apply.UpgradeID = helperipc.VaultUpgradeApply, "id"
+		must(t, d.DoAs(uid, apply))
+		if len(starts) != 2 || starts[0].Owner != 1000 || starts[0].Image != "base" || starts[1].Owner != 1000 || starts[1].VaultUpgrade != vaultformat.UpgradeReseal {
+			t.Fatalf("%+v", starts)
+		}
+		if _, saved := d.Saved.Get("demo"); saved {
+			t.Fatal("the upgrade saved a VM")
+		}
+	}
+	// A VM that is created during the check is not the vault's.
+	status = helperipc.VaultUpgradePlanned
+	must(t, d.DoAs(1000, plan))
+	if err := d.Saved.Put(sv); err != nil {
+		t.Fatal(err)
+	}
+	status = helperipc.VaultUpgradeReady
+	if err := d.upgradeStep(SavedVM{Name: "demo", Owner: 1000, Image: "base", Policy: sv.Policy, vaultOnly: true}, sv.Policy, vaultformat.UpgradeReseal, "id"); err == nil || !strings.Contains(err.Error(), "changed meanwhile") {
+		t.Fatal(err)
+	}
+}
+
 func TestVaultMaintenanceCannotBypassOwnerOrExecutionHolds(t *testing.T) {
 	for _, scenario := range []string{"other-owner", "personal-pause", "host-pause"} {
 		t.Run(scenario, func(t *testing.T) {

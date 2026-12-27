@@ -106,12 +106,16 @@ func opHint(req helperipc.Request, msg string) string {
 	switch {
 	case strings.Contains(msg, "is not installed"):
 		return "List installed images: scuro image ls"
+	case req.Op == helperipc.OpVaultUpgrade && strings.Contains(msg, "is not a saved VM"):
+		return "Give the policy of its VM: scuro vault upgrade -policy FILE " + req.Name
 	case strings.Contains(msg, "is not a saved VM"):
 		return "List saved VMs: scuro ps -a"
 	case strings.Contains(msg, "is not running"):
 		return "List running VMs: scuro ps"
 	case req.Op == helperipc.OpStart && strings.Contains(msg, "A vault of an earlier VM uses this name"):
 		return "Add -reuse-vault to attach it. Use the original boot settings"
+	case req.Op == helperipc.OpCreate && strings.Contains(msg, "of an earlier VM uses the hostname"):
+		return "Choose another hostname. To attach that vault, add -start -reuse-vault"
 	}
 	return ""
 }

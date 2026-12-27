@@ -25,6 +25,9 @@
   The next install repairs a release key that an unfinished first install left empty.
 - An install does not trust the Scuro release keys again if their folder in `/etc/scuro`
   was deleted on a host that already uses them. It asks what to do.
+- `scuro vault upgrade -policy FILE NAME` works for a vault without a saved VM, such as a
+  restored one. Before, nothing could open such a vault after another VM had used a newer
+  build of its image.
 - `scuro upgrade` prints the digest that a policy with `image.digests` needs for the new
   image, and says how to upgrade an imported image.
 - When a package upgrade refuses to start because VMs run, the installed package stays
