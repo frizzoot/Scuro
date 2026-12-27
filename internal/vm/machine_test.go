@@ -93,13 +93,13 @@ func TestSupported(t *testing.T) {
 }
 
 func TestNoGPUAndNoDisk(t *testing.T) {
-	here, x86 := machines[runtime.GOARCH], machines["amd64"]
+	here, x86, arm := machines[runtime.GOARCH], machines["amd64"], machines["arm64"]
 	t.Cleanup(func() { machines[runtime.GOARCH] = here })
 	machines[runtime.GOARCH] = x86
 	if err := errors.Join(NoGPU(), NoDisk()); err != nil {
 		t.Errorf("x86: %v", err)
 	}
-	machines[runtime.GOARCH] = machines["arm64"]
+	machines[runtime.GOARCH] = arm
 	if err := NoGPU(); err == nil || !strings.Contains(err.Error(), "cannot have a GPU") {
 		t.Errorf("ARM GPU: %v", err)
 	}
