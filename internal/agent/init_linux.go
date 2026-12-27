@@ -217,9 +217,7 @@ func MountScratch(uid, gid int) error {
 	if err := makeExt4(dev, uid, gid); err != nil {
 		return fmt.Errorf("mkfs scratch: %w", err)
 	}
-	// The next start formats this disk again, so nothing on it has to survive a
-	// power cut: it needs no write barriers.
-	if err := syscall.Mount(dev, "/scratch", "ext4", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOATIME, "noinit_itable,barrier=0"); err != nil {
+	if err := mountScratch(dev, "/scratch"); err != nil {
 		return err
 	}
 	if mode == ScratchEncrypt {
@@ -228,6 +226,13 @@ func MountScratch(uid, gid int) error {
 		Logf("scratch: NOT encrypted (policy or host opt-out); data reaches the host disk in plain text")
 	}
 	return nil
+}
+
+// mountScratch mounts a freshly formatted scratch disk. The next start formats
+// it again, so nothing on it has to survive a power cut: it needs no write
+// barriers.
+func mountScratch(dev, dir string) error {
+	return syscall.Mount(dev, dir, "ext4", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOATIME, "noinit_itable,barrier=0")
 }
 
 // MountVolumes mounts the data volumes named on the kernel command line. The

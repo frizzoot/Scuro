@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -175,7 +176,9 @@ const dpkgInstallConfig = "etc/dpkg/dpkg.cfg.d/00-scuro-install"
 // syncDisk writes the file system of f to its disk. Unlike sync(2), it reports
 // a write that failed since f was opened.
 func syncDisk(f *os.File) error {
-	if _, _, errno := syscall.Syscall(sysSyncfs, f.Fd(), 0, 0); errno != 0 {
+	_, _, errno := syscall.Syscall(sysSyncfs, f.Fd(), 0, 0)
+	runtime.KeepAlive(f)
+	if errno != 0 {
 		return fmt.Errorf("system: writing the installed files to the disk: %w", errno)
 	}
 	return nil

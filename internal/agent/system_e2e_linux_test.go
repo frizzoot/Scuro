@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -65,10 +66,10 @@ func TestInstallSystemEndToEnd(t *testing.T) {
 	check := exec.Command("/usr/sbin/visudo", "-c")
 	check.SysProcAttr = &syscall.SysProcAttr{Chroot: root}
 	check.Dir = "/"
-	if out, err := check.CombinedOutput(); err != nil {
+	if out, err := reapedOutput(check); err != nil {
 		t.Errorf("visudo: %v\n%s", err, out)
 	}
-	if out, err := exec.Command("chroot", root, "/usr/bin/id", "alex").CombinedOutput(); err != nil || !strings.Contains(string(out), "(sudo)") {
+	if out, err := reapedOutput(exec.Command("chroot", root, "/usr/bin/id", "alex")); err != nil || !strings.Contains(string(out), "(sudo)") {
 		t.Errorf("id alex: %s %v", out, err)
 	}
 	debs, _ := filepath.Glob(filepath.Join(root, debCacheDir, "*.deb"))
@@ -86,6 +87,21 @@ func TestInstallSystemEndToEnd(t *testing.T) {
 	if err := InstallSystem(root, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// reapedOutput is cmd.CombinedOutput while Reap runs, which would otherwise
+// collect cmd before its own Wait does.
+func reapedOutput(cmd *exec.Cmd) ([]byte, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	cmd.Stdout, cmd.Stderr = w, w
+	err = runChild(cmd)
+	w.Close()
+	out, _ := io.ReadAll(r)
+	return out, err
 }
 
 func testUpstream(t *testing.T) Upstream {
