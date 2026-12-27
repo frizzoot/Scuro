@@ -8,6 +8,8 @@
   experimental and needs an install from source. GPUs and imported disks do not work there.
   See [ARM computers](docs/getting-started.md#arm-computers).
 - Only the newest release gets security fixes.
+- When the service cannot start because another WSL2 distribution runs Scuro, its log says
+  so. [Only one can run at a time](docs/getting-started.md#windows-with-wsl2).
 - A policy can give a VM full Internet: `"host": "*"` with `"access": "full"`, or
   `scuro policy new NAME -network web-full`. The VM can then send data to any public site,
   and Scuro says so wherever it shows the policy. It is never a default. The local

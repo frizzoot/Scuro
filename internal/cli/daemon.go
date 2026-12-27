@@ -224,7 +224,7 @@ func daemonCmd(args []string, stderr io.Writer) int {
 	d.Stats = rt.Stats
 	l, err := vsock.Listen(vsock.CIDAny, proto.PortConnect)
 	if err != nil {
-		log.Error("router: vsock listen failed (is vhost_vsock loaded?)", "err", err)
+		log.Error("router: vsock listen failed", "err", err, "hint", vsockHint(err))
 		return 1
 	}
 	peer := func(c net.Conn) (uint32, bool) {
@@ -239,7 +239,7 @@ func daemonCmd(args []string, stderr io.Writer) int {
 	if d.ID != nil {
 		el, err = vsock.Listen(vsock.CIDAny, proto.PortControl)
 		if err != nil {
-			log.Error("router: vsock listen for enrollment failed", "err", err)
+			log.Error("router: vsock listen for enrollment failed", "err", err, "hint", vsockHint(err))
 			return 1
 		}
 		defer el.Close()
@@ -424,4 +424,13 @@ func sealSecrets(s *daemon.Secrets, dir string, require, off bool, log *slog.Log
 	log.Warn("secrets are not sealed to a TPM (plain 0600 files). A copied disk or backup shows them", "why", err,
 		"hint", "a host TPM at "+hostTPMDevice+" that the scuro user can open (group tss) enables sealing")
 	return 0
+}
+
+// vsockHint says why the router cannot listen for its VMs. A kernel has one set
+// of vsock ports, and all WSL distributions share one kernel.
+func vsockHint(err error) string {
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return "another Scuro uses this kernel. In WSL2, stop the other distribution with wsl --terminate NAME, because all distributions share one kernel"
+	}
+	return "check that the vhost_vsock module is loaded"
 }
