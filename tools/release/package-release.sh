@@ -68,6 +68,7 @@ cp "$root/packaging/keys/kernel-publisher.pub" "$stage/verify/kernel/publisher.p
 cp "$root/packaging/keys/image-publisher.pub" "$stage/verify/image/publisher.pub"
 bin/scuro-helper verify-release -build \
   -kernel-keys "$stage/verify/kernel" -image-keys "$stage/verify/image" "$root/release"
+sh tools/release/check-numbers.sh "$root/release/cpu.tar" "$root/release/debian"
 
 # The image must contain the same agent and machine workload this checkout ships.
 dump.erofs --cat --path=/usr/lib/scuro/agent "$root/release/debian/root.raw" > "$stage/agent"
