@@ -154,8 +154,18 @@ Use this only for the answer about the older release. The older build can have k
 file, and in `image` set `rollback_protection` to `off_insecure`:
 
 ```sh
-scuro policy save web web-once.json
+scuro policy save web web-once.json &&
 nano web-once.json
+```
+
+If Scuro says that `web-once.json` already exists, the editor does not open. Use a new file name, because the old file
+can have an old policy. Check the file, then start the VM:
+
+```sh
+scuro policy check web-once.json
+```
+
+```sh
 scuro start -recover -policy web-once.json web
 ```
 
@@ -164,8 +174,10 @@ The saved policy of the VM stays as it is, so its next normal start is protected
 #### Return to a backup
 
 A backup from before the upgrade has the old files of the VM. Files that are newer are only in the vault of today, and
-a restore on the same host replaces that vault. So do these steps in order, and stop at the first one that fails. The
-vault of today stays as it is until step 3.
+a restore on the same host replaces that vault. So do these steps in order, one block at a time, and stop at the first
+one that fails. The vault of today stays as it is until step 3.
+
+Some answers in these steps name `scuro vault upgrade`. Do not run it here: it changes the vault to the newer build.
 
 **1. Save the state of today.** Copy the newer files out of the VM. If it runs, stop it with `scuro stop web`. Then save
 its policy and make a backup of the vault of today:
@@ -176,47 +188,124 @@ scuro vault backup -with-image -recipient-file vault-backup-keys/recipient.pub -
 scuro vault verify -identity vault-backup-keys/identity.key web-today.scuro-vault
 ```
 
-**2. Prove that the old backup works.** You need the backup from before the upgrade, its `.image` file, the recovery
-key `identity.key`, and the volumes of the VM. `scuro vault verify` finds damage, but only a real start shows that the
-backup opens. So restore it on another host, with the steps for the replacement host in
-[Back up a vault](storage.md#back-up-a-vault). Use the original name of the vault, start the VM and read a file that you
-know. Without another host, or if the VM does not start there, keep the vault of today and do not do step 3.
+Do not change `web-restore.json`. If a later step needs a different policy, change a copy.
 
-**3. Replace the vault.** You can also leave this host as it is and use the VM on the other host. To replace the vault
-here, check these points first:
+**2. Prove that the old backup works.** `scuro vault verify` finds damage, but only a real start shows that the backup
+opens. So start the old backup on another host, with its original build. Use a host that has never started a newer
+build of this image, and that has no vault or VM with the name `web`. It needs:
 
-- You are on the correct host, and `scuro vault show web` shows the correct vault.
-- Step 1 ended without an error, and in step 2 you read the known file.
-- In `web-restore.json`, `rollback_protection` in `image` is `off_insecure`. If the policy has `image.digests`, the
-  digest of the older build is there.
+- Scuro, the public key that signed the image, and the volumes of the VM
+- the backup from before the upgrade and its `.image` file
+- the recovery key `identity.key`
+- the policy that the VM had at the time of the backup. This is `web-restore.json`, if the policy did not change since
+  then
 
-These two commands delete the VM and its vault of today:
-
-```sh
-scuro rm web
-scuro vault rm web
-```
-
-Then restore the old backup, and start the VM. `scuro vault show` has the name of the image:
+On that host, restore the backup:
 
 ```sh
 scuro vault restore -identity vault-backup-keys/identity.key -image backups/web-DATE.scuro-vault.image web backups/web-DATE.scuro-vault &&
-scuro vault show web &&
-scuro create -start -reuse-vault -hostname web -from web-restore.json -image debian web
+scuro vault show web
 ```
 
-The restore says that the installed build is a different one, and names `scuro vault upgrade`. Do not run it now: it
-changes the vault to the newer build again.
+The row **Image** has the name of the image. Use it for `IMAGE`, and start the VM:
 
-If a step fails, you still have the state of today. Delete what the last commands made, with `scuro rm web` and
-`scuro vault rm web`. Then restore `web-today.scuro-vault` with `web-today.scuro-vault.image` in the same way.
+```sh
+scuro create -start -reuse-vault -hostname web -from web-restore.json -image IMAGE web
+```
+
+Then read a file in the VM that you know. If the host refuses the build, or if the VM does not start or does not open
+its vault, the backup is not proven. An upgrade of the restored vault is no proof, because it tests a different boot.
+Keep the vault of today and do not do step 3. Do the same if you have no other host.
+
+**3. Replace the vault.** You can also leave this host as it is and use the VM on the other host. To replace the vault
+here, go on only if step 1 ended without an error and you read the known file in step 2.
+
+First make sure that you are on the correct host, and find the vault of today:
+
+```sh
+scuro vault ls -json
+```
+
+Write down the `id` of the vault with the `name` `web`. Stop if it has no `id`. Then remove the VM. Its vault stays:
+
+```sh
+scuro rm web
+```
+
+Go on only after `OK: Removed the saved VM web and its policy`. After `Nothing was removed` or an error, stop. Now look
+at the vaults again:
+
+```sh
+scuro vault ls -json
+```
+
+The vault `web` must still be there with the same `id`. If it is not, stop. Then remove it, with that `id` for `ID`:
+
+```sh
+scuro vault rm -id ID web
+```
+
+With `-id`, Scuro removes nothing if the vault is a different one. Go on only after `OK: Removed the vault of web`. Then
+restore the old backup:
+
+```sh
+scuro vault restore -identity vault-backup-keys/identity.key -image backups/web-DATE.scuro-vault.image web backups/web-DATE.scuro-vault &&
+scuro vault show web
+```
+
+Start the VM with the name in the row **Image** and the policy that worked in step 2:
+
+```sh
+scuro create -start -reuse-vault -hostname web -from web-restore.json -image IMAGE web
+```
+
+If the answer is `sealed to release N ..., older than release M already used on this host`, no VM was made. Only then,
+allow older builds in a copy of the policy. In `image`, set `rollback_protection` to `off_insecure`, and change nothing
+else:
+
+```sh
+test ! -e web-older.json &&
+cp web-restore.json web-older.json &&
+nano web-older.json
+```
+
+If the editor does not open, the file already exists. Use a new file name. Then start the VM with the copy:
+
+```sh
+scuro create -start -reuse-vault -hostname web -from web-older.json -image IMAGE web
+```
+
+If the answer is `the policy of web pins other images than this one`, add the digest from the message to `image.digests`
+in the copy in the same way. Do this in step 2 too, if you see this answer there.
 
 After that:
 
 - `scuro rm` removed the VM from its projects, and showed their names. Add it again with `scuro project add PROJECT web`.
-- The VM keeps the policy with `off_insecure`, so it also starts builds with known faults. When a new image works for it,
-  upgrade it again. Then stop it, set `rollback_protection` back to what it was, and apply the policy with
-  `scuro policy apply web web-restore.json`.
+- With `off_insecure`, the VM also starts builds with known faults. When a new image works for it, upgrade it again.
+  Then stop it and apply the first policy with `scuro policy apply web web-restore.json`.
+
+#### If a step of the replacement fails
+
+You still have the state of today in `web-today.scuro-vault`. Remove nothing before you know what is there:
+
+```sh
+scuro ps -a
+```
+
+```sh
+scuro vault ls -json
+```
+
+| The vault `web` | What it is | What to do |
+|---|---|---|
+| Has the `id` that you wrote down | The vault of today. It was not removed | Keep it. If the VM is not in the list, make it again with the `scuro create` command above and `web-restore.json` |
+| Is not in the list | The vault of today is removed, and the restore made nothing | Correct the cause and restore again. There is nothing to remove |
+| Has a different `id` | The restored old vault. If only its image failed, the vault is complete | Correct the cause. Then add the image with `scuro vault image web backups/web-DATE.scuro-vault.image`, and go on with `scuro create` |
+
+To return to the state of today when the restored vault is there, write down its new `id`. If `scuro ps -a` shows the VM
+`web`, stop it and remove it with `scuro rm web`. Remove the restored vault with `scuro vault rm -id ID web` and the new
+`id`, and wait for its `OK`. Then restore `web-today.scuro-vault` with `web-today.scuro-vault.image`, and make the VM
+with `web-restore.json`.
 
 #### A VM without an encrypted vault
 
