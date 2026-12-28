@@ -350,12 +350,19 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 	yes := fs.Bool("y", false, "apply a change that may add access without asking")
 	asJSON := fs.Bool("json", false, "print the policy change result as JSON")
 	reviewed := fs.String("base", "", "apply only what this review showed: the base that -dry-run -json reports")
+	read := fs.String("allow-read", "", "add read-only access to `HOST:PORT` now and for the next start, in place of a policy")
+	instance := fs.String("instance", "", "with -allow-read, change only the running VM instance with this ID")
 	operands, err := parseAnywhere(fs, args)
 	if err != nil {
 		return 2
 	}
 	bound := flagGiven(fs, "base")
-	if len(operands) != 2 {
+	reading := flagGiven(fs, "allow-read")
+	want := 2
+	if reading {
+		want = 1
+	}
+	if len(operands) != want || (reading && *read == "") || (flagGiven(fs, "instance") && (!reading || *instance == "")) {
 		fmt.Fprint(stderr, policyUsage)
 		return 2
 	}
@@ -368,6 +375,9 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	vm := m.Name
+	if reading {
+		return sendPolicyChange(readChange(vm, *read, *instance), *reviewed, *dry, *yes, *asJSON, stdout, stderr)
+	}
 	path, err := ResolvePolicy(operands[1])
 	if err != nil {
 		term.UIErr(stderr, term.ErrText(err), "Pass a file instead: scuro policy apply VM FILE")
@@ -392,14 +402,54 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 		from = append(from, [2]string{"Hostname", src.Name + " in the file, " + vm + " in the copy applied"})
 	}
 	quoted := "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+	return sendPolicyChange(policyChange{
+		vm: vm, from: from, content: text, operands: fmt.Sprintf("@%s %s", vm, quoted), file: quoted,
+		req: helperipc.Request{Op: helperipc.OpApply, Name: vm, Policy: string(text)},
+	}, *reviewed, *dry, *yes, *asJSON, stdout, stderr)
+}
+
+// policyChange is one change for sendPolicyChange: a policy file, or one rule.
+type policyChange struct {
+	vm       string
+	req      helperipc.Request // without DryRun and ApplyBase
+	from     [][2]string       // where the change came from
+	content  []byte            // what -base covers besides the state of the VM
+	operands string            // what follows scuro policy apply, to do it again
+	file     string            // quoted for a shell, "" for a rule
+}
+
+// readChange adds one read-only rule. The daemon makes the new policies, so
+// that the rule goes into the policy in force and into the saved one.
+func readChange(vm, dest, instance string) policyChange {
+	return policyChange{
+		vm: vm, from: [][2]string{{"Read-only site", dest}}, content: []byte("allow-read " + dest),
+		operands: fmt.Sprintf("-allow-read %s @%s", term.Clean(dest), vm),
+		req:      helperipc.Request{Op: helperipc.OpAllowRead, Name: vm, AllowRead: dest, ExpectedInstance: instance},
+	}
+}
+
+// sendPolicyChange previews c, asks when it may add access, and applies it.
+// reviewed is the value of -base, or "".
+func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, stdout, stderr io.Writer) int {
+	vm, from, text, quoted, bound := c.vm, c.from, c.content, c.file, reviewed != ""
 	call := func(dryRun bool, base string) (*helperipc.Response, bool) {
-		resp, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpApply, Name: vm, Policy: string(text), DryRun: dryRun, ApplyBase: base})
+		req := c.req
+		req.DryRun, req.ApplyBase = dryRun, base
+		resp, err := app.DaemonCall(req)
 		if err != nil {
 			app.DaemonUnreachable(stderr, err)
 			return nil, false
 		}
+		if req.Op == helperipc.OpAllowRead && helperipc.IsOldDaemon(req.Op, resp.Error) {
+			term.UIErr(stderr, "The running Scuro service is older than this command and cannot add a single rule. Nothing was changed",
+				"Stop the VMs, then restart the services: "+restartServices,
+				"Or change the policy itself: scuro policy apply VM FILE")
+			return nil, false
+		}
 		if resp.Error != "" {
-			if resp.Apply != nil && resp.Apply.RequiresStop {
+			if req.Op == helperipc.OpAllowRead {
+				term.UIErr(stderr, resp.Error)
+			} else if resp.Apply != nil && resp.Apply.RequiresStop {
 				term.UIErr(stderr, resp.Error, fmt.Sprintf("Save the policy while stopped: scuro stop @%s && scuro policy apply @%s %s && scuro start @%s", vm, vm, quoted, vm))
 			} else {
 				term.UIErr(stderr, resp.Error, "List the VMs: scuro ps -a")
@@ -422,29 +472,33 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, "The daemon did not return a preview of the change. Nothing was changed")
 		return 1
 	}
-	if *dry && *asJSON {
+	if dry && asJSON {
 		return writePolicyApplyJSON(stdout, stderr, vm, a, reviewBase(a.Base, text))
 	}
-	if bound && *reviewed != reviewBase(a.Base, text) {
+	if bound && reviewed != reviewBase(a.Base, text) {
 		term.UIErr(stderr, "The VM, its policy or the policy file changed after the review. Nothing was changed",
-			fmt.Sprintf("Review the changes again: scuro policy apply -dry-run @%s %s", vm, quoted))
+			"Review the changes again: scuro policy apply -dry-run "+c.operands)
 		return 1
+	}
+	if c.req.Op == helperipc.OpAllowRead && a.Live && !a.LiveOnly && len(a.Changes) > 0 && len(a.SavedChanges) == 0 {
+		from = append(from, [2]string{"Next start", "Already allowed"})
 	}
 	base, saving := a.Base, len(a.Changes) == 0 && a.SavedDiffers
 	switch {
 	case len(a.Changes) > 0:
-		if *dry {
+		if dry {
 			if a.Live {
 				term.UIOK(stdout, "Checked the new network rules for %s. Nothing was applied", vm)
 			} else {
 				term.UIOK(stdout, "Checked the new policy for %s. Nothing was saved", vm)
 			}
 			term.UIRows(stdout, append(from, applyRows(a)...)...)
+			writeSavedChanges(stdout, a)
 			return 0
 		}
 		if !a.OnlyRemoves {
 			shown := stdout
-			if *asJSON {
+			if asJSON {
 				shown = stderr
 			}
 			what, question := "the running VM", "Apply these changes to "+vm+" now?"
@@ -454,7 +508,7 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(shown, "Changes to %s %s:\n", what, term.Clean(vm))
 			term.UIRows(shown, append(from, applyRows(a)...)...)
 			writeSavedChanges(shown, a)
-			if !*yes {
+			if !yes {
 				ok, code := confirmAction(os.Stdin, shown, stderr, false,
 					"These changes may add access to "+what+" "+vm+". Run it in a terminal to confirm, or add -y",
 					"Nothing was changed",
@@ -469,7 +523,7 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 		// applying saves them. The live rules do not change, so that says
 		// nothing about the save: unless the daemon established that it
 		// only removes access, it is shown and asked about.
-		if *dry {
+		if dry {
 			term.UINote(stdout, "The running VM %s already uses these network rules. Its saved policy for the next start differs", vm)
 			term.UIRows(stdout, from...)
 			writeSavedChanges(stdout, a)
@@ -477,13 +531,13 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		if !a.SavedOnlyRemoves {
 			shown := stdout
-			if *asJSON {
+			if asJSON {
 				shown = stderr
 			}
 			fmt.Fprintf(shown, "The running VM %s already uses these rules. Saving them changes its policy for the next start:\n", term.Clean(vm))
 			term.UIRows(shown, from...)
 			writeSavedChanges(shown, a)
-			if !*yes {
+			if !yes {
 				ok, code := confirmAction(os.Stdin, shown, stderr, false,
 					"Saving these rules may add access at the next start of "+vm+". Run it in a terminal to confirm, or add -y",
 					"Nothing was changed",
@@ -493,7 +547,7 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 				}
 			}
 		}
-	case *dry:
+	case dry:
 		nothingChanged(stdout, vm)
 		return 0
 	}
@@ -502,7 +556,7 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	a = resp.Apply
-	if *asJSON {
+	if asJSON {
 		return writePolicyApplyJSON(stdout, stderr, vm, a, "")
 	}
 	switch {
@@ -528,7 +582,7 @@ func policyApplyCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	term.UIRows(stdout, append(from, applyRows(a)...)...)
 	if a.SaveFailed {
-		term.UIWarn(stderr, "The rules are active now but were not saved for the next start. A restart would restore the previous rules. Fix the save problem, then run again: scuro policy apply @%s %s", vm, quoted)
+		term.UIWarn(stderr, "The rules are active now but were not saved for the next start. A restart would restore the previous rules. Fix the save problem, then run again: scuro policy apply %s", c.operands)
 		return 1
 	}
 	if len(a.Changes) > 0 {
@@ -574,6 +628,7 @@ func writePolicyApplyJSON(stdout, stderr io.Writer, name string, result *helperi
 	}
 	if review != "" {
 		out["base"] = review
+		out["live_only"] = result.LiveOnly
 		out["only_removes"] = result.OnlyRemoves
 		out["saved_only_removes"] = result.SavedOnlyRemoves
 	}
@@ -617,6 +672,9 @@ func applyRows(a *helperipc.ApplyResult) [][2]string {
 // writeSavedChanges lists how an apply to a running VM changes the policy
 // saved for its next start, when the daemon reported it.
 func writeSavedChanges(w io.Writer, a *helperipc.ApplyResult) {
+	if a != nil && a.LiveOnly {
+		term.UIWarn(w, "This change cannot be saved for the next start. No saved definition of this VM belongs to its owner")
+	}
 	if a == nil || !a.Live || len(a.SavedChanges) == 0 || slices.Equal(a.SavedChanges, a.Changes) {
 		return
 	}

@@ -87,6 +87,18 @@ func hostAccess(p *policy.Policy, host string, port int) string {
 	return access
 }
 
+// HostAccess is how p lets a VM connect to host:port, "" when it does not.
+// host is a normalized name (NormalizeHost).
+func HostAccess(p *policy.Policy, host string, port int) string { return hostAccess(p, host, port) }
+
+// SendsCredential reports whether the router puts a stored secret of p into
+// requests to host, a normalized name.
+func SendsCredential(p *policy.Policy, host string) bool { return len(secretsFor(p, host)) > 0 }
+
+// NormalizeHost is host as the router compares it, or "" when it is not a
+// valid name.
+func NormalizeHost(host string) string { return normalizeHost(host) }
+
 // hostRefused says why p does not let the VM connect to host:port, for the
 // operator. host is normalized, and "" for a name that is not valid.
 func hostRefused(p *policy.Policy, host string, port int) Cause {

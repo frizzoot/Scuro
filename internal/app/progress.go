@@ -175,6 +175,7 @@ func OpBusy(req helperipc.Request) string {
 		helperipc.OpRemove:        "Removing",
 		helperipc.OpApply:         "Applying the policy",
 		helperipc.OpNetActivity:   "Reading the network activity of",
+		helperipc.OpAllowRead:     "Adding the rule to",
 		helperipc.OpAttest:        "Attesting",
 		helperipc.OpImageRemove:   "Deleting the image",
 		helperipc.OpImageSign:     "Installing the signature of",

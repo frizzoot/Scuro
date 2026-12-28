@@ -93,6 +93,13 @@ const (
 	// OpApply is answered by the daemon, never the helper: it replaces the
 	// network rules of a running VM (Policy holds the new policy text).
 	OpApply = "apply"
+	// OpAllowRead (daemon only) adds the exact read_only rule AllowRead
+	// ("host:port") to the policy in force of the VM Name and to the policy
+	// saved for its next start, each on its own, so that other differences
+	// between the two stay. DryRun and ApplyBase work as for OpApply, and the
+	// reply is an ApplyResult. With ExpectedInstance, only that running boot
+	// is changed. An older daemon refuses it (IsOldDaemon).
+	OpAllowRead = "allow-read"
 	// OpAttest is answered by the daemon, never the helper: it asks the VM
 	// named by Name for a TPM quote and checks it.
 	OpAttest = "attest"
@@ -288,6 +295,8 @@ type Request struct {
 	// binds it to that saved policy (VMPolicy.SavedBase).
 	SavedPolicy string `json:"saved_policy,omitempty"`
 	SavedBase   string `json:"saved_base,omitempty"`
+	// AllowRead is the rule of an OpAllowRead, as host:port.
+	AllowRead string `json:"allow_read,omitempty"`
 	// ControlAction is daemon-only; see OpControl.
 	ControlAction   string `json:"control_action,omitempty"`
 	Op              string `json:"op"`
@@ -740,6 +749,10 @@ type ApplyResult struct {
 	// too, so a live restriction never saves a grant unasked.
 	SavedChanges     []string `json:"saved_changes,omitempty"`
 	SavedOnlyRemoves bool     `json:"saved_only_removes,omitempty"`
+	// LiveOnly, in a preview of a running VM: the change cannot be saved for
+	// the next start, because this owner has no saved definition with the
+	// hostname. An older daemon does not say so before the apply.
+	LiveOnly bool `json:"live_only,omitempty"`
 	// OnlyRemoves: the daemon established that the change takes access away
 	// and adds none. False whenever it cannot tell, so a client asks.
 	OnlyRemoves bool `json:"only_removes,omitempty"`
@@ -945,6 +958,9 @@ type NetActivityRow struct {
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
 	LastSeq   uint64    `json:"last_seq"`
+	// CanAllowRead: no rule has this site, and OpAllowRead can add one for it
+	// now. The apply checks everything again.
+	CanAllowRead bool `json:"can_allow_read"`
 }
 
 // SecretInfo describes one stored secret. It never carries the value.
