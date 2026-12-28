@@ -389,6 +389,11 @@ The policy router rewrites every request it forwards, so what it checked is exac
 gets. Plain HTTP (port 80) gets the same checks without TLS. Every forwarded or refused
 request is logged.
 
+A connection counts as opened only when TLS works on both sides. When the certificate of the
+site cannot be verified, `scuro info` shows "TLS failed between Scuro and the site". When the
+program in the VM does not accept the certificate of Scuro, it shows "TLS failed between the VM
+and Scuro".
+
 **What it does not stop.** A read-only rule stops uploads and POST-style leaks. It does not
 stop small leaks through the URL, query string, headers or cookies of a GET. The size and
 rate caps and the log limit and reveal that, but do not remove it. Use named hosts instead of

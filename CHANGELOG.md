@@ -2,6 +2,12 @@
 
 ## v0.1.0-alpha.3 (in development)
 
+- `scuro info` and the dashboard name TLS failures on read-only sites: between Scuro and the
+  site, or between the VM and Scuro. Before, such a connection counted as opened. HTTP
+  requests that Scuro cannot read are listed too.
+- The log of the service has a fixed word in `cause` for each connection that did not open,
+  such as `port_not_in_rule` or `connect_failed`.
+
 ## v0.1.0-alpha.2
 
 - The source install uses the newest release. The `main` branch has the unfinished next
