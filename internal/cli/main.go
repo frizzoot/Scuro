@@ -151,6 +151,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return psCmd(args[1:], stdout, stderr)
 	case "info":
 		return infoCmd(args[1:], stdout, stderr)
+	case "net":
+		return netCmd(args[1:], stdout, stderr)
 	case "mcp":
 		return mcpCmd(args[1:], os.Stdin, stdout, stderr)
 	case "report":

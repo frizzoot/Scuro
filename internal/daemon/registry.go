@@ -53,6 +53,7 @@ func (r *Registry) Add(v *router.VM) {
 	if old, ok := r.byName[v.Name]; ok {
 		delete(r.byCID, old.CID)
 	}
+	v.StartActivity()
 	r.byName[v.Name] = v
 	r.byCID[v.CID] = v
 }

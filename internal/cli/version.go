@@ -16,6 +16,7 @@ var capabilities = []string{
 	"attest.json",   // scuro attest -json
 	"internet.full", // a policy may give full access to any public site
 	"logs.follow",   // scuro logs -f
+	"net.activity",  // scuro net activity
 }
 
 // versionCmd prints the build of this program. The list of features is not

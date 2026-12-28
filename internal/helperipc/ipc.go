@@ -9,6 +9,7 @@ package helperipc
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -63,6 +64,10 @@ const (
 	// OpInfo (daemon only): the policy of one VM, running or saved, in the
 	// form the dashboard's detail screen shows. The owner or root may ask.
 	OpInfo = "info"
+	// OpNetActivity (daemon only): what the running VM Name did with sites
+	// outside. With ExpectedInstance, only for that boot. The owner or root
+	// may ask. An older daemon refuses it (IsOldDaemon).
+	OpNetActivity = "net-activity"
 	// OpSSHLogin resolves the owner login from the exact running instance.
 	OpSSHLogin = "ssh-login"
 	// OpNetwork (daemon only): the network rules of every VM the caller may
@@ -677,6 +682,7 @@ type Response struct {
 	SecretsReset *SecretsReset `json:"secrets_reset,omitempty"`
 	Info         *VMDetail     `json:"info,omitempty"`
 	Net          []VMNet       `json:"net,omitempty"`
+	NetActivity  *NetActivity  `json:"net_activity,omitempty"` // OpNetActivity only
 	Policies     []VMPolicy    `json:"policies,omitempty"`
 	// PolicyGeneration names the state of every policy the caller may
 	// manage, live and saved, when OpPolicies was answered. Reads of
@@ -905,6 +911,42 @@ type DeniedInfo struct {
 	Reason string `json:"reason"`
 }
 
+// NetActivity is what one boot of a VM did with sites outside, since the VM or
+// the daemon started. The names are text the guest chose.
+type NetActivity struct {
+	Instance string `json:"instance"`
+	// Epoch names this observation. Seq grows by one with each event of it, so
+	// a row with a LastSeq above an earlier Seq is news. Under another Epoch
+	// the numbers start again and cannot be compared.
+	Epoch   string            `json:"epoch"`
+	Seq     uint64            `json:"seq"`
+	Since   time.Time         `json:"since"`
+	Dropped uint64            `json:"dropped"` // rows removed to make room
+	Events  NetActivityEvents `json:"vm_events"`
+	Entries []NetActivityRow  `json:"entries"` // newest first
+}
+
+// NetActivityEvents counts connections refused before their destination
+// mattered.
+type NetActivityEvents struct {
+	TooManyStreams uint64 `json:"too_many_streams"`
+	RateLimited    uint64 `json:"rate_limited"`
+	Malformed      uint64 `json:"malformed"`
+}
+
+// NetActivityRow is one destination with one result. Host is "" when the guest
+// gave no valid name. docs/running-vms.md lists each Kind and Code.
+type NetActivityRow struct {
+	Host      string    `json:"host"`
+	Port      int       `json:"port"`
+	Kind      string    `json:"kind"`
+	Code      string    `json:"code"`
+	Count     uint64    `json:"count"`
+	FirstSeen time.Time `json:"first_seen"`
+	LastSeen  time.Time `json:"last_seen"`
+	LastSeq   uint64    `json:"last_seq"`
+}
+
 // SecretInfo describes one stored secret. It never carries the value.
 type SecretInfo struct {
 	Name     string `json:"name"`
@@ -1086,4 +1128,11 @@ func PlainError(msg string) string {
 		}
 	}
 	return msg
+}
+
+// IsOldDaemon reports that msg, the error of a reply to op, comes from a daemon
+// that does not have op yet. One without it refuses the instance first.
+func IsOldDaemon(op, msg string) bool {
+	msg = PlainError(msg)
+	return msg == fmt.Sprintf("unknown op %q", op) || msg == "unexpected control fields"
 }

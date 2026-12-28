@@ -174,6 +174,7 @@ func OpBusy(req helperipc.Request) string {
 		helperipc.OpHostname:      "Choosing a hostname",
 		helperipc.OpRemove:        "Removing",
 		helperipc.OpApply:         "Applying the policy",
+		helperipc.OpNetActivity:   "Reading the network activity of",
 		helperipc.OpAttest:        "Attesting",
 		helperipc.OpImageRemove:   "Deleting the image",
 		helperipc.OpImageSign:     "Installing the signature of",
