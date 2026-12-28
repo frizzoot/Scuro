@@ -55,7 +55,7 @@ func (d *Daemon) controlStatus(uid int, all bool) helperipc.Response {
 			continue
 		}
 		t, managed := s.Targets[v.Instance]
-		cv := helperipc.ControlVM{Name: v.Name, State: v.State, GPU: len(v.GPUs) > 0, Managed: managed, Problem: t.Problem}
+		cv := helperipc.ControlVM{Name: v.Name, State: v.State, GPU: len(v.GPUs) > 0, Managed: managed, Resumes: managed && t.Resume, Problem: t.Problem}
 		if v.Instance == "" {
 			cv.Problem = "Update the helper before using VM safety controls"
 		}

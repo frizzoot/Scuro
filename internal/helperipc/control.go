@@ -30,5 +30,7 @@ type ControlVM struct {
 	State   string `json:"state"`
 	GPU     bool   `json:"gpu,omitempty"`
 	Managed bool   `json:"managed"` // recorded by these controls
+	// Resumes: it ran when it was paused, so the end of the pause resumes it.
+	Resumes bool   `json:"resumes,omitempty"`
 	Problem string `json:"problem,omitempty"`
 }

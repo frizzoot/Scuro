@@ -15,8 +15,9 @@ import (
 )
 
 type controlCLIHelper struct {
-	mu sync.Mutex
-	vm helperipc.VMInfo
+	mu   sync.Mutex
+	vm   helperipc.VMInfo
+	fail string // of a pause and a resume
 }
 
 func (h *controlCLIHelper) Do(req helperipc.Request) (*helperipc.Response, error) {
@@ -28,6 +29,9 @@ func (h *controlCLIHelper) Do(req helperipc.Request) (*helperipc.Response, error
 	case helperipc.OpPause, helperipc.OpResume:
 		if req.ExpectedInstance != h.vm.Instance {
 			return &helperipc.Response{Error: "wrong instance"}, nil
+		}
+		if h.fail != "" {
+			return &helperipc.Response{Error: h.fail}, nil
 		}
 		h.vm.State = helperipc.StateRunning
 		if req.Op == helperipc.OpPause {
@@ -52,6 +56,9 @@ func TestControlCLIUsesDaemonAndRequiresExplicitConfirmation(t *testing.T) {
 	if rc, _, _ := invoke("network", "block"); rc == 0 || d.Controls.TrafficBlocked(uid) {
 		t.Fatal("piped confirmation executed control")
 	}
+	if rc, out, e := invoke("network", "block", "-json"); rc == 0 || out != "" || !strings.Contains(e, "-json needs -y") || d.Controls.TrafficBlocked(uid) {
+		t.Fatalf("%d %s %s", rc, out, e)
+	}
 	if rc, out, e := invoke("status", "--json"); rc != 0 {
 		t.Fatal(e)
 	} else {
@@ -71,10 +78,51 @@ func TestControlCLIUsesDaemonAndRequiresExplicitConfirmation(t *testing.T) {
 	if rc, _, e := invoke("network", "restore", "-y"); rc != 0 || d.Controls.TrafficBlocked(uid) {
 		t.Fatal(e)
 	}
-	for _, args := range [][]string{{}, {"vms", "delete"}, {"vms", "pause", "--json"}, {"status", "-y"}, {"status", "extra"}} {
+	for _, args := range [][]string{{}, {"vms", "delete"}, {"status", "-y"}, {"status", "extra"}} {
 		if rc, _, _ := invoke(args...); rc != 2 {
 			t.Fatalf("bad arguments accepted: %v", args)
 		}
+	}
+}
+
+// A change that is only partly done says so in its status, in the reply and
+// for the VM.
+func TestControlJSON(t *testing.T) {
+	d := typedSecretBackend(t)
+	uid := os.Getuid()
+	d.Controls = daemon.OpenControls(t.TempDir())
+	helper := &controlCLIHelper{vm: helperipc.VMInfo{Name: "test", Instance: "exact-instance", OwnerUID: &uid, State: helperipc.StateRunning}}
+	d.Helper = helper
+	type reply struct {
+		Schema   int                     `json:"schema_version"`
+		Action   string                  `json:"action"`
+		Complete bool                    `json:"complete"`
+		Error    string                  `json:"error"`
+		Control  helperipc.ControlStatus `json:"control"`
+	}
+	change := func(want int, args ...string) (r reply) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if rc := controlCmd(append(args, "-y", "-json"), strings.NewReader(""), &out, &errb); rc != want || (rc != 0) != (errb.Len() != 0) {
+			t.Fatalf("%v: %d %s", args, rc, errb.String())
+		}
+		if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.Schema != 1 {
+			t.Fatalf("%v: %v %s", args, err, out.String())
+		}
+		return r
+	}
+	r := change(0, "vms", "pause")
+	if !r.Complete || r.Error != "" || r.Action != helperipc.ControlVMsPause || !r.Control.VMs || !r.Control.TrafficBlocked || len(r.Control.VM) != 1 || r.Control.VM[0].State != helperipc.StatePaused || !r.Control.VM[0].Resumes {
+		t.Fatalf("%+v", r)
+	}
+	helper.fail = "QMP unavailable"
+	r = change(1, "vms", "resume")
+	if r.Complete || r.Error == "" || !r.Control.Releasing || !r.Control.TrafficBlocked || r.Control.VM[0].Problem != "QMP unavailable" || r.Control.VM[0].State != helperipc.StatePaused {
+		t.Fatalf("%+v", r)
+	}
+	helper.fail = ""
+	if r = change(0, "vms", "resume"); !r.Complete || r.Control.VMs || r.Control.TrafficBlocked {
+		t.Fatalf("%+v", r)
 	}
 }
 

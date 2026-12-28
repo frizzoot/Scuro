@@ -682,6 +682,38 @@ func (x *examples) changes(t *testing.T) {
 	x.run(t, "rm-dry-run", 0, "rm", "-dry-run", "-json", "-definition", dbDefinition, "@db")
 	x.run(t, "rm-dry-run-refused", 1, "rm", "-dry-run", "-json", "-definition", webDefinition, "@web")
 	x.run(t, "rm", 0, "rm", "-y", "-json", "-definition", dbDefinition, "@db")
+	// disk was paused before. After the resume, web did not run again.
+	control := func(state, problem string, managed bool) *helperipc.ControlStatus {
+		return &helperipc.ControlStatus{Durable: true, VM: []helperipc.ControlVM{{Name: "disk", State: helperipc.StatePaused, Managed: managed},
+			{Name: "model", State: helperipc.StateRunning, GPU: true}, {Name: "web", State: state, Managed: managed, Resumes: managed, Problem: problem}}}
+	}
+	free, blocked := control(helperipc.StateRunning, "", false), control(helperipc.StateRunning, "", false)
+	blocked.Network, blocked.TrafficBlocked = true, true
+	paused := control(helperipc.StatePaused, "", true)
+	paused.VMs, paused.TrafficBlocked, paused.VM[1].State, paused.VM[1].Managed, paused.VM[1].Resumes = true, true, helperipc.StatePaused, true, true
+	paused.VM[0].Resumes = false
+	partly := control(helperipc.StatePaused, "QMP unavailable", true)
+	partly.VMs, partly.Releasing, partly.TrafficBlocked, partly.VM[0].Managed = true, true, true, false
+	host := control(helperipc.StatePaused, "", true)
+	host.All, host.Network, host.VMs, host.HostNetwork, host.HostVMs, host.TrafficBlocked, host.Unknown = true, true, true, true, true, true, 1
+	host.Problem = "Cannot inspect live VMs: the helper does not answer"
+	controls := func(changed *helperipc.ControlStatus, problem string) {
+		x.answers(t, map[string]helperipc.Response{helperipc.OpControlStatus: {Control: changed}, helperipc.OpControl: {Control: changed, Error: problem}})
+	}
+	controls(free, "")
+	x.run(t, "control-status", 0, "control", "status", "-json")
+	x.run(t, "control-network-restore", 0, "control", "network", "restore", "-y", "-json")
+	x.run(t, "control-vms-resume", 0, "control", "vms", "resume", "-y", "-json")
+	controls(blocked, "")
+	x.run(t, "control-network-block", 0, "control", "network", "block", "-y", "-json")
+	controls(paused, "")
+	x.run(t, "control-vms-pause", 0, "control", "vms", "pause", "-y", "-json")
+	controls(partly, "control change incomplete. Networking stays blocked: web: QMP unavailable")
+	x.run(t, "control-vms-resume-partial", 1, "control", "vms", "resume", "-y", "-json")
+	controls(host, "")
+	x.run(t, "control-status-host", 0, "control", "status", "-all", "-json")
+	x.answers(t, replies)
+
 	x.compare(t, "cp", 0, []string{"cp", "-json", "-stdin-cancel", "-transport", "agent", "-instance", webInstance, "notes.txt", "@web:/tmp/"},
 		func(stdout, stderr io.Writer) int {
 			return copyResult(cpArgs{json: true}, "web", "agent", 0, stdout, stderr)

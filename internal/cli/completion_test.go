@@ -29,7 +29,7 @@ func TestCompletionContext(t *testing.T) {
 		{name: "root command", prefix: "kern", words: []string{"kernel"}},
 		{name: "nested action", before: []string{"control", "network"}, words: []string{"block", "restore"}},
 		{name: "nested flag", before: []string{"control", "network", "block"}, prefix: "-a", words: []string{"-all"}},
-		{name: "wrong scope", before: []string{"control", "vms", "resume"}, prefix: "-json"},
+		{name: "wrong scope", before: []string{"control", "vms", "resume"}, prefix: "-dry"},
 		{name: "stopped VM", before: []string{"start"}, prefix: "wo", kind: "stopped", words: []string{"work"}},
 		{name: "paused VM", before: []string{"resume"}, kind: "paused", words: []string{"other", "work"}},
 		{name: "running VM", before: []string{"ssh", "-user", "agent"}, kind: "running", words: []string{"other", "work"}},
