@@ -1,5 +1,10 @@
 package router
 
+import (
+	"maps"
+	"slices"
+)
+
 // Cause says why the router did not carry a connection or a request, or that it
 // carried one. It is a fixed word that programs read. The text for a person is
 // made from it (operatorText), never the other way round. The guest sees
@@ -69,37 +74,39 @@ const (
 
 // causes has every Cause of a connection to the outside, with its kind and the
 // text that `scuro info` shows. Several causes share one text there: the detail
-// view explains it from the policy.
+// view explains it from the policy. The short text is exact, for the table of
+// scuro net activity.
 var causes = map[Cause]struct {
-	kind CauseKind
-	text string
+	kind  CauseKind
+	text  string
+	short string
 }{
-	Opened: {KindOpened, "Stream opened. Application response unknown"},
+	Opened: {KindOpened, "Stream opened. Application response unknown", "Opened"},
 
-	NoRule:                   {KindRefused, "Not allowed by the policy"},
-	PortNotInRule:            {KindRefused, "Not allowed by the policy"},
-	AddressNotAllowed:        {KindRefused, "Not allowed by the policy"},
-	NameNotAllowed:           {KindRefused, "Not allowed by the policy"},
-	PortBlocked:              {KindRefused, "Port is always blocked"},
-	ResolvesToBlockedAddress: {KindRefused, "Name resolves to a denied address"},
-	InspectionOff:            {KindRefused, "Inspection is off on this host"},
-	NetworkingBlocked:        {KindRefused, "Workload networking is blocked by host controls"},
-	RateLimited:              {KindRefused, "Connect rate exceeded"},
-	BudgetUsed:               {KindRefused, "Byte budget used up"},
-	BudgetUnknown:            {KindRefused, "Byte budget unknown after daemon restart"},
-	TooManyStreams:           {KindRefused, "Too many open streams"},
-	Malformed:                {KindRefused, "Malformed request"},
+	NoRule:                   {KindRefused, "Not allowed by the policy", "No rule for this destination"},
+	PortNotInRule:            {KindRefused, "Not allowed by the policy", "Port not in the rule"},
+	AddressNotAllowed:        {KindRefused, "Not allowed by the policy", "Address not allowed"},
+	NameNotAllowed:           {KindRefused, "Not allowed by the policy", "Name not allowed"},
+	PortBlocked:              {KindRefused, "Port is always blocked", "Port always blocked"},
+	ResolvesToBlockedAddress: {KindRefused, "Name resolves to a denied address", "Name leads to a blocked address"},
+	InspectionOff:            {KindRefused, "Inspection is off on this host", "Inspection is off"},
+	NetworkingBlocked:        {KindRefused, "Workload networking is blocked by host controls", "Networking blocked by host controls"},
+	RateLimited:              {KindRefused, "Connect rate exceeded", "Too many new connections"},
+	BudgetUsed:               {KindRefused, "Byte budget used up", "Byte budget used up"},
+	BudgetUnknown:            {KindRefused, "Byte budget unknown after daemon restart", "Byte budget unknown"},
+	TooManyStreams:           {KindRefused, "Too many open streams", "Too many open streams"},
+	Malformed:                {KindRefused, "Malformed request", "Malformed request"},
 
-	NameNotFound:   {KindFailed, "Could not resolve"},
-	ConnectFailed:  {KindFailed, "Could not connect"},
-	SiteTLSFailed:  {KindFailed, "TLS failed between Scuro and the site"},
-	GuestTLSFailed: {KindFailed, "TLS failed between the VM and Scuro"},
+	NameNotFound:   {KindFailed, "Could not resolve", "Name not found"},
+	ConnectFailed:  {KindFailed, "Could not connect", "Could not connect"},
+	SiteTLSFailed:  {KindFailed, "TLS failed between Scuro and the site", "TLS failed between Scuro and the site"},
+	GuestTLSFailed: {KindFailed, "TLS failed between the VM and Scuro", "TLS failed between the VM and Scuro"},
 
-	MethodNotAllowed:  {KindRequestRefused, "Method not allowed"},
-	RequestNotAllowed: {KindRequestRefused, "Request not allowed"},
-	RequestLimit:      {KindRequestRefused, "Request cap per host reached"},
-	CredentialRefused: {KindRequestRefused, "Credential swap refused"},
-	PolicyChanged:     {KindRequestRefused, "Policy no longer allows this destination"},
+	MethodNotAllowed:  {KindRequestRefused, "Method not allowed", "Method not allowed"},
+	RequestNotAllowed: {KindRequestRefused, "Request not allowed", "Request not allowed"},
+	RequestLimit:      {KindRequestRefused, "Request cap per host reached", "Too many requests"},
+	CredentialRefused: {KindRequestRefused, "Credential swap refused", "Credential not sent"},
+	PolicyChanged:     {KindRequestRefused, "Policy no longer allows this destination", "Policy changed"},
 }
 
 // localTexts has the texts of the causes that are not about the outside.
@@ -118,6 +125,13 @@ var localTexts = map[Cause]string{
 
 // Kind is the group of c, or "" for a cause that is not about the outside.
 func (c Cause) Kind() CauseKind { return causes[c].kind }
+
+// SiteCauses returns every Cause of a connection to the outside, sorted.
+func SiteCauses() []Cause { return slices.Sorted(maps.Keys(causes)) }
+
+// Text says exactly what happened, in a few words. It is "" for a code that
+// this version does not know.
+func (c Cause) Text() string { return causes[c].short }
 
 // operatorText is the reason that the operator reads. The guest never sees it.
 func (c Cause) operatorText() string {

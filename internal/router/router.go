@@ -66,6 +66,7 @@ type VM struct {
 	dmu          sync.Mutex
 	lastStream   Denial
 	denials      []Denial // newest last; see note
+	activity     *activity
 	mu           sync.Mutex
 	inspectRate  map[string]*bucket // read_only egress rate, per host
 	inspectSwept time.Time          // last sweep of a full inspectRate

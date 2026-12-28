@@ -203,7 +203,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 	if req.BackupRecipient != "" || len(req.BackupIdentity) > 0 {
 		return helperipc.Response{Error: "vault backup operations require a streaming connection"}
 	}
-	if (req.ExpectedInstance != "" && req.Op != helperipc.OpStop && req.Op != helperipc.OpRestart && req.Op != helperipc.OpPause && req.Op != helperipc.OpResume && req.Op != helperipc.OpRemove && req.Op != helperipc.OpSSHLogin && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan) ||
+	if (req.ExpectedInstance != "" && req.Op != helperipc.OpStop && req.Op != helperipc.OpRestart && req.Op != helperipc.OpPause && req.Op != helperipc.OpResume && req.Op != helperipc.OpRemove && req.Op != helperipc.OpSSHLogin && req.Op != helperipc.OpNetActivity && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan) ||
 		(req.Op != helperipc.OpStart && req.Op != helperipc.OpStartPlan && (req.ReuseVault || req.ReuseDisk)) || req.Reattach != "" || req.RequireNewVault || req.Peer != "" ||
 		(req.Op != helperipc.OpVaultRemove && req.ExpectedVaultID != "") ||
 		(req.Op != helperipc.OpDiskRemove && req.ExpectedDiskID != "") ||
@@ -582,6 +582,8 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			}
 		}
 		return resp
+	case helperipc.OpNetActivity:
+		return d.netActivity(uid, req)
 	case helperipc.OpSSHLogin:
 		// The helper compares the boot, so what runs when it answers is the
 		// VM that the caller may manage.

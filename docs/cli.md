@@ -16,6 +16,7 @@ The commands follow the screens of the dashboard, in the same order as `scuro he
 | Home | Inventory | `report` | [Running VMs](running-vms.md) |
 | Machines | Run and manage VMs | `create`, `try`, `start`, `stop`, `restart`, `pause`, `resume`, `clone`, `rename`, `rm`, `ps`, `info`, `logs`, `console`, `attest` | [Running VMs](running-vms.md) |
 | Machines | Run commands in a VM | `exec`, `cp`, `ssh` (`-check`, `-setup`, `-setup -remove`, `-forget`) | [Running VMs](running-vms.md#run-commands-and-copy-files) |
+| Network | See which sites a VM uses | `net activity` | [Running VMs](running-vms.md#see-which-sites-a-vm-uses) |
 | Network | Reach a port in a VM | `forward` (`check`, `ls`, `stop`) | [Running VMs](running-vms.md#run-commands-and-copy-files) |
 | Network | Host network access | `firewall ls`, `allow-host-port`, `deny-host-port`, `allow-internal`, `deny-internal`, `refresh` | [Host access](host-access.md) |
 | Network | Other hosts (experimental) | `peer id`, `enable`, `disable`, `ls`, `pair`, `add`, `rm`, `ping`, `via`, `ssh-key`, `ssh-allow` | [Peers](peers.md) |
@@ -137,7 +138,8 @@ Each kind of line has one form:
 
 A workload is only told that a request was refused, never why. The reason stays on the host. `scuro info NAME` lists what
 the policy allows and the last twenty refusals the policy router made for the VM (when, where to, which rule), and the
-dashboard's detail view explains them. They are the policy router's memory, not a log, and are gone when the daemon restarts.
+dashboard's detail view explains them. They are the policy router's memory, not a log, and are gone when the daemon restarts. `scuro net activity NAME` counts
+all connections to sites by result, also the ones that worked.
 
 ## Using Scuro in scripts
 
@@ -152,6 +154,7 @@ Lists and checks take `-json` (or `--json`):
 | `scuro image prune -dry-run -json` | `images` that a prune removes, each with `name`, `manifest` and `reason`. Exit status 1 and no output when no image can start, because then the keys are the problem |
 | `scuro vault ls -json` | `vaults` |
 | `scuro disk ls -json` | `disks`, each with `id` for `scuro disk rm -id`. |
+| `scuro net activity -json NAME` | `name`, `supported`, `instance` (the boot), `epoch`, `seq`, `since`, `dropped` (rows removed because a list was full), `vm_events` (`too_many_streams`, `rate_limited`, `malformed`) and `entries`, newest first, each with `host` (empty for an invalid name), `port`, `kind`, `code`, `count`, `first_seen`, `last_seen` and `last_seq`. [The codes](running-vms.md#see-which-sites-a-vm-uses). When the running service is older than this command, `supported` is false, the other fields are missing and the exit status is 1 |
 | `scuro forward ls -json` | `forwards`. `listen` and `key_file` are `-` when systemd did not say how the forward was started. A warning gives the reason |
 | `scuro forward check -json NAME PORT` | `name`, `port`, `code`. Reports `ok`, `denied`, `connect_failed` (guest transport), `service_unavailable` (guest socket), `unconfirmed` (guest did not report a result), or `rate_limited`. Exit status 0 on `ok` and 1 on other outcomes. |
 | `scuro firewall ls -json` | `host_ports`, `internal_ranges` |

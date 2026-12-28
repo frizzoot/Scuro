@@ -40,7 +40,7 @@ func connTarget(req proto.ConnectRequest) target {
 		if _, _, ok := policy.SplitRemoteName(req.VM); ok {
 			t.kind = "peer"
 		}
-	} else if req.Host == policy.HostDomain {
+	} else if normalizeHost(req.Host) == policy.HostDomain {
 		t.kind = "host_service"
 	}
 	return t
@@ -71,6 +71,7 @@ func (v *VM) note(t target, code string, cause Cause, why string) {
 	d := Denial{At: time.Now(), Dest: clipText(destText(t.host, t.vm, t.port)), Reason: clipText(why), Kind: t.kind, Code: code, Cause: cause}
 	v.dmu.Lock()
 	defer v.dmu.Unlock()
+	v.startActivity(d.At).add(t, cause, d.At)
 	if cause == Opened {
 		v.lastStream = d
 		return

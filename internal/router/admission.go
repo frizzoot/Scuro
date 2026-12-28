@@ -144,6 +144,9 @@ func (r *Router) serve(l net.Listener, peer PeerCID, enroll bool) error {
 		}
 		release, finishAuth, ok := r.reserveAdmission(vm, vm.Secure)
 		if !ok {
+			if !enroll {
+				vm.noteOverload()
+			}
 			r.rejectAdmission(c, "capacity")
 			continue
 		}

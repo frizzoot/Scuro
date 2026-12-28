@@ -2,6 +2,9 @@
 
 ## v0.1.0-alpha.3 (in development)
 
+- `scuro net activity VM` shows the sites that a running VM reached and the ones that were
+  refused, with the exact reason. The list is only in memory.
+  See [Running VMs](docs/running-vms.md#see-which-sites-a-vm-uses).
 - `scuro info` and the dashboard name TLS failures on read-only sites: between Scuro and the
   site, or between the VM and Scuro. Before, such a connection counted as opened. HTTP
   requests that Scuro cannot read are listed too.

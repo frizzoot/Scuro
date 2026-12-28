@@ -136,6 +136,17 @@ func exampleVaults() []helperipc.VaultInfo {
 	}}
 }
 
+func exampleActivity() *helperipc.NetActivity {
+	at := func(s int64) time.Time { return time.Unix(exampleTime+s, 0).UTC() }
+	return &helperipc.NetActivity{Instance: webInstance, Epoch: hexOf("a")[:32], Seq: 42, Since: at(0), Dropped: 1,
+		Events: helperipc.NetActivityEvents{TooManyStreams: 3, RateLimited: 2, Malformed: 1},
+		Entries: []helperipc.NetActivityRow{
+			{Host: "files.example.org", Port: 443, Kind: "refused", Code: "no_rule", Count: 2, FirstSeen: at(60), LastSeen: at(61), LastSeq: 42},
+			{Host: "api.example.com", Port: 443, Kind: "opened", Code: "opened", Count: 30, FirstSeen: at(10), LastSeen: at(50), LastSeq: 40},
+			{Host: "", Port: 443, Kind: "refused", Code: "name_not_allowed", Count: 1, FirstSeen: at(5), LastSeen: at(5), LastSeq: 3},
+		}}
+}
+
 func exampleDisks() []helperipc.DiskInfo {
 	return []helperipc.DiskInfo{
 		{Name: "disk", ID: idOf("DISKFILE"), Image: "imported", Bytes: 8 << 30, OwnerUID: 1000, InUse: true, Ephemeral: true, Created: exampleTime - 86400},
@@ -450,9 +461,11 @@ func (x *examples) lists(t *testing.T) {
 		helperipc.OpDisks:        {Disks: exampleDisks()},
 		helperipc.OpImages:       {Images: exampleImages()},
 		helperipc.OpForwardCheck: {ForwardCode: proto.CodeOK},
+		helperipc.OpNetActivity:  {NetActivity: exampleActivity()},
 	})
 	x.run(t, "ps", 0, "ps", "-a", "-json")
 	x.run(t, "info", 0, "info", "-json", "@web")
+	x.run(t, "net-activity", 0, "net", "activity", "-json", "-instance", webInstance, "@web")
 	x.run(t, "vault-ls", 0, "vault", "ls", "-json")
 	x.run(t, "disk-ls", 0, "disk", "ls", "-json")
 	x.run(t, "image-ls", 0, "image", "ls", "-json")
@@ -473,11 +486,14 @@ func (x *examples) lists(t *testing.T) {
 			return helperipc.Response{}
 		case helperipc.OpForwardCheck:
 			return helperipc.Response{ForwardCode: proto.CodeConnectFailed, Error: "nothing in web listens on port 8080"}
+		case helperipc.OpNetActivity:
+			return helperipc.Response{Error: "unexpected control fields"} // an alpha 2 service
 		}
 		return helperipc.Response{Error: "there is no VM called web"}
 	}, true)
 	x.run(t, "ps-empty", 0, "ps", "-a", "-json")
 	x.run(t, "info-missing", 1, "info", "-json", "@web")
+	x.run(t, "net-activity-old-service", 1, "net", "activity", "-json", "-instance", webInstance, "@web")
 	x.run(t, "forward-check-closed", 1, "forward", "check", "-json", "@web", "8080")
 }
 

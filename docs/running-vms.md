@@ -231,6 +231,7 @@ scuro ps               # a table: name, state, health, uptime, CPU, memory, disk
 scuro ps -v            # adds CID, PID, owner, GPU and each security check
 scuro logs NAME        # what the VM printed (-n LINES for the last lines, -f to go on with new text)
 scuro info NAME        # what its policy allows, and why the router recently refused it something
+scuro net activity NAME  # the sites it reached, and the ones that were refused
 scuro attest NAME      # what it booted, checked against its image
 scuro report           # an inventory of everything you have; -summary, -json
 scuro dashboard        # all of this live, with keys instead of commands
@@ -266,6 +267,52 @@ VM has no network device, so `scuro ps -v` shows `Net Isolated` in green.
 
 To type at an imported VM's serial console (the login prompt): `scuro console NAME`. Leave with
 Ctrl-] then q, or press Enter and type `~~.` (two tildes and a period), also over SSH.
+
+### See which sites a VM uses
+
+`scuro net activity NAME` shows the connections of a running VM to sites outside. Each row has a
+destination, a result, a count and the time of the last one, newest first.
+
+The list has names, addresses and ports. It never has web addresses, headers, content or secrets.
+It is only in the memory of the service. It starts again when the VM or the service starts, and
+the first line shows since when. Only the owner of the VM and root can read it. Connections to other
+VMs, to paired hosts and to `host.scuro` are not in it.
+
+Scuro keeps 64 rows for opened connections and 64 for all other results. When a list is full, a
+new row replaces the one that was not used for the longest time, and the output shows how many
+rows were removed.
+
+`Opened` means that a connection was made. It does not mean that a download or a login worked.
+`Request refused` counts HTTP requests on an open connection, so one connection can have both.
+
+In a script, use `-json`, and `-instance ID` to read one boot only. Each event adds 1 to `seq`. A row with a
+`last_seq` above an earlier `seq` is new since then, as long as `epoch` is the same.
+
+| `kind` | `code` | Result | Meaning |
+|---|---|---|---|
+| `opened` | `opened` | Opened | The connection works. With read-only access or a stored secret, TLS works on both sides too |
+| `refused` | `address_not_allowed` | Address not allowed | The program used an IP address, and no `cidr` rule has it |
+| `refused` | `budget_unknown` | Byte budget unknown | The service restarted during a budget period |
+| `refused` | `budget_used` | Byte budget used up | See `network.byte_budget` |
+| `refused` | `inspection_off` | Inspection is off | The service runs with `-no-inspect` |
+| `refused` | `malformed` | Malformed request | Only in `vm_events` |
+| `refused` | `name_not_allowed` | Name not allowed | The text is not a valid name. Scuro does not keep it |
+| `refused` | `networking_blocked` | Networking blocked by host controls | See `scuro control status` |
+| `refused` | `no_rule` | No rule for this destination | The policy does not have this name |
+| `refused` | `port_blocked` | Port always blocked | Port 53 (DNS) or 853 (DNS over TLS). No rule can open them |
+| `refused` | `port_not_in_rule` | Port not in the rule | A rule has this name with other ports |
+| `refused` | `rate_limited` | Too many new connections | Only in `vm_events`. See `network.connect_rate` |
+| `refused` | `resolves_to_blocked_address` | Name leads to a blocked address | A public name with a private address |
+| `refused` | `too_many_streams` | Too many open streams | Only in `vm_events` |
+| `failed` | `connect_failed` | Could not connect | The site did not answer |
+| `failed` | `guest_tls_failed` | TLS failed between the VM and Scuro | The program does not accept the certificate of Scuro, or brings its own list of certificates. See [read-only egress](policy.md#read-only-egress) |
+| `failed` | `name_not_found` | Name not found | DNS has no address for this name |
+| `failed` | `site_tls_failed` | TLS failed between Scuro and the site | The certificate of the site is not valid, or the site does not speak TLS 1.2 or later |
+| `request_refused` | `credential_refused` | Credential not sent | A stored secret needs TLS and its own header |
+| `request_refused` | `method_not_allowed` | Method not allowed | Such as POST on a read-only site. `git clone` over HTTPS needs it |
+| `request_refused` | `policy_changed` | Policy changed | The rule was removed while the connection was open |
+| `request_refused` | `request_limit` | Too many requests | See `network.inspect_requests_per_minute` |
+| `request_refused` | `request_not_allowed` | Request not allowed | Such as a GET with a body, or a `Host` header for another site |
 
 ### Check the host inventory
 

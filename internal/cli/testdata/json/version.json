@@ -17,7 +17,8 @@
     "capabilities": [
       "attest.json",
       "internet.full",
-      "logs.follow"
+      "logs.follow",
+      "net.activity"
     ]
   }
 }
