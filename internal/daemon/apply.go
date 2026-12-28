@@ -141,6 +141,37 @@ func sameRules(a, b *policy.Policy) bool {
 	return ca.Hash() == cb.Hash()
 }
 
+// savedDelta is what a save changes in the policy for the next start.
+type savedDelta struct {
+	differs     bool // the next start gets other rules than before
+	changes     []string
+	onlyRemoves bool // established: it takes access away and adds none
+}
+
+// savedChange compares the policy that is saved now with the one to keep. It
+// never compares with the live policy: the two may be alike while the save adds
+// access. now is "" when there is no saved policy to change.
+func savedChange(now, keep string) savedDelta {
+	if now == "" || now == keep {
+		return savedDelta{}
+	}
+	from, err := policy.Parse([]byte(now))
+	to, kerr := policy.Parse([]byte(keep))
+	if err != nil || kerr != nil {
+		return savedDelta{differs: true, changes: []string{"~ saved policy"}}
+	}
+	if sameRules(from, to) {
+		return savedDelta{}
+	}
+	out := savedDelta{differs: true, changes: diffNetwork(&from.Network, &to.Network)}
+	what := changedOutsideNetwork(from, to)
+	if what != "" {
+		out.changes = append(out.changes, "~ "+what)
+	}
+	out.onlyRemoves = what == "" && onlyRemoves(&from.Network, &to.Network)
+	return out
+}
+
 // changedOutsideNetwork names the first top-level policy field other than
 // network that differs, or "" if none does. image.name is not compared (see
 // runtimeImage).
@@ -675,37 +706,20 @@ func (d *Daemon) applyRequest(uid int, req helperipc.Request) helperipc.Response
 		}
 		return resp
 	}
+	// Keep the rules in force for the next start of this VM, or the
+	// saved copy with the same change.
+	keep := req.Policy
+	if savedText != "" {
+		keep = savedText
+	}
+	saving := savedChange(d.savedPolicyText(p.Name, owner), keep)
 	if req.DryRun {
-		// Whether the next start would use other rules: a live change
-		// whose save failed leaves the saved policy behind.
-		next := req.Policy
-		if savedText != "" {
-			next = savedText
-		} else if sv, ok := d.savedOf(p.Name, owner); ok {
-			next = sv.Policy
-		}
-		old, err := policy.Parse([]byte(next))
-		res.SavedDiffers = err != nil || !sameRules(old, p)
-		// What the save changes for the next start: the policy saved
-		// now against the one that would be kept. A grant there is
-		// asked about even when the live rules already have it.
-		keep := req.Policy
-		if savedText != "" {
-			keep = savedText
-		}
-		if cur := d.savedPolicyText(p.Name, owner); cur != "" && cur != keep {
-			curPol, cerr := policy.Parse([]byte(cur))
-			keepPol, kerr := policy.Parse([]byte(keep))
-			if cerr == nil && kerr == nil {
-				res.SavedChanges = diffNetwork(&curPol.Network, &keepPol.Network)
-				if what := changedOutsideNetwork(curPol, keepPol); what != "" {
-					res.SavedChanges = append(res.SavedChanges, "~ "+what)
-				}
-				res.SavedOnlyRemoves = changedOutsideNetwork(curPol, keepPol) == "" && onlyRemoves(&curPol.Network, &keepPol.Network)
-			} else {
-				res.SavedChanges = []string{"~ saved policy"}
-			}
-			if !res.SavedOnlyRemoves {
+		// What applying saves for the next start. A live change whose save
+		// failed leaves the saved policy behind, and a grant there is asked
+		// about even when the live rules already have it.
+		if saving.differs {
+			res.SavedDiffers, res.SavedChanges, res.SavedOnlyRemoves = true, saving.changes, saving.onlyRemoves
+			if !saving.onlyRemoves {
 				res.OnlyRemoves = false
 			}
 		}
@@ -714,12 +728,6 @@ func (d *Daemon) applyRequest(uid int, req helperipc.Request) helperipc.Response
 			res.LiveOnly = true
 		}
 		return helperipc.Response{Log: summary, Apply: &res}
-	}
-	// Keep the rules in force for the next start of this VM, or the
-	// saved copy with the same change.
-	keep := req.Policy
-	if savedText != "" {
-		keep = savedText
 	}
 	if sv, ok := d.saved().Get(p.Name); ok && sv.Owner != owner {
 		// Another user's definition has the name. It stays as it is,
@@ -735,6 +743,8 @@ func (d *Daemon) applyRequest(uid int, req helperipc.Request) helperipc.Response
 			// rules, which may be wider. Say so rather than stay quiet.
 			res.SaveFailed = true
 			summary += "  WARNING: could not save these rules for the next start; a restart will use the old ones. Apply again once the problem is fixed.\n"
+		} else {
+			res.SavedChanges = saving.changes
 		}
 	}
 	return helperipc.Response{Log: summary, Apply: &res}

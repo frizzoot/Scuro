@@ -773,13 +773,13 @@ type ApplyResult struct {
 	// start, so a restart would bring back the old ones. Also set when the
 	// saved definition with this hostname has another owner: it is kept.
 	SaveFailed bool `json:"save_failed,omitempty"`
-	// SavedDiffers, in a preview of a running VM: the policy saved for its
-	// next start is not this one, so applying saves it even when the live
-	// rules do not change (after a SaveFailed, for one).
+	// SavedDiffers, in a preview of a running VM: applying changes the
+	// policy saved for its next start, even when the live rules do not
+	// change (after a SaveFailed, for one).
 	SavedDiffers bool `json:"saved_differs,omitempty"`
-	// SavedChanges, in a preview of a running VM: how the apply changes
-	// the policy saved for its next start, when it does. SavedOnlyRemoves:
-	// the daemon established that this saved change takes access away and
+	// SavedChanges of a running VM: how the apply changes the policy saved
+	// for its next start, or, after the apply, what it changed there. Empty
+	// after a save that failed. SavedOnlyRemoves, in a preview: the daemon established that this saved change takes access away and
 	// adds none. OnlyRemoves is false unless the saved change only removes
 	// too, so a live restriction never saves a grant unasked.
 	SavedChanges     []string `json:"saved_changes,omitempty"`

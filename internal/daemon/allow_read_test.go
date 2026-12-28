@@ -68,6 +68,7 @@ func TestAllowReadChangesBothBoots(t *testing.T) {
 		"other change":      {readPolicy(siteRule), readPolicy(`"egress":[]`), "", 1, 1},
 		"saved has it":      {readPolicy(siteRule), readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), "", 1, 0},
 		"live has it":       {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(siteRule), "", 0, 1},
+		"only saved lacks":  {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(`"egress":[]`), "", 0, 1},
 		"both have it":      {readPolicy(`"egress":[{"host":"*.example.org","ports":[443],"access":"read_only"}]`), "", "may already read", 0, 0},
 		"live has full":     {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"full"}]`), "", "in force already gives full access", 0, 0},
 		"saved has full":    {readPolicy(siteRule), readPolicy(`"egress":[{"host":"*","ports":[443],"access":"full"}]`), "next start already gives full access", 0, 0},
@@ -87,14 +88,16 @@ func TestAllowReadChangesBothBoots(t *testing.T) {
 				return
 			}
 			must(t, r)
-			if len(r.Apply.Changes) != c.changes || len(r.Apply.SavedChanges) != c.savedAsk || r.Apply.Base == "" || r.Apply.OnlyRemoves || r.Apply.LiveOnly {
+			if len(r.Apply.Changes) != c.changes || len(r.Apply.SavedChanges) != c.savedAsk || r.Apply.SavedDiffers != (c.savedAsk > 0) || r.Apply.Base == "" || r.Apply.OnlyRemoves || r.Apply.LiveOnly {
 				t.Fatalf("preview %+v", r.Apply)
 			}
 			if now, _ := d.saved().Get("demo"); now.Policy != before.Policy {
 				t.Fatal("the preview changed the saved policy")
 			}
 			req.DryRun, req.ApplyBase = false, r.Apply.Base
-			must(t, d.DoAs(1000, req))
+			if done := must(t, d.DoAs(1000, req)); len(done.Apply.SavedChanges) != c.savedAsk {
+				t.Fatalf("result %+v", done.Apply)
+			}
 			if l, s := access(t, d, "files.example.org", 443); l != policy.AccessReadOnly || s != policy.AccessReadOnly {
 				t.Fatalf("access %q now, %q later", l, s)
 			}

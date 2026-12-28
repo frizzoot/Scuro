@@ -485,7 +485,7 @@ func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, st
 	if c.req.Op == helperipc.OpAllowRead && a.Live && !a.LiveOnly && len(a.Changes) > 0 && len(a.SavedChanges) == 0 {
 		from = append(from, [2]string{"Next start", "Already allowed"})
 	}
-	base, saving := a.Base, len(a.Changes) == 0 && a.SavedDiffers
+	base, saving := a.Base, len(a.Changes) == 0 && (a.SavedDiffers || len(a.SavedChanges) > 0)
 	switch {
 	case len(a.Changes) > 0:
 		if dry {
@@ -520,7 +520,7 @@ func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, st
 				}
 			}
 		}
-	case a.SavedDiffers:
+	case saving:
 		// The running VM has these rules, and its next start would not:
 		// applying saves them. The live rules do not change, so that says
 		// nothing about the save: unless the daemon established that it
@@ -572,8 +572,13 @@ func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, st
 	case len(a.Changes) == 0 && a.SaveFailed:
 		term.UINote(stdout, "The running VM %s already uses these network rules", vm)
 	case len(a.Changes) == 0 && saving && !a.SaveFailed:
-		term.UIOK(stdout, "Saved the rules in force for the next start of %s", vm)
+		if c.req.Op == helperipc.OpAllowRead {
+			term.UIOK(stdout, "Saved the rule for the next start of %s", vm)
+		} else {
+			term.UIOK(stdout, "Saved the rules in force for the next start of %s", vm)
+		}
 		term.UIRows(stdout, from...)
+		writeSavedChanges(stdout, a)
 		return 0
 	case len(a.Changes) == 0:
 		nothingChanged(stdout, vm)
@@ -583,6 +588,7 @@ func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, st
 		term.UIOK(stdout, "Saved the new policy for %s. It takes effect at the next start", vm)
 	}
 	term.UIRows(stdout, append(from, applyRows(a)...)...)
+	writeSavedChanges(stdout, a)
 	if a.SaveFailed {
 		term.UIWarn(stderr, "The rules are active now but were not saved for the next start. A restart would restore the previous rules. Fix the save problem, then run again: scuro policy apply %s", c.operands)
 		return 1
