@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -281,5 +282,63 @@ func TestDebianBuildUsesShippedPolicy(t *testing.T) {
 	if rc := buildCmd(args, strings.NewReader(""), &out, &errb); rc != 0 ||
 		!strings.Contains(out.String(), "using the existing") {
 		t.Fatalf("existing policy was not selected: rc=%d, stdout=%s, stderr=%s", rc, &out, &errb)
+	}
+}
+
+// Outside a source tree, -dry-run shows a build with the files of the package.
+func TestBuildPreviewFromAPackage(t *testing.T) {
+	was := packageDir
+	defer func() { packageDir = was }()
+	packageDir = t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("SCURO_POLICY_PATH", "")
+	kernel := filepath.Join(t.TempDir(), "vmlinuz")
+	os.WriteFile(kernel, []byte("k"), 0o644)
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	build := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		rc := buildCmd(append(args, "-kernel", kernel, "-y"), strings.NewReader(""), &out, &errb)
+		return rc, out.String(), errb.String()
+	}
+	if rc, _, errs := build("workbench", "-dry-run"); rc != 1 || !strings.Contains(errs, "No Scuro source or release tree") {
+		t.Fatalf("without a package: %d %s", rc, errs)
+	}
+
+	os.MkdirAll(filepath.Join(packageDir, "images/workbench"), 0o755)
+	for _, name := range []string{"spec.json", "workload.json", "policy.json"} {
+		data, err := os.ReadFile(filepath.Join(repo, "images/workbench", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(packageDir, "images/workbench", name), data, 0o644)
+	}
+	defaults, err := imagebuild.PackageDefaults(filepath.Join(repo, "images/mkosi/mkosi.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(packageDir, imagebuild.DefaultsFile), defaults, 0o644)
+
+	rc, packaged, errs := build("workbench", "-dry-run")
+	if rc != 0 || !strings.Contains(packaged, "ripgrep") || !strings.Contains(packaged, "Debian trixie, archive of 2") || !strings.Contains(packaged, "Nothing was built") {
+		t.Fatalf("%d %s %s", rc, packaged, errs)
+	}
+	if rc, source, errs := build("workbench", "-dry-run", "-root", repo); rc != 0 || source != packaged {
+		t.Errorf("a source tree shows another build: %d %s\n%s\nwant\n%s", rc, errs, source, packaged)
+	}
+	for _, args := range [][]string{{"workbench"}, {"workbench", "-dry-run", "-save"}, {"-name", "mine", "-download-only"}} {
+		if rc, _, errs := build(args...); rc != 1 || !strings.Contains(errs, "source checkout") {
+			t.Errorf("%q: %d %s", args, rc, errs)
+		}
+	}
+	if rc, _, errs := build("debian", "-dry-run"); rc != 1 || !strings.Contains(errs, "It has these: workbench") {
+		t.Errorf("%d %s", rc, errs)
+	}
+	if names := completionResources("build-spec", completionState{}); !slices.Equal(names, []string{"workbench"}) {
+		t.Errorf("completion: %q", names)
 	}
 }

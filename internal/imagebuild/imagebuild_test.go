@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -641,5 +642,47 @@ func TestManifestNamesTheGuestAgent(t *testing.T) {
 	m, _ := os.ReadFile(filepath.Join(root, "build/images/demo/manifest.json"))
 	if !strings.Contains(string(m), `"agent_sha256": "`+agent+`"`) {
 		t.Fatalf("manifest: %s", m)
+	}
+}
+
+// A package has the pinned values of the mkosi config, and nothing to build with.
+func TestPackageDefaults(t *testing.T) {
+	conf := filepath.Join("..", "..", MkosiDir, "mkosi.conf")
+	data, err := PackageDefaults(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "images"), 0o755)
+	path := filepath.Join(root, DefaultsFile)
+	os.WriteFile(path, data, 0o644)
+	got, err := LoadDefaults(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := LoadDefaults(filepath.Join("..", ".."))
+	if err != nil || !reflect.DeepEqual(got, want) || len(got.Packages) == 0 {
+		t.Fatalf("%+v, want %+v (%v)", got, want, err)
+	}
+	if at, err := time.Parse("20060102T150405Z", got.Snapshot); err != nil || at.Unix() != got.SourceDateEpoch {
+		t.Errorf("SourceDateEpoch %d is not the time of the snapshot %s", got.SourceDateEpoch, got.Snapshot)
+	}
+
+	kernel := filepath.Join(root, "k")
+	os.WriteFile(kernel, []byte("k"), 0o644)
+	s := &Spec{Name: "x", Kernel: kernel}
+	fr := &fakeRunner{}
+	b := &Builder{Root: root, Run: fr}
+	if _, err := b.Resolve(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Build(s); !errors.Is(err, ErrPreviewOnly) || len(fr.cmds) != 0 {
+		t.Fatalf("%v %q", err, fr.cmds)
+	}
+	for _, bad := range []string{`{}`, `{"version":1,"release":"trixie"}`, strings.Replace(string(data), `"release"`, `"other"`, 1)} {
+		os.WriteFile(path, []byte(bad), 0o644)
+		if _, err := LoadDefaults(root); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 }

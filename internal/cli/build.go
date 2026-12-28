@@ -49,7 +49,8 @@ no spec in a terminal and it asks for what is missing.
                    with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
                    debian uses its shipped policy: Debian sources, SSH, encrypted vault.
   -save            write the answers to images/NAME/spec.json
-  -dry-run         check the inputs and show what would be built
+  -dry-run         check the inputs and show what would be built. Outside a source checkout
+                   this uses the recipes and pinned versions of the installed package
   -root DIR        Scuro source or extracted release tree (default: found from the current directory)
   -key FILE        signing key (default ~/.config/scuro/image-signing.key; made if missing)
 
@@ -78,6 +79,7 @@ Policy (what the VM may do; written to ~/.config/scuro/policies/NAME.json after 
   -no-policy       do not ask about or write a policy
 
 Flags override a spec's single values and add to its lists.
+Builds run in a Scuro source checkout, with mkosi on this host.
 Needs: make, go, mkosi, mkfs.erofs, veritysetup and sudo.
 `
 
@@ -174,7 +176,14 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	root, err := findSourceRoot(*rootDir)
-	if err != nil {
+	// Outside a source tree, the files of an installed package are enough to
+	// show a build. Nothing is written to them.
+	packaged := err != nil && *rootDir == "" && imagebuild.HasPackageDefaults(packageDir)
+	if packaged {
+		if root = packageDir; !*dryRun || *save || *downloadOnly {
+			return imagebuild.ErrPreviewOnly
+		}
+	} else if err != nil {
 		return err
 	}
 
@@ -185,6 +194,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		cand := filepath.Join(root, "images", positional[0], "spec.json")
 		if _, err := os.Stat(cand); err == nil {
 			path = cand
+		} else if packaged {
+			return fmt.Errorf("the installed package has no recipe for the image %s. It has these: %s. For an image of your own, use -name or -spec", positional[0], strings.Join(specNames(root), ", "))
 		} else if !set["name"] {
 			*name, set["name"] = positional[0], true
 		}
@@ -373,7 +384,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "\nTo repeat it without questions:\n  %s\n\n", command)
 
-	if *save || (asked && path == "" && interactive) {
+	if *save || (asked && path == "" && interactive && !packaged) {
 		dest := filepath.Join(root, "images", spec.Name, "spec.json")
 		doSave := *save
 		if !doSave {
@@ -510,6 +521,9 @@ func requiredTools(s *imagebuild.Spec, prebuilt bool) []string {
 	}
 	return t
 }
+
+// packageDir is where a package installs its files. Tests change it.
+var packageDir = app.PackageDir
 
 // findSourceRoot finds a source or release tree: -root, else the nearest parent of
 // the current directory that holds images/mkosi/mkosi.conf.

@@ -80,8 +80,19 @@ func describeSpec(root string, s *imagebuild.Spec) string {
 	var b strings.Builder
 	b.WriteString(row("name", s.Name))
 	b.WriteString(row("kernel", s.Kernel))
+	d, _ := imagebuild.LoadDefaults(root)
+	if s.Snapshot != "" {
+		d.Snapshot = s.Snapshot
+	}
 	if s.System == nil {
-		b.WriteString(row("packages", none(strings.Join(s.Packages, " "))))
+		b.WriteString(row("base", strings.TrimSpace("Debian "+imagebuild.Release(root, s))+", archive of "+none(d.Snapshot)))
+		all := d.Packages
+		for _, p := range s.Packages {
+			if !slices.Contains(all, p) {
+				all = append(all, p)
+			}
+		}
+		b.WriteString(row("packages", none(strings.Join(all, " "))))
 	} else {
 		b.WriteString(row("first boot", strings.TrimSpace("Debian "+imagebuild.Release(root, s))+" into the vault"))
 		b.WriteString(row("packages", none(strings.Join(s.System.Packages, " "))))
@@ -137,26 +148,8 @@ func installedImages(dir string) []string {
 }
 
 func basePackages(root string) []string {
-	data, err := os.ReadFile(filepath.Join(root, imagebuild.MkosiDir, "mkosi.conf"))
-	if err != nil {
-		return nil
-	}
-	var out []string
-	in := false
-	for _, l := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(l, "Packages=") {
-			in = true
-			continue
-		}
-		if in {
-			if f := strings.TrimSpace(l); f != "" && (l[0] == ' ' || l[0] == '\t') {
-				out = append(out, f)
-			} else {
-				in = false
-			}
-		}
-	}
-	return out
+	d, _ := imagebuild.LoadDefaults(root)
+	return d.Packages
 }
 
 // workloadFiles finds workload JSON files in the source tree.
