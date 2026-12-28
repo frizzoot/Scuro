@@ -440,6 +440,12 @@ func createDryRun(label, name string, t template, p *policy.Policy, plan *helper
 			term.UIWarn(stderr, "The secret %s is not set. %s cannot start without it", secret, name)
 		}
 	}
+	return capacityResult(plan, start, stderr)
+}
+
+// capacityResult prints what the host lacks for a start: an error when the VM
+// would start at once, else a warning.
+func capacityResult(plan *helperipc.StartPlan, start bool, stderr io.Writer) int {
 	for _, problem := range plan.Capacity.Problems {
 		if start {
 			term.UIErr(stderr, problem)

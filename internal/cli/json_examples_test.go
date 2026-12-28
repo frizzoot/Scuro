@@ -669,6 +669,9 @@ func (x *examples) changes(t *testing.T) {
 		helperipc.OpStop:       {}, helperipc.OpPause: {}, helperipc.OpResume: {}, helperipc.OpRemove: {},
 		helperipc.OpCreate: {VMs: []helperipc.VMInfo{{Name: "file-server", Definition: idOf("FILESERVER"), State: helperipc.StateStopped}}},
 		helperipc.OpLabel:  {VMs: []helperipc.VMInfo{{Name: "web", Label: "Front end"}}},
+		helperipc.OpClone:  {VMs: []helperipc.VMInfo{{Name: "database-copy", Definition: idOf("DBCOPY"), State: helperipc.StateStopped}}},
+		helperipc.OpClonePlan: {ClonePlan: &helperipc.ClonePlan{Source: "db", SourceDefinition: dbDefinition, Name: "database-copy", Label: "Database copy", Image: "debian",
+			Policy: strings.Replace(string(readProjectFile(t, webFile)), `"web"`, `"database-copy"`, 1), LoginKeys: 1, RulesDiffer: true, Base: hexOf("e")}},
 		helperipc.OpVaults: {Vaults: []helperipc.VaultInfo{{Name: "db", MiB: 2048, Mode: helperipc.VaultSealed}}},
 		helperipc.OpDisks:  {Disks: []helperipc.DiskInfo{{Name: "db", Bytes: 8 << 30}}},
 		helperipc.OpNetwork: {Net: []helperipc.VMNet{
@@ -743,6 +746,15 @@ func (x *examples) changes(t *testing.T) {
 	x.run(t, "create", 0, "create", "-json", "-from", webFile, "-image", "debian", "-hostname", "file-server", "--", "File server")
 	x.run(t, "create-start", 0, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-hostname", "file-server", "--", "File server")
 	x.run(t, "create-invalid", 1, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-hostname", "Not a hostname", "--", "File server")
+
+	fresh(func(all map[string]helperipc.Response) {
+		copied := *all[helperipc.OpStartPlan].StartPlan
+		copied.Name = "database-copy"
+		all[helperipc.OpHostname] = helperipc.Response{Hostname: "database-copy"}
+		all[helperipc.OpStartPlan] = helperipc.Response{StartPlan: &copied}
+	})
+	x.run(t, "clone-dry-run", 0, "clone", "-dry-run", "-json", "-definition", dbDefinition, "--", "@db", "Database copy")
+	x.run(t, "clone", 0, "clone", "-json", "-definition", dbDefinition, "-base", hexOf("e"), "-hostname", "database-copy", "--", "@db", "Database copy")
 
 	fresh(func(all map[string]helperipc.Response) {
 		all[helperipc.OpStartSaved] = helperipc.Response{Error: "the image debian is not valid"}

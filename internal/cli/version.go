@@ -14,6 +14,7 @@ import (
 // command still checks everything itself.
 var capabilities = []string{
 	"attest.json",       // scuro attest -json
+	"clone.review",      // scuro clone -dry-run, -definition and -base
 	"control.json",      // scuro control network and control vms with -json
 	"host.limits",       // scuro limits show -json
 	"internet.full",     // a policy may give full access to any public site
