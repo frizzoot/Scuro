@@ -21,7 +21,8 @@
         "count": 2,
         "first_seen": "2026-01-01T00:01:00Z",
         "last_seen": "2026-01-01T00:01:01Z",
-        "last_seq": 42
+        "last_seq": 42,
+        "can_allow_read": true
       },
       {
         "host": "api.example.com",
@@ -31,7 +32,8 @@
         "count": 30,
         "first_seen": "2026-01-01T00:00:10Z",
         "last_seen": "2026-01-01T00:00:50Z",
-        "last_seq": 40
+        "last_seq": 40,
+        "can_allow_read": false
       },
       {
         "host": "",
@@ -41,7 +43,8 @@
         "count": 1,
         "first_seen": "2026-01-01T00:00:05Z",
         "last_seen": "2026-01-01T00:00:05Z",
-        "last_seq": 3
+        "last_seq": 3,
+        "can_allow_read": false
       }
     ],
     "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

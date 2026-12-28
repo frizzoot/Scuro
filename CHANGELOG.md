@@ -5,6 +5,10 @@
 - `scuro net activity VM` shows the sites that a running VM reached and the ones that were
   refused, with the exact reason. The list is only in memory.
   See [Running VMs](docs/running-vms.md#see-which-sites-a-vm-uses).
+- `scuro policy apply -allow-read HOST:PORT VM` adds read-only access to one site, now and for
+  the next start. Other changes that wait for the next start stay as they are.
+  See [Add one site](docs/policy.md#add-one-site).
+- `scuro policy apply -dry-run` also shows what changes at the next start of a running VM.
 - `scuro info` and the dashboard name TLS failures on read-only sites: between Scuro and the
   site, or between the VM and Scuro. Before, such a connection counted as opened. HTTP
   requests that Scuro cannot read are listed too.

@@ -141,7 +141,7 @@ func exampleActivity() *helperipc.NetActivity {
 	return &helperipc.NetActivity{Instance: webInstance, Epoch: hexOf("a")[:32], Seq: 42, Since: at(0), Dropped: 1,
 		Events: helperipc.NetActivityEvents{TooManyStreams: 3, RateLimited: 2, Malformed: 1},
 		Entries: []helperipc.NetActivityRow{
-			{Host: "files.example.org", Port: 443, Kind: "refused", Code: "no_rule", Count: 2, FirstSeen: at(60), LastSeen: at(61), LastSeq: 42},
+			{Host: "files.example.org", Port: 443, Kind: "refused", Code: "no_rule", Count: 2, FirstSeen: at(60), LastSeen: at(61), LastSeq: 42, CanAllowRead: true},
 			{Host: "api.example.com", Port: 443, Kind: "opened", Code: "opened", Count: 30, FirstSeen: at(10), LastSeen: at(50), LastSeq: 40},
 			{Host: "", Port: 443, Kind: "refused", Code: "name_not_allowed", Count: 1, FirstSeen: at(5), LastSeen: at(5), LastSeq: 3},
 		}}
@@ -750,6 +750,8 @@ func (x *examples) policies(t *testing.T) {
 	x.answers(t, map[string]helperipc.Response{
 		helperipc.OpPolicies: {Policies: []helperipc.VMPolicy{{Name: "web", Running: true, Text: full, Base: "b", SavedDiffers: true, SavedText: full, SavedBase: "s"}}},
 		helperipc.OpApply:    {Apply: apply},
+		helperipc.OpAllowRead: {Apply: &helperipc.ApplyResult{Live: true, Changes: []string{"+ egress to files.example.org:443 (read-only)"}, Hash: "sha256:" + hexOf("1"),
+			SavedDiffers: true, LiveOnly: true, Base: "running " + hexOf("3")}},
 	})
 	x.run(t, "policy-check", 0, "policy", "check", "-json", file("web.json"))
 	x.run(t, "policy-check-invalid", 1, "policy", "check", "-json", file("broken.json"))
@@ -759,6 +761,8 @@ func (x *examples) policies(t *testing.T) {
 	x.run(t, "policy-save", 0, "policy", "save", "-json", "@web", filepath.Join(dir, "web.json"))
 	base := x.run(t, "policy-apply-dry-run", 0, "policy", "apply", "-dry-run", "-json", "@web", file("web.json"))
 	x.run(t, "policy-apply", 0, "policy", "apply", "-y", "-json", "-base", base, "@web", file("web.json"))
+	base = x.run(t, "policy-allow-read-dry-run", 0, "policy", "apply", "-dry-run", "-json", "-instance", webInstance, "-allow-read", "files.example.org:443", "@web")
+	x.run(t, "policy-allow-read", 0, "policy", "apply", "-y", "-json", "-instance", webInstance, "-base", base, "-allow-read", "files.example.org:443", "@web")
 
 	x.answers(t, map[string]helperipc.Response{helperipc.OpApply: {Error: "the resources of a running VM cannot change", Apply: &helperipc.ApplyResult{RequiresStop: true}}})
 	x.run(t, "policy-apply-stop-first", 1, "policy", "apply", "-dry-run", "-json", "@web", file("web.json"))

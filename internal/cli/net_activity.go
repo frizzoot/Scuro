@@ -14,6 +14,8 @@ import (
 	"scuro/internal/term"
 )
 
+const restartServices = "sudo systemctl restart scuro-helper.service scuro.service"
+
 var netUsage = usageOf("net")
 
 func netCmd(args []string, stdout, stderr io.Writer) int {
@@ -52,7 +54,7 @@ func netActivityCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	case helperipc.IsOldDaemon(req.Op, resp.Error):
 		term.UIErr(stderr, "The running Scuro service is older than this command and does not record network activity",
-			"Stop the VMs, then restart the services: sudo systemctl restart scuro-helper.service scuro.service",
+			"Stop the VMs, then restart the services: "+restartServices,
 			"Recent refusals: scuro info "+name)
 		if *asJSON {
 			writeJSONObject(stdout, stderr, map[string]any{"name": name, "supported": false})

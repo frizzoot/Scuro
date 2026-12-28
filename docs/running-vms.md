@@ -314,6 +314,14 @@ In a script, use `-json`, and `-instance ID` to read one boot only. Each event a
 | `request_refused` | `request_limit` | Too many requests | See `network.inspect_requests_per_minute` |
 | `request_refused` | `request_not_allowed` | Request not allowed | Such as a GET with a body, or a `Host` header for another site |
 
+To allow a refused site, add read-only access for it. The program can then use GET, HEAD and OPTIONS:
+
+```
+scuro policy apply -allow-read files.example.org:443 NAME
+```
+
+`git clone` over HTTPS and most APIs need full access. See [Add one site](policy.md#add-one-site).
+
 ### Check the host inventory
 
 `scuro report` lists the Scuro resources this account can see in one go: machines, routes,

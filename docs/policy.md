@@ -326,6 +326,32 @@ change. The preview lists those changes under **At the next start**. Unless Scur
 they only remove access, it asks before saving, also when the live part of the change only removes
 access (`-y` answers for a script). A change to the saved policy after the preview refuses the apply.
 
+## Add one site
+
+`scuro policy apply -allow-read HOST:PORT VM` adds one [read-only](#read-only-egress) rule without a policy
+file. HOST is one full name, without `*`. It works like any other apply: it shows the change, asks, and takes
+`-dry-run`, `-y`, `-base` and `-json`.
+
+```
+scuro policy apply -allow-read files.example.org:443 VM
+```
+
+Scuro adds the rule to the policy in force and to the policy for the next start. When these two are different,
+all other differences stay. When only one of them has the rule, only the other one changes. For a stopped VM,
+Scuro changes the saved policy.
+
+Scuro refuses the rule, and changes nothing, in these cases:
+
+- A policy already gives full access to the site. A read-only rule would change nothing.
+- A stored secret of the VM is for this site. The rule would also send the secret there. Change the policy file.
+- Inspection is off on the host, or host controls block the networking of the VM.
+
+Scuro does not look up the name, so check it for mistakes. Read-only access still lets the VM send data in
+web addresses and headers. `git clone` over HTTPS and most APIs need full access.
+
+A program that shows the review adds `-instance ID` to both commands. Scuro then refuses the change when the VM
+stopped or restarted.
+
 ## Change a stopped VM's settings
 
 For a VM that is stopped, `scuro policy apply` replaces its saved policy as a whole, and it asks

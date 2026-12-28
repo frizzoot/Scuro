@@ -18,7 +18,8 @@
       "attest.json",
       "internet.full",
       "logs.follow",
-      "net.activity"
+      "net.activity",
+      "policy.allow.read"
     ]
   }
 }
