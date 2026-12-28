@@ -390,9 +390,9 @@ type SecretRule struct {
 	// Hosts of the form NAME.scuro name another VM (which needs a route);
 	// those are swapped by this VM's own agent, because the router cannot
 	// read VM-to-VM traffic.
-	Hosts []string `json:"hosts"`
+	Hosts []string `json:"hosts,omitempty"`
 	// Header is the request header the placeholder travels in.
-	Header string `json:"header"`
+	Header string `json:"header,omitempty"`
 	// Format, if set, replaces the whole header value with this text, where
 	// "{secret}" stands for the real value, whenever the guest's header
 	// carries the placeholder ("Bearer {secret}"). Left out, only the

@@ -308,7 +308,9 @@ func lostNames(t *testing.T, old, current json.RawMessage) []string {
 	var lost []string
 	for path, kinds := range was {
 		for kind := range kinds {
-			if !is[path][kind] {
+			// Desktop reads a null and an absent name the same way, so a
+			// null can go while the name stays with its real type.
+			if !is[path][kind] && (kind != "null" || len(is[path]) == 0) {
 				lost = append(lost, path+" ("+kind+")")
 			}
 		}
@@ -363,10 +365,15 @@ func TestLostNames(t *testing.T) {
 		`{"vms": [{"name": "b", "pid": 2, "image": "c", "more": true}], "log": null}`: nil,
 		`{"vms": [{"name": "b", "pid": "2"}], "log": null}`:                           {".vms[].image (text)", ".vms[].pid (number)"},
 		``: {" (object)", ".log (null)", ".vms (list)", ".vms[] (object)", ".vms[].image (text)", ".vms[].name (text)", ".vms[].pid (number)"},
+		`{"vms": [{"name": "b", "pid": 2, "image": "c"}]}`: {".log (null)"},
 	} {
 		if got := lostNames(t, old, json.RawMessage(now)); !slices.Equal(got, want) {
 			t.Errorf("%s: %q, want %q", now, got, want)
 		}
+	}
+	either := json.RawMessage(`[{"hosts": ["a"]}, {"hosts": null}]`)
+	if got := lostNames(t, either, json.RawMessage(`[{"hosts": ["a"]}, {}]`)); len(got) > 0 {
+		t.Errorf("a null of a name that stays: %q", got)
 	}
 }
 

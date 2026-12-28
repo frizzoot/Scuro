@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"scuro/internal/credential"
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
@@ -23,6 +24,19 @@ func readPolicy(network string) string {
 func readVM(t *testing.T, live, saved string) (*Daemon, *router.VM) {
 	t.Helper()
 	d, _ := newLife(t)
+	if strings.Contains(live, keyCheck) {
+		var err error
+		if d.Secrets, err = OpenSecrets(""); err != nil {
+			t.Fatal(err)
+		}
+		key, err := credential.NewScalar(credential.APIKey, "made-up-key")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.setTypedSecret(1000, "llm", key, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
 	must(t, d.DoAs(1000, helperipc.Request{Op: helperipc.OpStart, Policy: live, Image: "base"}))
 	if saved != "" {
 		sv, _ := d.saved().Get("demo")
@@ -53,6 +67,7 @@ func access(t *testing.T, d *Daemon, host string, port int) (live, saved string)
 
 const (
 	siteRule   = `"egress":[{"host":"api.example.com","ports":[443],"access":"full"}]`
+	keyCheck   = `"secrets":[{"name":"llm","env":"LLAMA_API_KEY","verify":true}],`
 	siteSecret = `"secrets":[{"name":"token","env":"TOKEN","hosts":["*.example.org"],"header":"Authorization","format":"Bearer {secret}"}]`
 )
 
@@ -64,18 +79,24 @@ func TestAllowReadChangesBothBoots(t *testing.T) {
 		changes     int
 		savedAsk    int // changes for the next start
 	}{
-		"same policy":       {readPolicy(siteRule), "", "", 1, 1},
-		"other change":      {readPolicy(siteRule), readPolicy(`"egress":[]`), "", 1, 1},
-		"saved has it":      {readPolicy(siteRule), readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), "", 1, 0},
-		"live has it":       {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(siteRule), "", 0, 1},
-		"only saved lacks":  {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(`"egress":[]`), "", 0, 1},
-		"both have it":      {readPolicy(`"egress":[{"host":"*.example.org","ports":[443],"access":"read_only"}]`), "", "may already read", 0, 0},
-		"live has full":     {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"full"}]`), "", "in force already gives full access", 0, 0},
-		"saved has full":    {readPolicy(siteRule), readPolicy(`"egress":[{"host":"*","ports":[443],"access":"full"}]`), "next start already gives full access", 0, 0},
-		"port 80 is merged": {readPolicy(`"egress":[{"host":"files.example.org","ports":[80],"access":"read_only"}]`), "", "", 1, 1},
+		"same policy":      {readPolicy(siteRule), "", "", 1, 1},
+		"other change":     {readPolicy(siteRule), readPolicy(`"egress":[]`), "", 1, 1},
+		"saved has it":     {readPolicy(siteRule), readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), "", 1, 0},
+		"live has it":      {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(siteRule), "", 0, 1},
+		"only saved lacks": {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(`"egress":[]`), "", 0, 1},
+		"both have it":     {readPolicy(`"egress":[{"host":"*.example.org","ports":[443],"access":"read_only"}]`), "", "may already read", 0, 0},
+		"live has full":    {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"full"}]`), "", "in force already gives full access", 0, 0},
+		"saved has full":   {readPolicy(siteRule), readPolicy(`"egress":[{"host":"*","ports":[443],"access":"full"}]`), "next start already gives full access", 0, 0},
+		// This VM checks a key itself, so its secret has no hosts.
+		"checks a key":           {readPolicy(keyCheck + siteRule), "", "", 1, 1},
+		"checks a key, live has": {readPolicy(keyCheck + `"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(keyCheck + siteRule), "", 0, 1},
+		"port 80 is merged":      {readPolicy(`"egress":[{"host":"files.example.org","ports":[80],"access":"read_only"}]`), "", "", 1, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, v := readVM(t, c.live, c.saved)
+			if got := d.allowReadCheck(v)("files.example.org", 443); got != (c.want == "") {
+				t.Errorf("offered: %v", got)
+			}
 			req := ask
 			req.ExpectedInstance = v.Instance
 			req.DryRun = true
@@ -240,7 +261,7 @@ func TestAllowReadLiveOnly(t *testing.T) {
 		t.Fatalf("%s", text)
 	}
 	req.DryRun = false
-	if r := must(t, d.DoAs(1000, req)); !r.Apply.SaveFailed {
+	if r := must(t, d.DoAs(1000, req)); !r.Apply.SaveFailed || !r.Apply.LiveOnly {
 		t.Fatalf("%+v", r.Apply)
 	}
 	if now, _ := d.saved().Get("demo"); now.Policy != sv.Policy {
@@ -248,9 +269,28 @@ func TestAllowReadLiveOnly(t *testing.T) {
 	}
 }
 
+// Without a saved definition, the change has no next start. The result says so,
+// also without a preview.
+func TestAllowReadUnsaved(t *testing.T) {
+	d, _ := readVM(t, readPolicy(siteRule), "")
+	if err := d.saved().Delete("demo"); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{true, false} {
+		r := must(t, d.DoAs(1000, helperipc.Request{Op: helperipc.OpAllowRead, Name: "demo", AllowRead: "files.example.org:443", DryRun: dry}))
+		if !r.Apply.LiveOnly || r.Apply.SaveFailed || len(r.Apply.SavedChanges) != 0 {
+			t.Errorf("dry %t: %+v", dry, r.Apply)
+		}
+	}
+}
+
 func TestActivityOffersRead(t *testing.T) {
-	d, v := readVM(t, readPolicy(siteRule), "")
+	// Rules with other ports do not decide about port 443.
+	d, v := readVM(t, readPolicy(`"egress":[{"host":"api.example.com","ports":[443],"access":"full"},
+		{"host":"git.example.org","ports":[22],"access":"full"},{"host":"mirror.example.org","ports":[80],"access":"read_only"}]`), "")
 	r := router.New(d.VMs, d.Log)
+	try(t, r, v, "git.example.org", 443)
+	try(t, r, v, "mirror.example.org", 443)
 	try(t, r, v, "files.example.org", 443)
 	try(t, r, v, "files.example.org", 22)
 	try(t, r, v, "nas.local", 443)
@@ -261,9 +301,10 @@ func TestActivityOffersRead(t *testing.T) {
 				out = append(out, fmt.Sprintf("%s:%d", e.Host, e.Port))
 			}
 		}
+		slices.Sort(out)
 		return out
 	}
-	if got := offered(); !slices.Equal(got, []string{"files.example.org:443"}) {
+	if got := offered(); !slices.Equal(got, []string{"files.example.org:443", "git.example.org:443", "mirror.example.org:443"}) {
 		t.Errorf("offered %v", got)
 	}
 	// In force, the rule can still be missing for the next start.

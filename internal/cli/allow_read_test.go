@@ -54,6 +54,16 @@ func TestPolicyApplyAllowRead(t *testing.T) {
 			t.Errorf("%q: status %d, %d requests", args, rc, len(sent))
 		}
 	}
+	// A change without a next start is said once: in the review, or in the
+	// result when nothing had to be reviewed.
+	reply.Apply.LiveOnly = true
+	for _, removes := range []bool{false, true} {
+		reply.Apply.OnlyRemoves = removes
+		_, out, errOut := try("-y", "-allow-read", "files.example.org:443", "@web")
+		if n := strings.Count(out+errOut, "cannot be saved for the next start"); n != 1 {
+			t.Errorf("only removes %t: said %d times\n%s%s", removes, n, out, errOut)
+		}
+	}
 	reply = helperipc.Response{Error: `daemon: unknown op "allow-read"`}
 	if rc, _, errOut := try("-y", "-allow-read", "files.example.org:443", "@web"); rc != 1 || !strings.Contains(errOut, "older than this command") {
 		t.Errorf("status %d: %s", rc, errOut)

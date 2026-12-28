@@ -507,8 +507,8 @@ t_host_ready() {
 }
 # With a file that cannot be replaced, the service changes the live rules only.
 t_live_only() {
-  HELD=1
   sudo -n chattr +i "$SAVED/$VM.json" || return 1
+  HELD=1
   t_read_add
   rc=$?
   sudo -n chattr -i "$SAVED/$VM.json" && HELD=0 || return 1

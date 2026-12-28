@@ -39,7 +39,8 @@ func (d *Daemon) netActivity(uid int, req helperipc.Request) helperipc.Response 
 	for _, e := range a.Entries {
 		out.Entries = append(out.Entries, helperipc.NetActivityRow{Host: e.Host, Port: e.Port, Kind: string(e.Kind), Code: string(e.Code),
 			Count: e.Count, FirstSeen: at(e.FirstSeen), LastSeen: at(e.LastSeen), LastSeq: e.LastSeq,
-			CanAllowRead: e.Code == router.NoRule && e.Port == 443 && can(e.Host, e.Port)})
+			// A rule of the site for other ports does not decide about this one.
+			CanAllowRead: (e.Code == router.NoRule || e.Code == router.PortNotInRule) && e.Port == 443 && can(e.Host, e.Port)})
 	}
 	slices.SortFunc(out.Entries, func(x, y helperipc.NetActivityRow) int { return cmp.Compare(y.LastSeq, x.LastSeq) })
 	return helperipc.Response{NetActivity: out}

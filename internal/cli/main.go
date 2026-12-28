@@ -553,6 +553,7 @@ func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, st
 		nothingChanged(stdout, vm)
 		return 0
 	}
+	warned := a.LiveOnly && !a.OnlyRemoves // in the review above
 	resp, ok := call(false, base)
 	if !ok {
 		return 1
@@ -560,6 +561,9 @@ func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, st
 	a = resp.Apply
 	if asJSON {
 		return writePolicyApplyJSON(stdout, stderr, vm, a, "")
+	}
+	if a != nil && (warned || a.SaveFailed || len(a.Changes) == 0) {
+		a.LiveOnly = false // say it once
 	}
 	switch {
 	case a == nil:
@@ -631,12 +635,11 @@ func writePolicyApplyJSON(stdout, stderr io.Writer, name string, result *helperi
 	out := map[string]any{
 		"name": name, "live": result.Live, "changes": changes, "dry_run": review != "",
 		"closed": result.Closed, "hash": result.Hash, "save_failed": result.SaveFailed,
-		"saved_differs": result.SavedDiffers,
+		"saved_differs": result.SavedDiffers, "live_only": result.LiveOnly,
 		"saved_changes": orEmpty(result.SavedChanges),
 	}
 	if review != "" {
 		out["base"] = review
-		out["live_only"] = result.LiveOnly
 		out["only_removes"] = result.OnlyRemoves
 		out["saved_only_removes"] = result.SavedOnlyRemoves
 	}
