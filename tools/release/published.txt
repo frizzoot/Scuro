@@ -6,3 +6,5 @@
 # VERSION       WHAT    RELEASE  SHA-256 of manifest.json
 v0.1.0-alpha.1  kernel  1        b0b28f23eb2ef04513ee5b6558b430616c18eceb2c1b9910461c61ae3a6ccaf5
 v0.1.0-alpha.1  image   4        53423dd0a409b7061911b1dbe97519e4c62ec8a821ca37cc2903a3b16a33f735
+v0.1.0-alpha.2  kernel  2        78cdd9fe96bd3d1686bcce401b596f1fb7d456df17eda264aa3a1651ac448ae5
+v0.1.0-alpha.2  image   5        0a482eab40727591b7b5fd02ca3a9f392f7acb9c4af7fadb14b629ffc526fd2b
