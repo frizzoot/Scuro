@@ -380,6 +380,8 @@ type reportDoc struct {
 	Vaults       []helperipc.VaultInfo       `json:"vaults"`
 	Disks        []helperipc.DiskInfo        `json:"disks"`
 	GPUs         []helperipc.GPUCard         `json:"gpus"`
+	// Limits is missing when it could not be read.
+	Limits *helperipc.HostLimits `json:"limits,omitempty"`
 }
 
 // orEmpty makes a nil list an empty one, so JSON shows [] and not null.
@@ -408,7 +410,7 @@ func reportJSON(r *app.ReportData, detail bool) any {
 	}
 	doc := reportDoc{reportHead: head}
 	doc.Machines, doc.Images, doc.Secrets, doc.Vaults, doc.Disks, doc.GPUs = r.VMs, r.Images, r.Secrets, r.Vaults, r.Disks, r.Cards
-	doc.Kernels = r.Kernels
+	doc.Kernels, doc.Limits = r.Kernels, r.Limits
 	for _, x := range app.BuildRoutes(r.Net) {
 		doc.Routes = append(doc.Routes, reportRoute(x))
 	}

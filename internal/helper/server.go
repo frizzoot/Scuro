@@ -34,6 +34,7 @@ import (
 	"scuro/internal/gpu"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagework"
+	"scuro/internal/limits"
 	"scuro/internal/peer"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
@@ -72,6 +73,9 @@ type Config struct {
 	VRAMDirtyDir string
 	// Fit samples capacity before a start. Nil skips the early capacity check.
 	Fit func() fit.Host
+	// LimitsFile holds the limits for all VMs together (package limits). It is
+	// read at each start. "": no limits.
+	LimitsFile string
 	// HandedDir holds one root-owned file per card that was handed over to VMs
 	// one at a time, e.g. /run/scuro-gpu-taken. Such a card stays on vfio-pci
 	// when its VM ends. Empty: no card is.
@@ -141,6 +145,7 @@ type running struct {
 	rollbackMode string         // rollback policy used for the booted generation
 	ownerLogin   bool           // this authenticated boot makes the owner's account
 	info         helperipc.VMInfo
+	resources    limits.Limits // what its policy gives to the guest
 	slot         int
 	uid          int  // the VM's host uid
 	ready        bool // the start finished; until then nothing may command the VM
@@ -531,6 +536,12 @@ func (s *Server) Do(req helperipc.Request) helperipc.Response {
 		return helperipc.Response{}
 	case helperipc.OpGPUs:
 		return helperipc.Response{Cards: s.cards()}
+	case helperipc.OpLimits:
+		l, err := s.hostLimits()
+		if err != nil {
+			return fail(err)
+		}
+		return helperipc.Response{Limits: l}
 	case helperipc.OpList:
 		return helperipc.Response{VMs: s.list()}
 	case helperipc.OpImageVerify:
@@ -775,6 +786,9 @@ func (s *Server) reserveStart(p *policy.Policy, owner int, requireNewVault bool,
 	if err := s.checkReattach(p, owner, reattach); err != nil {
 		return nil, err
 	}
+	if err := s.checkLimits(p); err != nil {
+		return nil, err
+	}
 	slot := -1
 	for i, used := range s.slots {
 		if !used {
@@ -795,7 +809,7 @@ func (s *Server) reserveStart(p *policy.Policy, owner int, requireNewVault bool,
 	}
 	s.slots[slot] = true
 	r := &running{
-		slot: slot, uid: s.cfg.UIDBase + slot,
+		slot: slot, uid: s.cfg.UIDBase + slot, resources: resourcesOf(p),
 		info: helperipc.VMInfo{OwnerUID: &owner, Instance: rand.Text(), Name: p.Name, CID: s.cfg.CIDBase + uint32(slot), GPUs: p.GPU.Devices, State: helperipc.StateRunning},
 		done: make(chan struct{}),
 	}

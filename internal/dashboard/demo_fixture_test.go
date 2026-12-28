@@ -392,6 +392,8 @@ func demoBackend(vms []demoVM) app.Backend {
 		case helperipc.OpLogs:
 			v, _ := find(req.Name)
 			return &helperipc.Response{Log: v.logs}, nil
+		case helperipc.OpLimits:
+			return &helperipc.Response{Limits: &helperipc.HostLimits{}}, nil
 		case helperipc.OpNetwork:
 			return &helperipc.Response{Net: demoNet(vms)}, nil
 		case helperipc.OpPolicies:

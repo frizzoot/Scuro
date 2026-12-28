@@ -15,6 +15,7 @@ import (
 var capabilities = []string{
 	"attest.json",       // scuro attest -json
 	"control.json",      // scuro control network and control vms with -json
+	"host.limits",       // scuro limits show -json
 	"internet.full",     // a policy may give full access to any public site
 	"logs.follow",       // scuro logs -f
 	"net.activity",      // scuro net activity

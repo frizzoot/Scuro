@@ -42,6 +42,7 @@ const (
 	// OpGPUs lists the graphics cards and what state each is in. It takes no
 	// fields.
 	OpGPUs        = "gpus"
+	OpLimits      = "limits" // the host's limits and what all VMs have, in sums only
 	OpStart       = "start"
 	OpStartPlan   = "start-plan"
 	OpStop        = "stop"
@@ -692,6 +693,7 @@ type Response struct {
 	Info         *VMDetail     `json:"info,omitempty"`
 	Net          []VMNet       `json:"net,omitempty"`
 	NetActivity  *NetActivity  `json:"net_activity,omitempty"` // OpNetActivity only
+	Limits       *HostLimits   `json:"limits,omitempty"`       // OpLimits only
 	Policies     []VMPolicy    `json:"policies,omitempty"`
 	// PolicyGeneration names the state of every policy the caller may
 	// manage, live and saved, when OpPolicies was answered. Reads of
@@ -704,6 +706,16 @@ type Response struct {
 	// Apply answers OpApply with the typed result; Log keeps the same
 	// outcome in words for the CLI.
 	Apply *ApplyResult `json:"apply,omitempty"`
+}
+
+// HostLimits answers OpLimits. A limit of 0 means that there is none. The sums
+// count what the policies of all running and paused VMs give to their guests.
+type HostLimits struct {
+	VCPULimit          int `json:"vcpu_limit"`
+	MemoryMiBLimit     int `json:"memory_mib_limit"`
+	VCPUsAllocated     int `json:"vcpus_allocated"`
+	MemoryMiBAllocated int `json:"memory_mib_allocated"`
+	VMs                int `json:"vms"`
 }
 
 // StartPlan describes the capacity and boot inputs for a proposed start.

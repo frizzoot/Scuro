@@ -197,6 +197,32 @@ exceeds what is free right now: it reserves nothing, and memory a guest never to
 used. If it cannot read the host, it approves. To switch it off for every VM, run the root helper
 with `-no-fit-check`.
 
+### Limits for all VMs
+
+An administrator can limit what all running and paused VMs have together, for all users:
+
+```sh
+scuro limits set -vcpus 12 -memory-mib 16384
+scuro limits show
+scuro limits clear
+```
+
+`set` changes only the limit that you give, and 0 removes one. There are no limits by default. The
+sums count `vcpus` and `memory_mib` of the policies, not what a guest uses at the moment. A start
+that goes over a limit is refused, and `scuro start -dry-run` says so before. That is also so for a
+restart, because it starts the VM again.
+
+A change needs no restart and never stops a VM. When the VMs already have more than a new limit
+allows, no other VM starts until enough of them stop.
+
+The memory limit is for the guests. QEMU uses about 256 MiB more for each VM, and the host needs memory
+too, so eight VMs of 2 GiB fit a limit of 16 GiB but use up to 18 GiB. The limit is no protection
+against a host that runs out of memory.
+
+The limits are in `/etc/scuro/limits.json`. Only root may own or change that file. When it is damaged or
+another user can change it, no VM starts until `scuro limits set` with both values or
+`scuro limits clear` replaces it.
+
 ## Fields
 
 | Field | Rules |
