@@ -59,7 +59,7 @@ esac
 Nothing is installed when a check fails. For a stricter check, build the verifier from the
 [signed source](release.md#verify-the-release-tag).
 
-The package installs Scuro, the signed `cpu` guest kernel, the signed `debian` image and
+The package installs Scuro, the signed `cpu` guest kernel, the signed `debian` bootstrap image and
 the `debian` policy. The GPU kernel and driver are not in the package. Build them
 with `scuro gpu setup` ([GPUs](gpu.md)).
 
@@ -143,7 +143,7 @@ sh packaging/install.sh --prebuilt
 
 Then [start your first VM](#start-your-first-vm).
 
-The archive holds the Scuro programs, the signed CPU kernel, the signed Debian image, the
+The archive holds the Scuro programs, the signed CPU kernel, the signed `debian` bootstrap image, the
 Debian policy, the installer, the uninstaller, the files `scuro gpu setup` uses, the guides
 and the optional Scuro skill.
 
@@ -212,7 +212,7 @@ The `main` branch has the unfinished next version. To test it, leave out `--bran
 
 The installer asks for your sudo password when it needs it, so do not put `sudo` in front.
 The installer checks the host and builds the programs. It compiles and signs the `cpu` guest kernel.
-Allow 2 to 10 minutes for this step, plus the download. The installer builds the signed `debian` image.
+Allow 2 to 10 minutes for this step, plus the download. The installer builds the signed `debian` bootstrap image.
 It downloads the Debian packages while the kernel compiles.
 It installs and checks the services and host firewall. It also creates two signing keys in
 `~/.config/scuro/`: `kernel-signing.key` for your kernels and `image-signing.key` for your
@@ -229,9 +229,11 @@ Create the Debian VM and log in:
 scuro create -connect Debian
 ```
 
-The first start installs Debian into the VM's encrypted vault and takes several minutes. It
-needs internet access to the Debian package sources. The VM gets a 6 GiB vault and a 128 MiB
-scratch disk.
+On first start, the signed `debian` bootstrap image starts the guest agent. It downloads
+and verifies Debian packages and installs a writable system in the VM's encrypted vault.
+Installation takes several minutes and needs internet access to the Debian package servers.
+The supplied policy permits these downloads and gives the VM a 6 GiB vault and a 128 MiB
+scratch disk. Later starts use the installed system. You can administer it with `sudo`.
 
 While waiting for SSH, Scuro shows the latest console message. Press Ctrl-C to cancel
 the connection attempt. Debian continues installing. Run `scuro ssh Debian` to reconnect.

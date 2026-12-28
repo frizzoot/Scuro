@@ -1,16 +1,16 @@
 # Hardening
 
-Scuro applies separate restrictions to the native workload, its QEMU process, and the services on the host. Each layer limits what the layer inside it can access. The default native profile applies these restrictions at startup.
+At startup, Scuro applies separate restrictions to the native workload, its QEMU process and the services on the host. Each layer limits what the layer inside it can access.
 
 ## Inside the guest
 
-In a native guest the guest agent (PID 1) starts the workload with as few privileges as Linux allows, before any workload code
-runs.
+For a native workload, the guest agent (PID 1) sets the restrictions in the table before
+it starts the program.
 
-These workload restrictions apply to ordinary native workload images. A
-[Debian machine](debian.md) deliberately runs its writable Debian system as
-root, including commands authorized through `host_exec`. Its boundary is the VM,
-host containment and router policy. SSH users can administer it through sudo.
+On a [Debian machine](debian.md), the guest agent starts `sshd` as root on the writable
+system in the vault. SSH users can administer the machine with `sudo`. Commands that
+the policy permits through `network.host_exec` run as root. The VM, QEMU sandbox,
+router policy and kernel module lock still apply.
 
 | Layer | What the workload gets |
 |---|---|

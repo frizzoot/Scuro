@@ -30,9 +30,10 @@ router while it was not running and read or change a guest's traffic.
    The daemon only ever holds the public half.
 2. The root helper puts the policy router's public key on each guest's kernel command line. Only root on the host can set that, and
    the guest reads it before anything else runs.
-3. At boot, before the workload starts, the guest agent makes its own key in memory. The workload runs as another user and
-   cannot read it. The guest agent enrolls with the policy router, which pins the first key that VM presents. A second, different
-   key is refused, so a workload that later gains root in its guest cannot take over the VM's identity.
+3. The guest agent creates its key in memory and enrolls with the policy router. The router pins the first key
+   the VM presents and refuses a different one. An unprivileged native workload runs as another user and cannot
+   read the key. Root inside a Debian machine or an imported Linux guest can access the guest agent's memory and use
+   the existing key. The host still enforces the VM's policy.
 4. Every stream after that is mutual TLS: the guest agent checks the policy router's key, and the policy router checks the guest agent's key for
    that VM. Routing decisions are still made by the policy router, from the policy.
 
@@ -86,8 +87,9 @@ forwards is ciphertext. `scuro ps -v` shows it as `E2E` on the line under each r
 2. Each VM gets an identity at launch: a fresh key and a certificate carrying the VM's name, signed by the peer CA. They
    go to the VM on a small read-only disk that only that VM's QEMU user can read, and the file is deleted when the VM
    stops.
-3. The guest agent loads the identity before the workload starts and keeps the key in locked memory. The workload cannot read
-   it. If end-to-end is on and the disk is missing or bad, the workload does not start.
+3. The guest agent loads the identity and keeps its key in locked memory. An unprivileged native workload
+   cannot read it. Root in Debian or an imported Linux guest can access it. If end-to-end encryption is on
+   and the disk is missing or invalid, the native workload does not start.
 4. Every VM-to-VM stream opens a TLS 1.3 session from agent to agent, inside the stream the policy router splices. The caller
    checks that the other end holds a certificate for the name it asked for, and the callee checks that the caller's
    certificate names the VM the policy router says the stream is from.
