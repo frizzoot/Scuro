@@ -125,6 +125,21 @@ func (s *stream) allowedNow() bool {
 	return s.host != "" && access == policy.AccessFull
 }
 
+// refusedNow says why allowedNow is false for a stream from a VM.
+func (s *stream) refusedNow() Cause {
+	switch {
+	case s.rpeer != "":
+		return RemoteRouteNotAllowed
+	case s.to != nil:
+		return RouteNotAllowed
+	case s.addr.IsValid():
+		return AddressNotAllowed
+	case hostAccess(s.from.Pol(), s.host, s.port) != "":
+		return PolicyChanged // to read-only, for a stream that is not inspected
+	}
+	return hostRefused(s.from.Pol(), s.host, s.port)
+}
+
 // Revalidate closes every open stream the policies in force no longer allow,
 // so taking access away takes effect at once rather than when the stream
 // ends. It returns how many it closed.

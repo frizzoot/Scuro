@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"scuro/internal/policy"
+	"scuro/internal/proto"
 )
 
 // maxDenials is how many recent refusals the router keeps per VM.
@@ -22,14 +23,32 @@ type Denial struct {
 	At           time.Time
 	Dest, Reason string
 	Kind, Code   string
+	Cause        Cause
 }
 
-// noteDenial remembers a refusal for the operator's detail view. It is router
-// memory only: nothing is stored, the newest maxDenials are kept, and a
-// router restart drops them. It is a convenience, not a log (the daemon log
-// is the record).
-func (v *VM) noteDenial(dest, reason string) {
-	v.noteConnection(dest, reason, "inspection", "denied")
+// target is what a guest asked for. The names are guest-chosen text.
+type target struct {
+	host, vm string
+	port     int
+	kind     string // "egress", "host_service", "route", "peer" or "inspection"
+}
+
+func connTarget(req proto.ConnectRequest) target {
+	t := target{host: req.Host, vm: req.VM, port: req.Port, kind: "egress"}
+	if req.VM != "" {
+		t.kind = "route"
+		if _, _, ok := policy.SplitRemoteName(req.VM); ok {
+			t.kind = "peer"
+		}
+	} else if req.Host == policy.HostDomain {
+		t.kind = "host_service"
+	}
+	return t
+}
+
+// noteRequest notes one HTTP request that was refused on an inspected stream.
+func (v *VM) noteRequest(host string, port int, cause Cause, why string) {
+	v.note(target{host: host, port: port, kind: "inspection"}, proto.CodeDenied, cause, why)
 }
 
 func (v *VM) LastStream() Denial {
@@ -38,11 +57,21 @@ func (v *VM) LastStream() Denial {
 	return v.lastStream
 }
 
-func (v *VM) noteConnection(dest, reason, kind, code string) {
-	d := Denial{At: time.Now(), Dest: clipText(dest), Reason: clipText(reason), Kind: kind, Code: code}
+// note remembers an opened stream, or a refusal for the operator's detail
+// view. It is router memory only: nothing is stored, the newest maxDenials are
+// kept, and a router restart drops them. It is a convenience, not a log (the
+// daemon log is the record). why, when set, says more than the text of cause.
+func (v *VM) note(t target, code string, cause Cause, why string) {
+	if why == "" {
+		why = cause.operatorText()
+	}
+	if cause == Opened {
+		code = "stream_open"
+	}
+	d := Denial{At: time.Now(), Dest: clipText(destText(t.host, t.vm, t.port)), Reason: clipText(why), Kind: t.kind, Code: code, Cause: cause}
 	v.dmu.Lock()
 	defer v.dmu.Unlock()
-	if code == "stream_open" {
+	if cause == Opened {
 		v.lastStream = d
 		return
 	}
@@ -75,6 +104,14 @@ func clipText(s string) string {
 	return s
 }
 
+// sentence starts s with a capital letter.
+func sentence(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
 // destText names what the guest asked for.
 func destText(host, vm string, port int) string {
 	switch {
@@ -84,42 +121,6 @@ func destText(host, vm string, port int) string {
 		return host + ":" + strconv.Itoa(port)
 	}
 	return "-"
-}
-
-// operatorReason turns the terse text a guest gets into the reason the
-// operator reads. The guest never sees this.
-func operatorReason(msg string) string {
-	switch msg {
-	case "destination not allowed":
-		return "Not allowed by the policy"
-	case "port not allowed":
-		return "Port is always blocked"
-	case "destination resolves to a denied address":
-		return "Name resolves to a denied address"
-	case "inspection is off on this host":
-		return "Inspection is off on this host"
-	case "route not allowed":
-		// Either end may be the one that is missing: this VM's route, the
-		// other VM's listen rule, or the other VM itself. The detail view
-		// says which, from both policies.
-		return "Route not allowed"
-	case "route needs end-to-end encryption on both VMs":
-		return "Route needs end-to-end on both VMs"
-	case "connect rate exceeded":
-		return "Connect rate exceeded"
-	case "byte budget used up":
-		return "Byte budget used up"
-	case "byte budget unknown after daemon restart":
-		return "Byte budget unknown after daemon restart"
-	case "too many open streams":
-		return "Too many open streams"
-	case "malformed request", "need port and exactly one of host or vm":
-		return "Malformed request"
-	}
-	if msg == "" {
-		return "Refused"
-	}
-	return strings.ToUpper(msg[:1]) + msg[1:]
 }
 
 // BudgetUse is the bytes counted so far in the current period.

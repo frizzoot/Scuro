@@ -87,6 +87,22 @@ func hostAccess(p *policy.Policy, host string, port int) string {
 	return access
 }
 
+// hostRefused says why p does not let the VM connect to host:port, for the
+// operator. host is normalized, and "" for a name that is not valid.
+func hostRefused(p *policy.Policy, host string, port int) Cause {
+	if host == "" {
+		return NameNotAllowed
+	}
+	if host != policy.HostDomain {
+		for _, e := range p.Network.Egress {
+			if e.Host != "" && hostMatches(e.Host, host) && !hasPort(e.Ports, port) {
+				return PortNotInRule
+			}
+		}
+	}
+	return NoRule
+}
+
 // hostService returns the host_services entry for port, if the policy has one.
 func hostService(p *policy.Policy, port int) (policy.HostService, bool) {
 	for _, h := range p.Network.HostServices {

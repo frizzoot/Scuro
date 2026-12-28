@@ -65,7 +65,7 @@ type VM struct {
 
 	dmu          sync.Mutex
 	lastStream   Denial
-	denials      []Denial // newest last; see noteDenial
+	denials      []Denial // newest last; see note
 	mu           sync.Mutex
 	inspectRate  map[string]*bucket // read_only egress rate, per host
 	inspectSwept time.Time          // last sweep of a full inspectRate
@@ -290,22 +290,22 @@ func guardedHostDial(ctx context.Context, ap netip.AddrPort) (net.Conn, error) {
 
 // connectHostService opens a stream to the local service the policy names for
 // port. Policy has already been checked.
-func (r *Router) connectHostService(ctx context.Context, vm *VM, port int) (net.Conn, string, string) {
+func (r *Router) connectHostService(ctx context.Context, vm *VM, port int) (net.Conn, string, Cause) {
 	hs, ok := hostService(vm.Pol(), port)
 	addr, aok := hostServiceAddr(hs)
 	if !ok || !aok || r.DialHost == nil || !netrules.IsLocal(addr) {
 		r.Log.Warn("host service refused: address is not loopback or one of this host's own", "vm", vm.Name, "port", port, "address", hs.Address)
-		return nil, proto.CodeDenied, "destination not allowed"
+		return nil, proto.CodeDenied, AddressNotAllowed
 	}
 	conn, err := r.DialHost(ctx, netip.AddrPortFrom(addr, uint16(port)))
 	if err != nil {
 		r.Log.Warn("host service dial failed (is it running, and is the port open: scuro firewall allow-host-port?)", "vm", vm.Name, "port", port, "err", err)
-		return nil, proto.CodeConnectFailed, "could not connect"
+		return nil, proto.CodeConnectFailed, ConnectFailed
 	}
 	if h, ok := ctx.Value(crossKey{}).(*crossHolder); ok {
 		h.service = addr
 	}
-	return conn, proto.CodeOK, ""
+	return conn, proto.CodeOK, Opened
 }
 
 // internalKey carries, in the dial context, the one private address a policy's
@@ -466,20 +466,21 @@ func (r *Router) dialVM(ctx context.Context, target *VM) (net.Conn, error) {
 // serveRestart takes a guest's request to be started again after it powers
 // off. Each boot may ask once; the restart is the same as `scuro restart`.
 func (r *Router) serveRestart(c net.Conn, vm *VM, req proto.ConnectRequest) {
+	refuse := func(code, why string) { r.replyCross(c, vm, req, code, RestartRefused, why, nil) }
 	switch {
 	case req.Host != "" || req.VM != "" || req.Port != 0 || req.CA:
-		r.reply(c, vm, req, proto.CodeBadRequest, "malformed restart request")
+		refuse(proto.CodeBadRequest, "Malformed restart request")
 	case r.GuestRestart == nil || vm.NoAgent:
-		r.reply(c, vm, req, proto.CodeDenied, "this host does not restart VMs from inside")
+		refuse(proto.CodeDenied, "This host does not restart VMs from inside")
 	case !vm.restartAsked.CompareAndSwap(false, true):
-		r.reply(c, vm, req, proto.CodeDenied, "a restart was already asked for in this boot")
+		refuse(proto.CodeDenied, "A restart was already asked for in this boot")
 	default:
 		if err := r.GuestRestart(vm); err != nil {
-			r.reply(c, vm, req, proto.CodeDenied, err.Error())
+			refuse(proto.CodeDenied, sentence(err.Error()))
 			return
 		}
 		r.Log.Info("restart asked for from inside the VM", "vm", vm.Name)
-		r.reply(c, vm, req, proto.CodeOK, "")
+		r.reply(c, vm, req, proto.CodeOK, Opened)
 	}
 }
 
@@ -487,7 +488,7 @@ func (r *Router) handleContext(parent context.Context, c net.Conn, vm *VM) {
 	defer c.Close()
 
 	if !vm.acquire(r.MaxOpenPerVM) {
-		r.reply(c, vm, proto.ConnectRequest{}, proto.CodeRateLimited, "too many open streams")
+		r.reply(c, vm, proto.ConnectRequest{}, proto.CodeRateLimited, TooManyStreams)
 		return
 	}
 	defer vm.release()
@@ -496,13 +497,13 @@ func (r *Router) handleContext(parent context.Context, c net.Conn, vm *VM) {
 	var req proto.ConnectRequest
 	if err := proto.Read(c, proto.TypeConnectRequest, &req); err != nil {
 		r.Log.Warn("bad connect request", "vm", vm.Name, "err", err)
-		r.reply(c, vm, req, proto.CodeBadRequest, "malformed request")
+		r.reply(c, vm, req, proto.CodeBadRequest, Malformed)
 		return
 	}
 	c.SetDeadline(time.Time{})
 
 	if !vm.allowRate() {
-		r.reply(c, vm, req, proto.CodeRateLimited, "connect rate exceeded")
+		r.reply(c, vm, req, proto.CodeRateLimited, RateLimited)
 		return
 	}
 	if req.CA {
@@ -515,7 +516,7 @@ func (r *Router) handleContext(parent context.Context, c net.Conn, vm *VM) {
 	}
 
 	if r.TrafficBlocked != nil && r.TrafficBlocked(vm.Owner) {
-		r.reply(c, vm, req, proto.CodeDenied, "workload networking is blocked by host controls")
+		r.reply(c, vm, req, proto.CodeDenied, NetworkingBlocked)
 		return
 	}
 	parent, done, allowed := r.dataContext(parent, c, vm, nil, false)
@@ -525,20 +526,20 @@ func (r *Router) handleContext(parent context.Context, c net.Conn, vm *VM) {
 	}
 
 	if req.VM == "" && vm.budgetSpent() {
-		reason := "byte budget used up"
+		cause := BudgetUsed
 		if vm.BudgetUncertain() {
-			reason = "byte budget unknown after daemon restart"
+			cause = BudgetUnknown
 		}
-		r.reply(c, vm, req, proto.CodeRateLimited, reason)
+		r.reply(c, vm, req, proto.CodeRateLimited, cause)
 		return
 	}
 
 	var cross crossHolder
 	ctx, cancel := context.WithTimeout(context.WithValue(parent, crossKey{}, &cross), r.DialTimeout)
-	out, code, msg := r.connect(ctx, vm, req)
+	out, code, cause := r.connect(ctx, vm, req)
 	cancel()
 	if code != proto.CodeOK {
-		r.reply(c, vm, req, code, msg)
+		r.reply(c, vm, req, code, cause)
 		return
 	}
 	defer out.Close()
@@ -573,15 +574,18 @@ func (r *Router) handleContext(parent context.Context, c net.Conn, vm *VM) {
 	// The policy may have been replaced between the decision and track;
 	// checking again here leaves no window Revalidate cannot see.
 	if !st.allowedNow() {
-		r.reply(c, vm, req, proto.CodeDenied, "destination not allowed")
+		r.reply(c, vm, req, proto.CodeDenied, st.refusedNow())
 		return
 	}
 	if st.inspect && r.NoInspect {
-		r.reply(c, vm, req, proto.CodeDenied, "inspection is off on this host")
+		r.reply(c, vm, req, proto.CodeDenied, InspectionOff)
 		return
 	}
-	if err := r.replyCross(c, vm, req, proto.CodeOK, "", cross.cert); err != nil {
+	if err := r.replyCross(c, vm, req, proto.CodeOK, Opened, "", cross.cert); err != nil {
 		return
+	}
+	if !st.inspect { // inspect notes it once its TLS sessions work
+		vm.note(connTarget(req), proto.CodeOK, Opened, "")
 	}
 	if st.rpeer != "" {
 		r.Log.Info("remote stream", "audit", true, "direction", "out", "peer", st.rpeer, "from", vm.Name, "to_vm", st.rvm, "port", req.Port)
@@ -602,58 +606,52 @@ type crossHolder struct {
 	service netip.Addr // the address of the host service that was dialed
 }
 
-func (r *Router) reply(c net.Conn, vm *VM, req proto.ConnectRequest, code, msg string) error {
-	return r.replyCross(c, vm, req, code, msg, nil)
+func (r *Router) reply(c net.Conn, vm *VM, req proto.ConnectRequest, code string, cause Cause) error {
+	return r.replyCross(c, vm, req, code, cause, "", nil)
 }
 
-func (r *Router) replyCross(c net.Conn, vm *VM, req proto.ConnectRequest, code, msg string, cross []byte) error {
+// replyCross answers a connect request. why, when set, is the reason for the
+// operator in place of the text of cause. A stream that opens is not noted
+// here, because an inspected one can still fail.
+func (r *Router) replyCross(c net.Conn, vm *VM, req proto.ConnectRequest, code string, cause Cause, why string, cross []byte) error {
 	level := slog.LevelInfo
 	if code != proto.CodeOK {
 		level = slog.LevelWarn
 	}
-	r.Log.Log(context.Background(), level, "connect", "vm", vm.Name, "host", req.Host, "to_vm", req.VM, "port", req.Port, "code", code, "msg", msg)
-	kind := "egress"
-	if req.VM != "" {
-		kind = "route"
-		if _, _, ok := policy.SplitRemoteName(req.VM); ok {
-			kind = "peer"
-		}
-	} else if req.Host == policy.HostDomain {
-		kind = "host_service"
-	}
-	dest := destText(req.Host, req.VM, req.Port)
+	attrs := []any{"vm", vm.Name, "host", req.Host, "to_vm", req.VM, "port", req.Port, "code", code}
 	if code != proto.CodeOK {
-		vm.noteConnection(dest, operatorReason(msg), kind, code)
+		attrs = append(attrs, "cause", string(cause))
+		if why != "" {
+			attrs = append(attrs, "msg", why)
+		}
+		vm.note(connTarget(req), code, cause, why)
 	}
+	r.Log.Log(context.Background(), level, "connect", attrs...)
 	c.SetWriteDeadline(time.Now().Add(r.RequestTimeout))
 	defer c.SetWriteDeadline(time.Time{})
 	// The guest gets the code and nothing else. Why a connection was refused
 	// is a fact about the host's settings and the shape of the policy, so it
 	// stays in the host log and in the VM's denial list (scuro info).
-	err := proto.Write(c, proto.TypeConnectReply, proto.ConnectReply{Code: code, Cross: cross})
-	if err == nil && code == proto.CodeOK {
-		vm.noteConnection(dest, "Stream opened. Application response unknown", kind, "stream_open")
-	}
-	return err
+	return proto.Write(c, proto.TypeConnectReply, proto.ConnectReply{Code: code, Cross: cross})
 }
 
-// connect applies policy and dials. The messages it returns are for the host
-// log. The guest only ever sees the code (see replyCross).
-func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) (net.Conn, string, string) {
+// connect applies policy and dials. The cause it returns is for the operator.
+// The guest only ever sees the code (see replyCross).
+func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) (net.Conn, string, Cause) {
 	if req.Port < 1 || req.Port > 65535 || (req.Host == "") == (req.VM == "") {
-		return nil, proto.CodeBadRequest, "need port and exactly one of host or vm"
+		return nil, proto.CodeBadRequest, Malformed
 	}
 	if req.VM != "" {
 		return r.connectVM(ctx, vm, req)
 	}
 	if _, bad := netrules.DeniedPorts[req.Port]; bad {
-		return nil, proto.CodeDenied, "port not allowed"
+		return nil, proto.CodeDenied, PortBlocked
 	}
 
 	var addrs []netip.Addr
 	if a, err := netip.ParseAddr(req.Host); err == nil {
 		if !allowAddr(vm.Pol(), a, req.Port) {
-			return nil, proto.CodeDenied, "destination not allowed"
+			return nil, proto.CodeDenied, AddressNotAllowed
 		}
 		addrs = []netip.Addr{a.Unmap()}
 		if netrules.AddrDenied(a) { // let through by an "internal" rule
@@ -661,13 +659,13 @@ func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) 
 		}
 	} else {
 		host := normalizeHost(req.Host)
-		access := hostAccess(vm.Pol(), host, req.Port)
-		if host == "" || access == "" {
-			return nil, proto.CodeDenied, "destination not allowed"
+		p := vm.Pol()
+		if host == "" || hostAccess(p, host, req.Port) == "" {
+			return nil, proto.CodeDenied, hostRefused(p, host, req.Port)
 		}
 		if needsInspection(vm, host, req.Port) && r.NoInspect {
 			r.Log.Warn("refused: this destination needs inspection (a read_only rule or a credential swap) and it is off on this host (-no-inspect)", "vm", vm.Name, "host", host)
-			return nil, proto.CodeDenied, "inspection is off on this host"
+			return nil, proto.CodeDenied, InspectionOff
 		}
 		if host == policy.HostDomain {
 			return r.connectHostService(ctx, vm, req.Port)
@@ -675,7 +673,7 @@ func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) 
 		res, err := r.Resolver.LookupNetIP(ctx, "ip", host)
 		if err != nil || len(res) == 0 {
 			r.Log.Warn("resolve failed", "vm", vm.Name, "host", host, "err", err)
-			return nil, proto.CodeResolveFailed, "could not resolve"
+			return nil, proto.CodeResolveFailed, NameNotFound
 		}
 		// If any answer is a denied address, refuse the whole name: a
 		// public name that also points inside is a rebinding attempt or a
@@ -683,7 +681,7 @@ func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) 
 		for _, a := range res {
 			if netrules.AddrDenied(a) {
 				r.Log.Warn("name resolves to denied address", "vm", vm.Name, "host", host, "addr", a)
-				return nil, proto.CodeDenied, "destination resolves to a denied address"
+				return nil, proto.CodeDenied, ResolvesToBlockedAddress
 			}
 			addrs = append(addrs, a.Unmap())
 		}
@@ -701,7 +699,7 @@ func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) 
 		conn, err := r.DialTCP(actx, netip.AddrPortFrom(a, uint16(req.Port)))
 		cancel()
 		if err == nil {
-			return conn, proto.CodeOK, ""
+			return conn, proto.CodeOK, Opened
 		}
 		lastErr = err
 		if ctx.Err() != nil {
@@ -709,7 +707,7 @@ func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) 
 		}
 	}
 	r.Log.Warn("dial failed", "vm", vm.Name, "host", req.Host, "port", req.Port, "err", lastErr)
-	return nil, proto.CodeConnectFailed, "could not connect"
+	return nil, proto.CodeConnectFailed, ConnectFailed
 }
 
 // ServeHostInstance forwards a connection to the specified VM instance if its
@@ -833,7 +831,7 @@ func writeInboundHeaderCross(ctx context.Context, conn net.Conn, from string, po
 	return nil
 }
 
-func (r *Router) connectVM(ctx context.Context, vm *VM, req proto.ConnectRequest) (net.Conn, string, string) {
+func (r *Router) connectVM(ctx context.Context, vm *VM, req proto.ConnectRequest) (net.Conn, string, Cause) {
 	if strings.Contains(req.VM, ".") {
 		return r.connectRemote(ctx, vm, req)
 	}
@@ -841,10 +839,10 @@ func (r *Router) connectVM(ctx context.Context, vm *VM, req proto.ConnectRequest
 	if !ok || target == vm || !allowRoute(vm.Pol(), target.Pol(), req.Port) {
 		// Same answer whether or not the VM exists, so a guest can't probe
 		// which workloads are running.
-		return nil, proto.CodeDenied, "route not allowed"
+		return nil, proto.CodeDenied, RouteNotAllowed
 	}
 	if !r.bindDataTarget(ctx, target) {
-		return nil, proto.CodeDenied, "workload networking is blocked by host controls"
+		return nil, proto.CodeDenied, NetworkingBlocked
 	}
 	if vm.EndToEnd != target.EndToEnd {
 		// The end-to-end side would refuse the other anyway; saying so here
@@ -852,17 +850,17 @@ func (r *Router) connectVM(ctx context.Context, vm *VM, req proto.ConnectRequest
 		// only learns that the route is allowed but cannot work.
 		r.Log.Warn("route needs end-to-end encryption on both VMs; set network.end_to_end the same in both policies (or rebuild the image)",
 			"vm", vm.Name, "vm_end_to_end", vm.EndToEnd, "to", target.Name, "to_end_to_end", target.EndToEnd)
-		return nil, proto.CodeDenied, "route needs end-to-end encryption on both VMs"
+		return nil, proto.CodeDenied, RouteNeedsEndToEnd
 	}
 	conn, err := r.dialVM(ctx, target)
 	if err != nil {
 		r.Log.Warn("vm dial failed", "vm", vm.Name, "to", target.Name, "err", err)
-		return nil, proto.CodeConnectFailed, "could not connect"
+		return nil, proto.CodeConnectFailed, ConnectFailed
 	}
 	if err := writeInboundHeader(ctx, conn, vm.Name, req.Port); err != nil {
-		return nil, proto.CodeConnectFailed, "could not connect"
+		return nil, proto.CodeConnectFailed, ConnectFailed
 	}
-	return conn, proto.CodeOK, ""
+	return conn, proto.CodeOK, Opened
 }
 
 // connectRemote opens a stream to a VM on a paired host, asked for as
@@ -872,48 +870,48 @@ func (r *Router) connectVM(ctx context.Context, vm *VM, req proto.ConnectRequest
 // vouch for each VM's key to the other host (an endorsement from one, a
 // certificate from the other), so the agents run their own session through
 // both routers; with it off on both (off_insecure) the routers see the stream.
-func (r *Router) connectRemote(ctx context.Context, vm *VM, req proto.ConnectRequest) (net.Conn, string, string) {
+func (r *Router) connectRemote(ctx context.Context, vm *VM, req proto.ConnectRequest) (net.Conn, string, Cause) {
 	rvm, rpeer, ok := policy.SplitRemoteName(req.VM)
 	// The same answer whether or not the peer or VM exists.
 	if !ok || !allowRemote(vm.Pol(), rpeer, rvm, req.Port) {
-		return nil, proto.CodeDenied, "local remote route not allowed"
+		return nil, proto.CodeDenied, RemoteRouteNotAllowed
 	}
 	if r.DialPeer == nil {
 		r.Log.Warn("remote route refused: peers are not enabled on this host (scuro daemon -peers DIR)", "vm", vm.Name, "peer", rpeer)
-		return nil, proto.CodeDenied, "peering disabled on this host"
+		return nil, proto.CodeDenied, PeeringOff
 	}
 	var endorsement []byte
 	if vm.EndToEnd {
 		if r.EndorseVM == nil || r.CrossCert == nil {
 			r.Log.Warn("remote route refused: this VM has end-to-end encryption on and the helper cannot vouch for it to a paired host", "vm", vm.Name, "peer", rpeer)
-			return nil, proto.CodeDenied, "peer endorsement unavailable"
+			return nil, proto.CodeDenied, PeerEndorsementMissing
 		}
 		var err error
 		if endorsement, err = r.EndorseVM(vm.Name, rpeer); err != nil {
 			r.Log.Warn("remote route failed: the helper would not endorse this VM", "vm", vm.Name, "peer", rpeer, "err", err)
-			return nil, proto.CodeConnectFailed, "local peer endorsement failed"
+			return nil, proto.CodeConnectFailed, PeerEndorsementFailed
 		}
 	}
 	conn, code, theirs, err := r.DialPeer(ctx, rpeer, vm.Name, rvm, req.Port, vm.EndToEnd, endorsement)
 	if err != nil {
 		r.Log.Warn("remote route failed", "vm", vm.Name, "peer", rpeer, "to", rvm, "code", code, "err", err)
 		if code == proto.CodeDenied {
-			return nil, proto.CodeDenied, "peer refused the route or listener"
+			return nil, proto.CodeDenied, PeerRefused
 		}
-		return nil, proto.CodeConnectFailed, "peer transport or remote service failed"
+		return nil, proto.CodeConnectFailed, PeerFailed
 	}
 	if vm.EndToEnd {
 		cross, err := r.CrossCert(rpeer, theirs)
 		if err != nil {
 			conn.Close()
 			r.Log.Warn("remote route failed: the helper would not vouch for the other VM's key", "vm", vm.Name, "peer", rpeer, "to", rvm, "err", err)
-			return nil, proto.CodeConnectFailed, "peer identity verification failed"
+			return nil, proto.CodeConnectFailed, PeerNotVerified
 		}
 		if h, ok := ctx.Value(crossKey{}).(*crossHolder); ok {
 			h.cert = cross
 		}
 	}
-	return conn, proto.CodeOK, ""
+	return conn, proto.CodeOK, Opened
 }
 
 // ServePeerStream joins a stream that a paired host's router opened, on

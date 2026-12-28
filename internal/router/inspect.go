@@ -134,7 +134,7 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 	// credential. Refuse before looking up or substituting any real value.
 	// Explicit host services are local capabilities and may use plain HTTP.
 	if !secure && host != policy.HostDomain && len(secretsFor(vm.Policy, host)) > 0 {
-		vm.noteDenial(destText(host, "", port), "Credential swap requires TLS to internet destinations")
+		vm.noteRequest(host, port, CredentialRefused, "Credential swap requires TLS to internet destinations")
 		log.Warn("credential swap: plaintext internet request refused", "audit", true)
 		refuse(guest, http.StatusForbidden, "credential swap requires TLS to internet destinations")
 		return
@@ -160,6 +160,7 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 		cancel()
 		if err != nil {
 			log.Warn("read-only egress: upstream TLS failed; refusing", "err", err)
+			r.noteTLSFailure(vm, st, SiteTLSFailed, err)
 			return
 		}
 		up = ut
@@ -179,6 +180,7 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 		cancel()
 		if err != nil {
 			log.Warn("read-only egress: guest TLS failed (does the client trust the VM's inspection CA?)", "err", err)
+			r.noteTLSFailure(vm, st, GuestTLSFailed, err)
 			return
 		}
 		guest = gt
@@ -192,6 +194,7 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 			gt.CloseWrite()
 		}()
 	}
+	vm.note(connTarget(proto.ConnectRequest{Host: host, Port: port}), proto.CodeOK, Opened, "")
 
 	lim := &httphead.Limit{R: guest}
 	gbr := bufio.NewReaderSize(lim, 4096)
@@ -210,6 +213,12 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 		from.until = time.Time{}
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !isTimeout(err) {
+				switch {
+				case lim.N <= 0:
+					vm.noteRequest(host, port, RequestNotAllowed, "Request line and headers are too long")
+				case !errors.Is(err, io.ErrUnexpectedEOF) && !closedHere(err):
+					vm.noteRequest(host, port, RequestNotAllowed, "Malformed HTTP request")
+				}
 				log.Warn("read-only egress: bad request", "err", err)
 				refuse(guest, http.StatusBadRequest, "malformed request")
 			}
@@ -221,15 +230,18 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 		lim.N = 1 << 62
 		access := hostAccess(vm.Pol(), host, port)
 		if access == "" {
-			vm.noteDenial(destText(host, "", port), "Policy no longer allows this destination")
+			vm.noteRequest(host, port, PolicyChanged, "")
 			log.Warn("egress: refused: policy no longer allows this destination", "audit", true, "uri", clip(req.RequestURI))
 			refuse(guest, http.StatusForbidden, "egress: policy no longer allows this destination")
 			return
 		}
 		readOnly := access == policy.AccessReadOnly
-		reason := ""
+		reason, cause := "", RequestNotAllowed
 		if readOnly {
 			reason = checkReadOnly(req, host, port)
+			if !readOnlyMethods[req.Method] {
+				cause = MethodNotAllowed
+			}
 		} else {
 			// A full rule inspected only to swap a credential: any method,
 			// but no protocol the router could not follow.
@@ -239,13 +251,13 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 				// policy, or Revalidate sees the request and cuts the stream.
 				st.writing.Store(true)
 				if reason == "" && hostAccess(vm.Pol(), host, port) != policy.AccessFull {
-					reason = "the policy changed while the request arrived"
+					reason, cause = "the policy changed while the request arrived", PolicyChanged
 				}
 			}
 			req.Header.Del("Expect") // the body follows at once; curl waits a second
 		}
 		if reason != "" {
-			vm.noteDenial(destText(host, "", port), operatorReason(reason))
+			vm.noteRequest(host, port, cause, sentence(reason))
 			log.Warn("egress: refused", "audit", true, "method", req.Method, "uri", clip(req.RequestURI), "reason", reason, "read_only", readOnly)
 			refuse(guest, http.StatusForbidden, "egress: "+reason)
 			return
@@ -264,14 +276,14 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 			req.Close = true
 		}
 		if !vm.allowInspect(host, r.inspectRPM(vm)) {
-			vm.noteDenial(destText(host, "", port), "Request cap per host reached")
+			vm.noteRequest(host, port, RequestLimit, "")
 			log.Warn("read-only egress: refused: request rate exceeded", "audit", true, "uri", clip(req.RequestURI))
 			refuse(guest, http.StatusTooManyRequests, "read-only egress: too many requests to this host")
 			return
 		}
 		reason, swaps := r.swapCredentials(vm, host, req, log)
 		if reason != "" {
-			vm.noteDenial(destText(host, "", port), "Credential swap: "+reason)
+			vm.noteRequest(host, port, CredentialRefused, "Credential swap: "+reason)
 			log.Warn("credential swap: refused", "audit", true, "method", req.Method, "uri", clip(req.RequestURI), "reason", reason)
 			refuse(guest, http.StatusForbidden, "credential swap: "+reason)
 			return
@@ -330,6 +342,21 @@ func (r *Router) inspect(c, out net.Conn, vm *VM, st *stream) {
 			return
 		}
 	}
+}
+
+// noteTLSFailure notes that one of the two TLS sessions of an inspected stream
+// did not start. A stream that this router closed itself is left out: the
+// policy or the host controls ended it, not TLS.
+func (r *Router) noteTLSFailure(vm *VM, st *stream, cause Cause, err error) {
+	if closedHere(err) {
+		return
+	}
+	vm.note(connTarget(proto.ConnectRequest{Host: st.host, Port: st.port}), proto.CodeConnectFailed, cause, "")
+}
+
+// closedHere reports that err comes from a connection that this side closed.
+func closedHere(err error) bool {
+	return errors.Is(err, net.ErrClosed)
 }
 
 func isTimeout(err error) bool {

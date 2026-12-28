@@ -33,9 +33,9 @@ func TestDenialsAreRecorded(t *testing.T) {
 func TestDenialsAreBounded(t *testing.T) {
 	var v VM
 	for i := range 3 * maxDenials {
-		v.noteDenial("h"+strconv.Itoa(i)+":1", "x")
+		v.noteRequest("h"+strconv.Itoa(i), 1, RequestLimit, "")
 	}
-	v.noteDenial(strings.Repeat("é", 500), "x")
+	v.noteRequest(strings.Repeat("é", 500), 1, RequestLimit, strings.Repeat("é", 500))
 	d := v.Denials()
 	if len(d) != maxDenials {
 		t.Fatalf("kept %d", len(d))
@@ -75,7 +75,7 @@ func TestPeerDiagnosticPreservesGuestBoundary(t *testing.T) {
 	if len(rows) != 1 || rows[0].Kind != "peer" || rows[0].Code != "denied" {
 		t.Fatal(rows)
 	}
-	vm.noteConnection("gpu.lab:8080", "stream established", "peer", "stream_open")
+	vm.note(target{vm: "gpu.lab", port: 8080, kind: "peer"}, proto.CodeOK, Opened, "")
 	if vm.LastStream().Code != "stream_open" || len(vm.Denials()) != 1 {
 		t.Fatal("stream establishment obscured a refusal")
 	}
