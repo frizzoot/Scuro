@@ -175,8 +175,8 @@ func (b *Builder) Resolve(s *Spec) (*Resolved, error) {
 	}
 	r := &Resolved{Spec: *s}
 	var err error
-	if _, e := os.Stat(filepath.Join(b.Root, MkosiDir, "mkosi.conf")); e != nil {
-		return nil, fmt.Errorf("no mkosi config: %s/mkosi.conf is missing", MkosiDir)
+	if _, err := LoadDefaults(b.Root); err != nil {
+		return nil, err
 	}
 	if kernelstore.Kind(s.Kernel) {
 		info, e := kernelstore.Default().Current(s.Kernel)
@@ -315,13 +315,13 @@ func NVIDIAVersions(root string) []string {
 }
 
 // Release is the Debian release a spec builds from: its own, else the one
-// pinned in the source tree's mkosi config.
+// pinned for all images.
 func Release(root string, s *Spec) string {
 	if s.Release != "" {
 		return s.Release
 	}
-	conf, _ := os.ReadFile(filepath.Join(root, MkosiDir, "mkosi.conf"))
-	return confValue(string(conf), "Release")
+	d, _ := LoadDefaults(root)
+	return d.Release
 }
 
 func confValue(conf, key string) string {
@@ -370,6 +370,9 @@ func readUpTo(r io.Reader, limit int64) ([]byte, error) {
 // Build runs the whole pipeline for a spec.
 func (b *Builder) Build(spec *Spec) error {
 	if err := b.checkHelper(); err != nil {
+		return err
+	}
+	if err := b.checkSource(); err != nil {
 		return err
 	}
 	r, err := b.Resolve(spec)

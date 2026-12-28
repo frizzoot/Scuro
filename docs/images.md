@@ -21,6 +21,10 @@ asks before it builds. Building needs `make`, `go`, `mkosi`, `mkfs.erofs`, `veri
 and `sudo`. The debian image uses `debootstrap` and the Debian archive keyring in
 place of mkosi.
 
+Images are built in a Scuro source checkout. An installed package can only show the plan: it has the `workbench`
+recipe and the pinned Debian release and snapshot, so `scuro build -dry-run workbench` works in any folder. It has no
+finished `workbench` image.
+
 ### The spec
 
 An image is described by a **spec**: a strict JSON file in `images/NAME/spec.json`.

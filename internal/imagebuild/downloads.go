@@ -39,11 +39,11 @@ type systemSource struct {
 
 // systemSource reads the release and snapshot of a spec, or their defaults.
 func (b *Builder) systemSource(s *Spec) (*systemSource, error) {
-	confB, err := os.ReadFile(filepath.Join(b.Root, MkosiDir, "mkosi.conf"))
+	d, err := LoadDefaults(b.Root)
 	if err != nil {
 		return nil, err
 	}
-	src := &systemSource{arch: arch.Host(), release: confValue(string(confB), "Release"), snapshot: confValue(string(confB), "Snapshot")}
+	src := &systemSource{arch: arch.Host(), release: d.Release, snapshot: d.Snapshot}
 	if s.Release != "" {
 		src.release = s.Release
 	}
@@ -75,6 +75,9 @@ func (b *Builder) debDir() string { return filepath.Join(b.Root, "build", "debia
 func (b *Builder) DownloadSystem(s *Spec) error {
 	if s.System == nil {
 		return fmt.Errorf("the image %s has no system packages to download", s.Name)
+	}
+	if err := b.checkSource(); err != nil {
+		return err
 	}
 	src, err := b.systemSource(s)
 	if err != nil {

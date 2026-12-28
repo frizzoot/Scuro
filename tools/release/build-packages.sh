@@ -65,7 +65,7 @@ fi
 stage="$work/stage"
 mkdir -p "$stage/bin" "$stage/libexec/kernel" "$stage/libexec/packaging" "$stage/libexec/images/gpu" \
   "$stage/systemd" "$stage/completions" "$stage/doc" \
-  "$stage/share/release" "$stage/share/policies" "$stage/share/keys"
+  "$stage/share/release" "$stage/share/policies" "$stage/share/keys" "$stage/share/images/workbench"
 
 install -m 0755 "$repo"/bin/scuro "$repo"/bin/scuro-helper "$repo"/bin/scuro-agent "$stage/bin/"
 for hook in preinstall postinstall preremove; do
@@ -99,6 +99,9 @@ printf 'vhost_vsock\nvfio-pci\n' > "$stage/modules-load.conf"
 cp "$src/cpu.tar" "$stage/share/release/cpu.tar"
 cp -R "$src/debian" "$stage/share/release/debian"
 install -m 0644 "$repo/images/debian/policy.json" "$stage/share/policies/debian.json"
+# For scuro build -dry-run without a checkout: a recipe and the pinned versions.
+install -m 0644 "$repo"/images/workbench/*.json "$stage/share/images/workbench/"
+( cd "$repo" && go run ./tools/release/image-defaults images/mkosi/mkosi.conf ) > "$stage/share/images/defaults.json"
 install -m 0644 "$repo/packaging/apparmor/swtpm-scuro" "$stage/share/apparmor-swtpm"
 install -m 0644 "$work/kernel-keys/scuro-release.pub" "$stage/share/keys/kernel-scuro-release.pub"
 install -m 0644 "$work/image-keys/scuro-release.pub" "$stage/share/keys/image-scuro-release.pub"
