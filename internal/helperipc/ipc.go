@@ -42,6 +42,7 @@ const (
 	// OpGPUs lists the graphics cards and what state each is in. It takes no
 	// fields.
 	OpGPUs        = "gpus"
+	OpLimits      = "limits" // the host's limits and what all VMs have, in sums only
 	OpStart       = "start"
 	OpStartPlan   = "start-plan"
 	OpStop        = "stop"
@@ -93,6 +94,13 @@ const (
 	// OpApply is answered by the daemon, never the helper: it replaces the
 	// network rules of a running VM (Policy holds the new policy text).
 	OpApply = "apply"
+	// OpAllowRead (daemon only) adds the exact read_only rule AllowRead
+	// ("host:port") to the policy in force of the VM Name and to the policy
+	// saved for its next start, each on its own, so that other differences
+	// between the two stay. DryRun and ApplyBase work as for OpApply, and the
+	// reply is an ApplyResult. With ExpectedInstance, only that running boot
+	// is changed. An older daemon refuses it (IsOldDaemon).
+	OpAllowRead = "allow-read"
 	// OpAttest is answered by the daemon, never the helper: it asks the VM
 	// named by Name for a TPM quote and checks it.
 	OpAttest = "attest"
@@ -185,7 +193,11 @@ const (
 	// OpClone saves a copy of the saved VM Name as NewName with the label
 	// Label (Image overrides the image). It copies the definition, never
 	// memory or disks.
+	// ExpectedDefinition and ApplyBase bind it to the preview of OpClonePlan.
 	OpClone = "clone"
+	// OpClonePlan takes the fields of OpClone and saves nothing. It is an op of
+	// its own because an older daemon would ignore DryRun and make the copy.
+	OpClonePlan = "clone-plan"
 	// OpCreate saves a new VM definition from Policy and Image without
 	// starting it, labeled Label. The policy's name is the hostname, and it
 	// must be free, as for OpStart.
@@ -271,7 +283,7 @@ type Request struct {
 	// saved VM to the definition the caller saved or reviewed (VMInfo.Definition). A
 	// VM removed and created again under the same hostname has another.
 	ExpectedDefinition string `json:"expected_definition,omitempty"`
-	ExpectedVaultID    string `json:"expected_vault_id,omitempty"` // guarded vault removal
+	ExpectedVaultID    string `json:"expected_vault_id,omitempty"` // guarded vault removal or backup
 	ExpectedDiskID     string `json:"expected_disk_id,omitempty"`  // guarded disk removal (DiskInfo.ID)
 	ExpectedManifest   string `json:"expected_manifest,omitempty"` // guarded image removal (ImageInfo.Manifest)
 	// DryRun asks OpApply for the changes without making them.
@@ -288,6 +300,8 @@ type Request struct {
 	// binds it to that saved policy (VMPolicy.SavedBase).
 	SavedPolicy string `json:"saved_policy,omitempty"`
 	SavedBase   string `json:"saved_base,omitempty"`
+	// AllowRead is the rule of an OpAllowRead, as host:port.
+	AllowRead string `json:"allow_read,omitempty"`
 	// ControlAction is daemon-only; see OpControl.
 	ControlAction   string `json:"control_action,omitempty"`
 	Op              string `json:"op"`
@@ -683,6 +697,7 @@ type Response struct {
 	Info         *VMDetail     `json:"info,omitempty"`
 	Net          []VMNet       `json:"net,omitempty"`
 	NetActivity  *NetActivity  `json:"net_activity,omitempty"` // OpNetActivity only
+	Limits       *HostLimits   `json:"limits,omitempty"`       // OpLimits only
 	Policies     []VMPolicy    `json:"policies,omitempty"`
 	// PolicyGeneration names the state of every policy the caller may
 	// manage, live and saved, when OpPolicies was answered. Reads of
@@ -692,9 +707,38 @@ type Response struct {
 	ExecCode         string     `json:"exec_code,omitempty"`    // ExecCheck only
 	ForwardCode      string     `json:"forward_code,omitempty"` // OpForwardCheck only
 	StartPlan        *StartPlan `json:"start_plan,omitempty"`
+	ClonePlan        *ClonePlan `json:"clone_plan,omitempty"` // OpClonePlan only
 	// Apply answers OpApply with the typed result; Log keeps the same
 	// outcome in words for the CLI.
 	Apply *ApplyResult `json:"apply,omitempty"`
+}
+
+// ClonePlan is what a clone would save. Memory, vault and disk are never copied.
+type ClonePlan struct {
+	Source           string `json:"source"`
+	SourceDefinition string `json:"source_definition"`
+	Name             string `json:"name"` // the hostname of the copy
+	Label            string `json:"label"`
+	Image            string `json:"image"`
+	Policy           string `json:"policy"` // the whole policy of the copy, as text
+	// LoginKeys counts the public SSH keys that the copy accepts, because the
+	// source does.
+	LoginKeys int `json:"login_keys"`
+	// RulesDiffer: the source runs with other rules than its saved ones. The
+	// copy gets the saved ones.
+	RulesDiffer bool `json:"rules_differ"`
+	// Base names all of this. Send it back as Request.ApplyBase.
+	Base string `json:"base"`
+}
+
+// HostLimits answers OpLimits. A limit of 0 means that there is none. The sums
+// count what the policies of all running and paused VMs give to their guests.
+type HostLimits struct {
+	VCPULimit          int `json:"vcpu_limit"`
+	MemoryMiBLimit     int `json:"memory_mib_limit"`
+	VCPUsAllocated     int `json:"vcpus_allocated"`
+	MemoryMiBAllocated int `json:"memory_mib_allocated"`
+	VMs                int `json:"vms"`
 }
 
 // StartPlan describes the capacity and boot inputs for a proposed start.
@@ -729,17 +773,21 @@ type ApplyResult struct {
 	// start, so a restart would bring back the old ones. Also set when the
 	// saved definition with this hostname has another owner: it is kept.
 	SaveFailed bool `json:"save_failed,omitempty"`
-	// SavedDiffers, in a preview of a running VM: the policy saved for its
-	// next start is not this one, so applying saves it even when the live
-	// rules do not change (after a SaveFailed, for one).
+	// SavedDiffers, in a preview of a running VM: applying changes the
+	// policy saved for its next start, even when the live rules do not
+	// change (after a SaveFailed, for one).
 	SavedDiffers bool `json:"saved_differs,omitempty"`
-	// SavedChanges, in a preview of a running VM: how the apply changes
-	// the policy saved for its next start, when it does. SavedOnlyRemoves:
-	// the daemon established that this saved change takes access away and
+	// SavedChanges of a running VM: how the apply changes the policy saved
+	// for its next start, or, after the apply, what it changed there. Empty
+	// after a save that failed. SavedOnlyRemoves, in a preview: the daemon established that this saved change takes access away and
 	// adds none. OnlyRemoves is false unless the saved change only removes
 	// too, so a live restriction never saves a grant unasked.
 	SavedChanges     []string `json:"saved_changes,omitempty"`
 	SavedOnlyRemoves bool     `json:"saved_only_removes,omitempty"`
+	// LiveOnly, in a preview of a running VM: the change cannot be saved for
+	// the next start, because this owner has no saved definition with the
+	// hostname. An older daemon does not say so before the apply.
+	LiveOnly bool `json:"live_only,omitempty"`
 	// OnlyRemoves: the daemon established that the change takes access away
 	// and adds none. False whenever it cannot tell, so a client asks.
 	OnlyRemoves bool `json:"only_removes,omitempty"`
@@ -945,6 +993,9 @@ type NetActivityRow struct {
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
 	LastSeq   uint64    `json:"last_seq"`
+	// CanAllowRead: no rule has this site, and OpAllowRead can add one for it
+	// now. The apply checks everything again.
+	CanAllowRead bool `json:"can_allow_read"`
 }
 
 // SecretInfo describes one stored secret. It never carries the value.
@@ -1063,27 +1114,27 @@ type Attestation struct {
 // Open sends req and, if the answer is not an error, returns the connection
 // with the reply read: what follows on it is the stream the op sets up. The
 // caller closes it.
-func Open(socket string, req Request, timeout time.Duration) (net.Conn, error) {
+func Open(socket string, req Request, timeout time.Duration) (net.Conn, *Response, error) {
 	c, err := net.DialTimeout("unix", socket, timeout)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c.SetDeadline(time.Now().Add(timeout))
 	var resp Response
 	if err := proto.WriteMax(c, TypeRequest, req, MaxFrame); err != nil {
 		c.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if err := proto.ReadMax(c, TypeResponse, &resp, MaxFrame); err != nil {
 		c.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if resp.Error != "" {
 		c.Close()
-		return nil, errors.New(resp.Error)
+		return nil, nil, errors.New(resp.Error)
 	}
 	c.SetDeadline(time.Time{})
-	return c, nil
+	return c, &resp, nil
 }
 
 // Call sends one request to the helper and waits for the answer.

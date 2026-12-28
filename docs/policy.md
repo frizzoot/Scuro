@@ -197,6 +197,32 @@ exceeds what is free right now: it reserves nothing, and memory a guest never to
 used. If it cannot read the host, it approves. To switch it off for every VM, run the root helper
 with `-no-fit-check`.
 
+### Limits for all VMs
+
+An administrator can limit what all running and paused VMs have together, for all users:
+
+```sh
+scuro limits set -vcpus 12 -memory-mib 16384
+scuro limits show
+scuro limits clear
+```
+
+`set` changes only the limit that you give, and 0 removes one. There are no limits by default. The
+sums count `vcpus` and `memory_mib` of the policies, not what a guest uses at the moment. A start
+that goes over a limit is refused, and `scuro start -dry-run` says so before. That is also so for a
+restart, because it starts the VM again.
+
+A change needs no restart and never stops a VM. When the VMs already have more than a new limit
+allows, no other VM starts until enough of them stop.
+
+The memory limit is for the guests. QEMU uses about 256 MiB more for each VM, and the host needs memory
+too, so eight VMs of 2 GiB fit a limit of 16 GiB but use up to 18 GiB. The limit is no protection
+against a host that runs out of memory.
+
+The limits are in `/etc/scuro/limits.json`. Only root may own or change that file. When it is damaged or
+another user can change it, no VM starts until `scuro limits set` with both values or
+`scuro limits clear` replaces it.
+
 ## Fields
 
 | Field | Rules |
@@ -325,6 +351,32 @@ Saving can change what the VM may do after its next restart even when the runnin
 change. The preview lists those changes under **At the next start**. Unless Scuro verifies that
 they only remove access, it asks before saving, also when the live part of the change only removes
 access (`-y` answers for a script). A change to the saved policy after the preview refuses the apply.
+
+## Add one site
+
+`scuro policy apply -allow-read HOST:PORT VM` adds one [read-only](#read-only-egress) rule without a policy
+file. HOST is one full name, without `*`. It works like any other apply: it shows the change, asks, and takes
+`-dry-run`, `-y`, `-base` and `-json`.
+
+```
+scuro policy apply -allow-read files.example.org:443 VM
+```
+
+Scuro adds the rule to the policy in force and to the policy for the next start. When these two are different,
+all other differences stay. When only one of them has the rule, only the other one changes. For a stopped VM,
+Scuro changes the saved policy.
+
+Scuro refuses the rule, and changes nothing, in these cases:
+
+- A policy already gives full access to the site. A read-only rule would change nothing.
+- A stored secret of the VM is for this site. The rule would also send the secret there. Change the policy file.
+- Inspection is off on the host, or host controls block the networking of the VM.
+
+Scuro does not look up the name, so check it for mistakes. Read-only access still lets the VM send data in
+web addresses and headers. `git clone` over HTTPS and most APIs need full access.
+
+A program that shows the review adds `-instance ID` to both commands. Scuro then refuses the change when the VM
+stopped or restarted.
 
 ## Change a stopped VM's settings
 

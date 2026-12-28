@@ -85,6 +85,7 @@ To add an inventory to an image that has none, rebuild it.
 | A nameserver in `/etc/resolv.conf` | The policy router's DNS | |
 | `ssh` and `scp` | `scuro ssh`, `scuro cp` over SSH | Optional |
 | `swtpm` | A virtual TPM per VM | Optional. Without it, VMs start without boot measurements when the policy allows this. |
+| `mkfs.erofs` (erofs-utils 1.7 or newer) | `scuro import-oci`, building images | Optional. The packages install it |
 | `qemu-img` | Importing qcow2, vmdk, vhdx and vdi disks | Optional |
 | OVMF firmware | Importing UEFI VMs | Optional. `scuro doctor` reports whether the host has it. |
 

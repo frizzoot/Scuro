@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"scuro/internal/helperipc"
+	"scuro/internal/router"
 )
 
 // netActivity answers OpNetActivity from the memory of the router.
@@ -30,13 +31,15 @@ func (d *Daemon) netActivity(uid int, req helperipc.Request) helperipc.Response 
 		return fail(fmt.Errorf("%s has restarted or was replaced since instance %s", req.Name, req.ExpectedInstance))
 	}
 	a := v.Activity()
+	can := d.allowReadCheck(v)
 	at := func(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 	out := &helperipc.NetActivity{Instance: v.Instance, Epoch: a.Epoch, Seq: a.Seq, Since: at(a.Since), Dropped: a.Dropped,
 		Events:  helperipc.NetActivityEvents(a.Events),
 		Entries: make([]helperipc.NetActivityRow, 0, len(a.Entries))}
 	for _, e := range a.Entries {
 		out.Entries = append(out.Entries, helperipc.NetActivityRow{Host: e.Host, Port: e.Port, Kind: string(e.Kind), Code: string(e.Code),
-			Count: e.Count, FirstSeen: at(e.FirstSeen), LastSeen: at(e.LastSeen), LastSeq: e.LastSeq})
+			Count: e.Count, FirstSeen: at(e.FirstSeen), LastSeen: at(e.LastSeen), LastSeq: e.LastSeq,
+			CanAllowRead: e.Code == router.NoRule && e.Port == 443 && can(e.Host, e.Port)})
 	}
 	slices.SortFunc(out.Entries, func(x, y helperipc.NetActivityRow) int { return cmp.Compare(y.LastSeq, x.LastSeq) })
 	return helperipc.Response{NetActivity: out}

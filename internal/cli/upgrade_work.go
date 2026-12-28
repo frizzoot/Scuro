@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -231,10 +232,11 @@ func (*hostWork) gpu(u *upgrader, kernel bool, driver string) error {
 }
 
 func (*hostWork) backup(name, recipientFile, path string) error {
-	if _, err := app.BackupVaultFile(name, recipientFile, path); err != nil {
+	saved, err := app.BackupVaultFile(context.Background(), app.VaultBackup{Name: name, RecipientFile: recipientFile, File: path})
+	if err != nil {
 		return err
 	}
-	if err := saveVaultImage(name, path+".image"); err != nil {
+	if err := saveVaultImage(context.Background(), name, saved.Boot, path+".image"); err != nil {
 		return fmt.Errorf("its image build was not saved: %w", err)
 	}
 	return nil

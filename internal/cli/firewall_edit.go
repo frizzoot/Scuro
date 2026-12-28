@@ -157,7 +157,12 @@ func firewallEdit(verb string, args []string, settingsPath, rulesPath, resolv, n
 }
 
 func lockFirewall(settingsPath string) (*os.File, error) {
-	path := filepath.Join(filepath.Dir(settingsPath), ".firewall.lock")
+	return lockFile(filepath.Join(filepath.Dir(settingsPath), ".firewall.lock"))
+}
+
+// lockFile waits for the lock at path, which stays in place. A lock on the
+// settings file itself would not hold: each change replaces that file.
+func lockFile(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err

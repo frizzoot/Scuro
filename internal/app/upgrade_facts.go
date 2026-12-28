@@ -19,9 +19,12 @@ import (
 	"scuro/internal/upgrade"
 )
 
+// PackageDir is where a Scuro package keeps its files for all users.
+const PackageDir = "/usr/share/scuro"
+
 // PackageReleaseDir is where the Scuro package keeps its signed kernel and
 // images.
-const PackageReleaseDir = "/usr/share/scuro/release"
+const PackageReleaseDir = PackageDir + "/release"
 
 // releaseKeyFile is the trust record of the Scuro releases, in the kernel and
 // the image key folders of the host.

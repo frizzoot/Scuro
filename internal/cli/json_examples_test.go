@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +22,7 @@ import (
 	"scuro/internal/app"
 	"scuro/internal/buildinfo"
 	"scuro/internal/credential"
+	"scuro/internal/daemon"
 	"scuro/internal/doctor"
 	"scuro/internal/firewall"
 	"scuro/internal/fit"
@@ -74,6 +78,7 @@ func TestJSONExamples(t *testing.T) {
 	t.Run("lists", x.lists)
 	t.Run("host", x.host)
 	t.Run("changes", x.changes)
+	t.Run("vault backup", x.vaultBackup)
 	t.Run("policies", x.policies)
 	t.Run("projects", x.projects)
 	if t.Failed() {
@@ -141,7 +146,7 @@ func exampleActivity() *helperipc.NetActivity {
 	return &helperipc.NetActivity{Instance: webInstance, Epoch: hexOf("a")[:32], Seq: 42, Since: at(0), Dropped: 1,
 		Events: helperipc.NetActivityEvents{TooManyStreams: 3, RateLimited: 2, Malformed: 1},
 		Entries: []helperipc.NetActivityRow{
-			{Host: "files.example.org", Port: 443, Kind: "refused", Code: "no_rule", Count: 2, FirstSeen: at(60), LastSeen: at(61), LastSeq: 42},
+			{Host: "files.example.org", Port: 443, Kind: "refused", Code: "no_rule", Count: 2, FirstSeen: at(60), LastSeen: at(61), LastSeq: 42, CanAllowRead: true},
 			{Host: "api.example.com", Port: 443, Kind: "opened", Code: "opened", Count: 30, FirstSeen: at(10), LastSeen: at(50), LastSeq: 40},
 			{Host: "", Port: 443, Kind: "refused", Code: "name_not_allowed", Count: 1, FirstSeen: at(5), LastSeen: at(5), LastSeq: 3},
 		}}
@@ -452,6 +457,38 @@ func home(t *testing.T) string {
 	return dir
 }
 
+// vaultBackup saves a vault, then the same one without its image build.
+func (x *examples) vaultBackup(t *testing.T) {
+	dir := home(t)
+	boot := exampleVaults()[0].Boot
+	archive, _, pub := cliVaultArchive(t, vaultbackup.Manifest{Version: vaultbackup.Version, Name: "db", MiB: 16, Boot: boot})
+	keys := filepath.Dir(pub)
+	made, _, err := vaultbackup.Inspect(bytes.NewReader(archive), io.Discard)
+	fingerprint := made.RecipientFingerprint
+	if err != nil {
+		t.Fatal(err)
+	}
+	exampleRoots[keys], exampleRoots[fingerprint] = exampleHome+"/keys", hexOf("f")[:32]
+	was := saveImageBuild
+	t.Cleanup(func() {
+		saveImageBuild = was
+		delete(exampleRoots, keys)
+		delete(exampleRoots, fingerprint)
+	})
+	id := idOf("DBVAULT")
+	vmCLIBackend(t, x.vms(), func(c net.Conn, req helperipc.Request) {
+		proto.WriteMax(c, daemon.TypeResponse, helperipc.Response{Vaults: []helperipc.VaultInfo{{Name: "db", ID: id}}}, helperipc.MaxFrame)
+		c.Write(archive)
+	})
+	saveImageBuild = func(context.Context, string, string, string) error { return nil }
+	args := []string{"vault", "backup", "-json", "-with-image", "-id", id, "-recipient-file", pub, "-o"}
+	x.run(t, "vault-backup", 0, append(args, filepath.Join(dir, "db.scuro-vault"), "db")...)
+	saveImageBuild = func(context.Context, string, string, string) error {
+		return errors.New("the image build is not installed")
+	}
+	x.run(t, "vault-backup-no-image", 1, append(args, filepath.Join(dir, "db-2.scuro-vault"), "db")...)
+}
+
 // lists are the commands that only read the daemon.
 func (x *examples) lists(t *testing.T) {
 	home(t)
@@ -462,10 +499,12 @@ func (x *examples) lists(t *testing.T) {
 		helperipc.OpImages:       {Images: exampleImages()},
 		helperipc.OpForwardCheck: {ForwardCode: proto.CodeOK},
 		helperipc.OpNetActivity:  {NetActivity: exampleActivity()},
+		helperipc.OpLimits:       {Limits: exampleLimits()},
 	})
 	x.run(t, "ps", 0, "ps", "-a", "-json")
 	x.run(t, "info", 0, "info", "-json", "@web")
 	x.run(t, "net-activity", 0, "net", "activity", "-json", "-instance", webInstance, "@web")
+	x.run(t, "limits-show", 0, "limits", "show", "-json")
 	x.run(t, "vault-ls", 0, "vault", "ls", "-json")
 	x.run(t, "disk-ls", 0, "disk", "ls", "-json")
 	x.run(t, "image-ls", 0, "image", "ls", "-json")
@@ -638,6 +677,7 @@ func (x *examples) report(t *testing.T) *app.ReportData {
 			{Path: exampleHome + "/.config/scuro/policies/web.json", Dir: "~/.config/scuro/policies", File: "web.json", Text: []byte("{}"), Pol: web, Writable: true},
 			{Path: exampleHome + "/.config/scuro/policies/broken.json", Dir: "~/.config/scuro/policies", File: "broken.json", Problems: []string{"version: use 1"}}},
 		Firewall: &firewall.Settings{RouterUID: 990, VMUIDFirst: 200000, VMUIDLast: 265535, HostPorts: []int{8123}, Internal: []string{"10.1.2.0/24", "10.2.0.0/16"}},
+		Limits:   exampleLimits(),
 		Missing:  []string{"Peers: the list cannot be read"},
 		Unread:   map[string]string{"Secrets": "the store is locked"},
 	}
@@ -666,6 +706,9 @@ func (x *examples) changes(t *testing.T) {
 		helperipc.OpStop:       {}, helperipc.OpPause: {}, helperipc.OpResume: {}, helperipc.OpRemove: {},
 		helperipc.OpCreate: {VMs: []helperipc.VMInfo{{Name: "file-server", Definition: idOf("FILESERVER"), State: helperipc.StateStopped}}},
 		helperipc.OpLabel:  {VMs: []helperipc.VMInfo{{Name: "web", Label: "Front end"}}},
+		helperipc.OpClone:  {VMs: []helperipc.VMInfo{{Name: "database-copy", Definition: idOf("DBCOPY"), State: helperipc.StateStopped}}},
+		helperipc.OpClonePlan: {ClonePlan: &helperipc.ClonePlan{Source: "db", SourceDefinition: dbDefinition, Name: "database-copy", Label: "Database copy", Image: "debian",
+			Policy: strings.Replace(string(readProjectFile(t, webFile)), `"web"`, `"database-copy"`, 1), LoginKeys: 1, RulesDiffer: true, Base: hexOf("e")}},
 		helperipc.OpVaults: {Vaults: []helperipc.VaultInfo{{Name: "db", MiB: 2048, Mode: helperipc.VaultSealed}}},
 		helperipc.OpDisks:  {Disks: []helperipc.DiskInfo{{Name: "db", Bytes: 8 << 30}}},
 		helperipc.OpNetwork: {Net: []helperipc.VMNet{
@@ -682,6 +725,38 @@ func (x *examples) changes(t *testing.T) {
 	x.run(t, "rm-dry-run", 0, "rm", "-dry-run", "-json", "-definition", dbDefinition, "@db")
 	x.run(t, "rm-dry-run-refused", 1, "rm", "-dry-run", "-json", "-definition", webDefinition, "@web")
 	x.run(t, "rm", 0, "rm", "-y", "-json", "-definition", dbDefinition, "@db")
+	// disk was paused before. After the resume, web did not run again.
+	control := func(state, problem string, managed bool) *helperipc.ControlStatus {
+		return &helperipc.ControlStatus{Durable: true, VM: []helperipc.ControlVM{{Name: "disk", State: helperipc.StatePaused, Managed: managed},
+			{Name: "model", State: helperipc.StateRunning, GPU: true}, {Name: "web", State: state, Managed: managed, Resumes: managed, Problem: problem}}}
+	}
+	free, blocked := control(helperipc.StateRunning, "", false), control(helperipc.StateRunning, "", false)
+	blocked.Network, blocked.TrafficBlocked = true, true
+	paused := control(helperipc.StatePaused, "", true)
+	paused.VMs, paused.TrafficBlocked, paused.VM[1].State, paused.VM[1].Managed, paused.VM[1].Resumes = true, true, helperipc.StatePaused, true, true
+	paused.VM[0].Resumes = false
+	partly := control(helperipc.StatePaused, "QMP unavailable", true)
+	partly.VMs, partly.Releasing, partly.TrafficBlocked, partly.VM[0].Managed = true, true, true, false
+	host := control(helperipc.StatePaused, "", true)
+	host.All, host.Network, host.VMs, host.HostNetwork, host.HostVMs, host.TrafficBlocked, host.Unknown = true, true, true, true, true, true, 1
+	host.Problem = "Cannot inspect live VMs: the helper does not answer"
+	controls := func(changed *helperipc.ControlStatus, problem string) {
+		x.answers(t, map[string]helperipc.Response{helperipc.OpControlStatus: {Control: changed}, helperipc.OpControl: {Control: changed, Error: problem}})
+	}
+	controls(free, "")
+	x.run(t, "control-status", 0, "control", "status", "-json")
+	x.run(t, "control-network-restore", 0, "control", "network", "restore", "-y", "-json")
+	x.run(t, "control-vms-resume", 0, "control", "vms", "resume", "-y", "-json")
+	controls(blocked, "")
+	x.run(t, "control-network-block", 0, "control", "network", "block", "-y", "-json")
+	controls(paused, "")
+	x.run(t, "control-vms-pause", 0, "control", "vms", "pause", "-y", "-json")
+	controls(partly, "control change incomplete. Networking stays blocked: web: QMP unavailable")
+	x.run(t, "control-vms-resume-partial", 1, "control", "vms", "resume", "-y", "-json")
+	controls(host, "")
+	x.run(t, "control-status-host", 0, "control", "status", "-all", "-json")
+	x.answers(t, replies)
+
 	x.compare(t, "cp", 0, []string{"cp", "-json", "-stdin-cancel", "-transport", "agent", "-instance", webInstance, "notes.txt", "@web:/tmp/"},
 		func(stdout, stderr io.Writer) int {
 			return copyResult(cpArgs{json: true}, "web", "agent", 0, stdout, stderr)
@@ -710,6 +785,15 @@ func (x *examples) changes(t *testing.T) {
 	x.run(t, "create-invalid", 1, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-hostname", "Not a hostname", "--", "File server")
 
 	fresh(func(all map[string]helperipc.Response) {
+		copied := *all[helperipc.OpStartPlan].StartPlan
+		copied.Name = "database-copy"
+		all[helperipc.OpHostname] = helperipc.Response{Hostname: "database-copy"}
+		all[helperipc.OpStartPlan] = helperipc.Response{StartPlan: &copied}
+	})
+	x.run(t, "clone-dry-run", 0, "clone", "-dry-run", "-json", "-definition", dbDefinition, "--", "@db", "Database copy")
+	x.run(t, "clone", 0, "clone", "-json", "-definition", dbDefinition, "-base", hexOf("e"), "-hostname", "database-copy", "--", "@db", "Database copy")
+
+	fresh(func(all map[string]helperipc.Response) {
 		all[helperipc.OpStartSaved] = helperipc.Response{Error: "the image debian is not valid"}
 	})
 	x.run(t, "create-start-failed", 1, "create", "-json", "-from", webFile, "-image", "debian", "-start", "-hostname", "file-server", "--", "File server")
@@ -724,6 +808,10 @@ func (x *examples) changes(t *testing.T) {
 	plan.Capacity.Problems = []string{"The host has 512 MiB of free memory. This VM needs 1024 MiB"}
 	x.answers(t, replies)
 	x.run(t, "start-dry-run-short", 1, "start", "-dry-run", "-json", "-instance", dbLastInstance, "@db")
+}
+
+func exampleLimits() *helperipc.HostLimits {
+	return &helperipc.HostLimits{VCPULimit: 12, MemoryMiBLimit: 16384, VCPUsAllocated: 6, MemoryMiBAllocated: 6144, VMs: 3}
 }
 
 func exampleCapacity() fit.Assessment {
@@ -750,6 +838,8 @@ func (x *examples) policies(t *testing.T) {
 	x.answers(t, map[string]helperipc.Response{
 		helperipc.OpPolicies: {Policies: []helperipc.VMPolicy{{Name: "web", Running: true, Text: full, Base: "b", SavedDiffers: true, SavedText: full, SavedBase: "s"}}},
 		helperipc.OpApply:    {Apply: apply},
+		helperipc.OpAllowRead: {Apply: &helperipc.ApplyResult{Live: true, Changes: []string{"+ egress to files.example.org:443 (read-only)"}, Hash: "sha256:" + hexOf("1"),
+			SavedDiffers: true, LiveOnly: true, Base: "running " + hexOf("3")}},
 	})
 	x.run(t, "policy-check", 0, "policy", "check", "-json", file("web.json"))
 	x.run(t, "policy-check-invalid", 1, "policy", "check", "-json", file("broken.json"))
@@ -759,6 +849,8 @@ func (x *examples) policies(t *testing.T) {
 	x.run(t, "policy-save", 0, "policy", "save", "-json", "@web", filepath.Join(dir, "web.json"))
 	base := x.run(t, "policy-apply-dry-run", 0, "policy", "apply", "-dry-run", "-json", "@web", file("web.json"))
 	x.run(t, "policy-apply", 0, "policy", "apply", "-y", "-json", "-base", base, "@web", file("web.json"))
+	base = x.run(t, "policy-allow-read-dry-run", 0, "policy", "apply", "-dry-run", "-json", "-instance", webInstance, "-allow-read", "files.example.org:443", "@web")
+	x.run(t, "policy-allow-read", 0, "policy", "apply", "-y", "-json", "-instance", webInstance, "-base", base, "-allow-read", "files.example.org:443", "@web")
 
 	x.answers(t, map[string]helperipc.Response{helperipc.OpApply: {Error: "the resources of a running VM cannot change", Apply: &helperipc.ApplyResult{RequiresStop: true}}})
 	x.run(t, "policy-apply-stop-first", 1, "policy", "apply", "-dry-run", "-json", "@web", file("web.json"))

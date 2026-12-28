@@ -64,6 +64,10 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 	}
 	s.mu.Lock()
 	err = s.checkReattach(p, req.Owner, req.Reattach)
+	var over []string
+	if err == nil {
+		over, err = s.limitProblems(p)
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return plan, err
@@ -98,6 +102,7 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 		sample = fit.Current
 	}
 	plan.Capacity = sample().Assess(need)
+	plan.Capacity.Problems = append(plan.Capacity.Problems, over...)
 	return plan, nil
 }
 

@@ -413,6 +413,66 @@ func TestHostnameSuggestion(t *testing.T) {
 	refused(t, "a clone onto kept storage", d.DoAs(1000, helperipc.Request{Op: helperipc.OpClone, Name: "database", NewName: "database-2", Label: "Database"}))
 }
 
+// A clone bound to a preview is refused when the source, the copy or its access
+// is no longer what the preview showed.
+func TestCloneSavesOnlyWhatThePreviewShowed(t *testing.T) {
+	d, h := newLife(t)
+	h.retained = map[string]bool{"orphan": true}
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHc5eUmd8m1gFg3Y+3ATnNcUVxmEF0KmBTJ4mFL8hp6v box"
+	must(t, d.DoAs(1000, helperipc.Request{Op: helperipc.OpCreate, Policy: pol, Image: "base", LoginKeys: []string{key}}))
+	src, _ := d.saved().Get("demo")
+	plan := helperipc.Request{Op: helperipc.OpClonePlan, Name: "demo", NewName: "copy", Label: "Copy", ExpectedDefinition: src.Definition}
+	c := must(t, d.DoAs(1000, plan)).ClonePlan
+	if c == nil || c.Source != "demo" || c.SourceDefinition != src.Definition || c.Name != "copy" || c.Label != "Copy" || c.Image != "base" ||
+		c.LoginKeys != 1 || c.RulesDiffer || nameOf(c.Policy) != "copy" || c.Base == "" {
+		t.Fatalf("%+v", c)
+	}
+	if _, ok := d.saved().Get("copy"); ok {
+		t.Fatal("the preview saved the copy")
+	}
+	refused(t, "another user's preview", d.DoAs(2000, plan))
+	onto := plan
+	onto.NewName = "orphan"
+	refused(t, "a preview onto kept storage", d.DoAs(1000, onto))
+
+	do := plan
+	do.Op, do.ApplyBase = helperipc.OpClone, c.Base
+	for what, change := range map[string]func(*helperipc.Request){
+		"another hostname":   func(r *helperipc.Request) { r.NewName = "copy-2" },
+		"another label":      func(r *helperipc.Request) { r.Label = "Other" },
+		"another image":      func(r *helperipc.Request) { r.Image = "other-img" },
+		"another definition": func(r *helperipc.Request) { r.ExpectedDefinition = "X" },
+	} {
+		r := do
+		change(&r)
+		refused(t, what, d.DoAs(1000, r))
+	}
+	changed := src
+	changed.Policy = strings.Replace(pol, `"network":{}`, `"network":{"egress":[{"host":"example.org","ports":[443],"access":"full"}]}`, 1)
+	if changed.Policy == src.Policy {
+		t.Fatal("the policy of the test did not change")
+	}
+	if err := d.saved().Put(changed); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, "another policy", d.DoAs(1000, do))
+	if err := d.saved().Put(src); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := d.saved().Get("demo"); now.Definition != src.Definition {
+		t.Fatalf("the definition of the test changed: %+v", now)
+	}
+	must(t, d.DoAs(1000, do))
+	if v, ok := d.saved().Get("copy"); !ok || v.Label != "Copy" || len(v.LoginKeys) != 1 {
+		t.Fatalf("%+v", v)
+	}
+	// The same request again finds the hostname in use and makes no second copy.
+	refused(t, "a second request", d.DoAs(1000, do))
+	if n := len(d.saved().List()); n != 2 {
+		t.Fatalf("%d saved VMs", n)
+	}
+}
+
 func TestCreateSavesWithoutStarting(t *testing.T) {
 	d, h := newLife(t)
 	h.retained = map[string]bool{"orphan": true}

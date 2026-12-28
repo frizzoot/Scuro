@@ -37,13 +37,17 @@ func controlCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, controlUsage) }
 	all := fs.Bool("all", false, "affect the whole host (root only)")
 	yes := fs.Bool("y", false, "confirm this change without prompting")
-	asJSON := fs.Bool("json", false, "print status as JSON")
+	asJSON := fs.Bool("json", false, "print the result as JSON")
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	if fs.NArg() != 0 || (action != "" && *asJSON) || (action == "" && *yes) {
+	if fs.NArg() != 0 || (action == "" && *yes) {
 		fmt.Fprint(stderr, controlUsage)
 		return 2
+	}
+	if action != "" && *asJSON && !*yes {
+		term.UIErr(stderr, "-json needs -y", "A change with -json does not ask")
+		return 1
 	}
 	inputFile, terminal := stdin.(*os.File)
 	terminal = terminal && term.IsTTY(inputFile)
@@ -78,25 +82,52 @@ func controlCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			app.DaemonUnreachable(stderr, err)
 			return 1
 		}
+		if *asJSON && r.Control != nil {
+			if rc := writeControlJSON(stdout, stderr, action, r.Error, r.Control); rc != 0 {
+				return rc
+			}
+		}
 		if r.Error != "" {
-			if r.Control != nil {
+			if r.Control != nil && !*asJSON {
 				writeControlStatus(stdout, r.Control)
 			}
 			term.UIErr(stderr, r.Error)
 			return 1
 		}
+		if *asJSON {
+			if r.Control == nil {
+				term.UIErr(stderr, "The daemon did not return the state of the controls")
+				return 1
+			}
+			return 0
+		}
 		term.UIOK(stdout, "%s", app.ControlDone(action))
 		return 0
 	}
 	if *asJSON {
-		if err := json.NewEncoder(stdout).Encode(r.Control); err != nil {
-			term.UIErr(stderr, err.Error())
-			return 1
-		}
-	} else {
-		writeControlStatus(stdout, r.Control)
+		return writeControlJSON(stdout, stderr, "", "", r.Control)
 	}
+	writeControlStatus(stdout, r.Control)
 	return 0
+}
+
+// writeControlJSON prints the state of the controls. After a change it also has
+// the action, and problem when the change is not complete. The state is then
+// the one that the attempt left behind, with the reason for each VM.
+func writeControlJSON(stdout, stderr io.Writer, action, problem string, s *helperipc.ControlStatus) int {
+	b, err := json.Marshal(s)
+	fields := map[string]any{}
+	if err == nil {
+		err = json.Unmarshal(b, &fields)
+	}
+	if err != nil {
+		term.UIErr(stderr, "Cannot write the JSON output: "+term.ErrText(err))
+		return 1
+	}
+	if action != "" {
+		fields = map[string]any{"action": action, "complete": problem == "", "error": problem, "control": fields}
+	}
+	return writeJSONObject(stdout, stderr, fields)
 }
 
 // writeControlStatus prints the controls as aligned `Label  Value` rows, the

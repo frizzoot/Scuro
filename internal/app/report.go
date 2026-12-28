@@ -74,6 +74,7 @@ type ReportData struct {
 	Policies []PolFile
 	Forwards []ForwardRow
 	Firewall *firewall.Settings
+	Limits   *helperipc.HostLimits
 	// Missing names the parts that could not be read, with the reason.
 	Missing []string
 	// Unread maps a summary row (its Resource) that could not be read, or
@@ -148,6 +149,7 @@ func ReadReport(d ReportDeps) (*ReportData, error) {
 	}
 	r.Net = get("Routes and host access", helperipc.Request{Op: helperipc.OpNetwork}, "Routes", "Host Access").Net
 	r.Secrets = get("Secrets", helperipc.Request{Op: helperipc.OpSecretListTyped}, "Secrets").TypedSecrets
+	r.Limits = get("Limits", helperipc.Request{Op: helperipc.OpLimits}).Limits
 	if r.Forwards, err = d.Forwards(); OnlyAddressesMissing(err) {
 		r.Missing = append(r.Missing, "Forward addresses not included: "+term.ErrText(errors.Unwrap(err)))
 	} else if err != nil {

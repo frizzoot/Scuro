@@ -66,7 +66,7 @@ func TestOpenReturnsHelperError(t *testing.T) {
 		proto.ReadMax(c, TypeRequest, &req, MaxFrame)
 		proto.WriteMax(c, TypeResponse, Response{Error: "no"}, MaxFrame)
 	})
-	if c, err := Open(sock, Request{Op: OpList}, time.Second); err == nil || err.Error() != "no" {
+	if c, _, err := Open(sock, Request{Op: OpList}, time.Second); err == nil || err.Error() != "no" {
 		if c != nil {
 			c.Close()
 		}

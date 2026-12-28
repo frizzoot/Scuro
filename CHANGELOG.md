@@ -5,6 +5,24 @@
 - `scuro net activity VM` shows the sites that a running VM reached and the ones that were
   refused, with the exact reason. The list is only in memory.
   See [Running VMs](docs/running-vms.md#see-which-sites-a-vm-uses).
+- `scuro policy apply -allow-read HOST:PORT VM` adds read-only access to one site, now and for
+  the next start. Other changes that wait for the next start stay as they are.
+  See [Add one site](docs/policy.md#add-one-site).
+- `scuro control network` and `scuro control vms` have `-json`. A change that is only partly
+  done also prints the state of each VM.
+- `scuro limits set` limits the vCPUs and the guest memory of all running and paused VMs
+  together. A start that goes over a limit is refused. There are no limits by default.
+  See [Limits for all VMs](docs/policy.md#limits-for-all-vms).
+- `scuro clone -dry-run` shows the copy of a VM and saves nothing. With `-definition` and `-base`
+  from it, a clone is refused when the VM changed since then. The guide now says that
+  a clone also copies the public SSH keys for login.
+- `scuro vault backup` has `-json`, and `-id` refuses another vault of the same name. The image
+  build of `-with-image` is always the one that the saved vault needs. Ctrl-C leaves no
+  unfinished file.
+- `scuro build -dry-run workbench` works with an installed package, without the source code. The
+  packages now also install `erofs-utils`, which `scuro import-oci` needs. `scuro build` shows the
+  Debian release and the package snapshot of an image.
+- `scuro policy apply -dry-run` also shows what changes at the next start of a running VM.
 - `scuro info` and the dashboard name TLS failures on read-only sites: between Scuro and the
   site, or between the VM and Scuro. Before, such a connection counted as opened. HTTP
   requests that Scuro cannot read are listed too.

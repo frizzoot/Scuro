@@ -45,6 +45,11 @@ func TestControlOwnershipAndIndependentHolds(t *testing.T) {
 	if h.vms["alice"].State != helperipc.StatePaused || h.vms["bob"].State != helperipc.StateRunning {
 		t.Fatal("pause crossed owner boundary")
 	}
+	for _, v := range must(t, d.DoAs(1000, helperipc.Request{Op: helperipc.OpControlStatus})).Control.VM {
+		if !v.Managed || v.Resumes != (v.Name == "alice") {
+			t.Errorf("%+v", v)
+		}
+	}
 	if d.Controls.TrafficBlocked(2000) {
 		t.Fatal("blocked unrelated user")
 	}

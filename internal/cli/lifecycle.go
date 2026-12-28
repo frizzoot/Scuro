@@ -295,12 +295,22 @@ func cloneCmd(args []string, stdout, stderr io.Writer) int {
 	hostname := fs.String("hostname", "", "the copy's hostname (default: made from the label)")
 	project := fs.String("project", "", "add the copy to this project by name or path (default: no project)")
 	start := fs.Bool("start", false, "start the copy at once")
+	definition := fs.String("definition", "", "copy only this saved definition, as ps -a -json reports it")
+	base := fs.String("base", "", "save the copy only when it is still what -dry-run showed with this base")
+	dryRun := fs.Bool("dry-run", false, "show the copy and whether it can start, and save nothing")
 	asJSON := fs.Bool("json", false, "write the result as JSON")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 2 {
+	// An empty value would be a request without the check that was asked for.
+	// An older daemon ignores a base, but it refuses a definition.
+	if fs.NArg() != 2 || (flagGiven(fs, "definition") && *definition == "") ||
+		(flagGiven(fs, "base") && (*base == "" || *definition == "" || *hostname == "" || *dryRun)) {
 		fmt.Fprint(stderr, cloneUsage)
+		return 2
+	}
+	if *dryRun && *project != "" {
+		term.UIErr(stderr, "-dry-run does not check a project", "Leave out -project")
 		return 2
 	}
 	src, label := fs.Arg(0), fs.Arg(1)
@@ -310,8 +320,11 @@ func cloneCmd(args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, msg, hint)
 		return 1
 	}
-	req := helperipc.Request{Op: helperipc.OpClone, Name: src, NewName: dst, Label: label, Image: *image}
+	req := helperipc.Request{Op: helperipc.OpClone, Name: src, NewName: dst, Label: label, Image: *image, ExpectedDefinition: *definition, ApplyBase: *base}
 	result := map[string]any{"action": "clone", "name": dst, "label": label, "source": src}
+	if *dryRun {
+		return cloneDryRun(req, *start, result, *asJSON, stdout, stderr)
+	}
 	saved := func() {
 		if *asJSON {
 			return
@@ -321,10 +334,10 @@ func cloneCmd(args []string, stdout, stderr io.Writer) int {
 		term.UINote(stdout, "The copy has the policy and the image. It has no memory and no disk")
 	}
 	done := []string{stepSave}
-	var definition string
+	var copied string
 	save := func() bool {
 		resp, ok := lifecycleCall(req, stderr)
-		definition = app.SavedDefinition(resp, dst)
+		copied = app.SavedDefinition(resp, dst)
 		return ok
 	}
 	if *project != "" {
@@ -346,11 +359,11 @@ func cloneCmd(args []string, stdout, stderr io.Writer) int {
 	} else {
 		saved()
 	}
-	if definition != "" {
-		result["definition"] = definition
+	if copied != "" {
+		result["definition"] = copied
 	}
 	if *start {
-		resp, outcome := bootSaved(dst, definition, stderr)
+		resp, outcome := bootSaved(dst, copied, stderr)
 		if resp == nil {
 			return partialResult(stdout, stderr, *asJSON, result, outcome, done, stepStart, *project)
 		}
@@ -368,6 +381,64 @@ func cloneCmd(args []string, stdout, stderr io.Writer) int {
 		return writeJSONObject(stdout, stderr, result)
 	}
 	return 0
+}
+
+// cloneDryRun shows the copy that req would save, and its first start.
+func cloneDryRun(req helperipc.Request, start bool, result map[string]any, asJSON bool, stdout, stderr io.Writer) int {
+	req.Op = helperipc.OpClonePlan
+	resp, err := app.DaemonCall(req)
+	switch {
+	case err != nil:
+		app.DaemonUnreachable(stderr, err)
+		return 1
+	case helperipc.IsOldDaemon(req.Op, resp.Error):
+		term.UIErr(stderr, "The running Scuro service is older than this command and cannot preview a clone",
+			"Stop the VMs, then restart the services: "+restartServices)
+		return 1
+	case resp.Error != "":
+		term.UIErr(stderr, resp.Error, opHint(req, resp.Error))
+		return 1
+	case resp.ClonePlan == nil:
+		term.UIErr(stderr, "The daemon sent no preview of the copy")
+		return 1
+	}
+	c := resp.ClonePlan
+	p, err := policy.Parse([]byte(c.Policy))
+	if err != nil {
+		term.UIErr(stderr, term.ErrText(err))
+		return 1
+	}
+	plan, ok := createPlan(helperipc.Request{Op: helperipc.OpStartPlan, Policy: c.Policy, Image: c.Image}, stderr)
+	if !ok {
+		return 1
+	}
+	if asJSON {
+		result["dry_run"], result["policy"], result["plan"] = true, p, plan
+		result["name"], result["label"], result["source"], result["source_definition"] = c.Name, c.Label, c.Source, c.SourceDefinition
+		result["image"], result["login_keys"], result["rules_differ"], result["base"] = c.Image, c.LoginKeys, c.RulesDiffer, c.Base
+		if start {
+			result["start"] = true
+		}
+		if rc := writeJSONObject(stdout, stderr, result); rc != 0 {
+			return rc
+		}
+	} else {
+		io.WriteString(stdout, ShowPolicy(p))
+		fmt.Fprintf(stdout, "Copy of %s\n", term.Clean(c.Source))
+		keys := "None"
+		if c.LoginKeys > 0 {
+			keys = fmt.Sprintf("%d copied. Who has one of these SSH keys can log in to the copy", c.LoginKeys)
+		}
+		rows := [][2]string{{"Label", term.Clean(c.Label)}, {"Hostname", c.Name}, {"Login Keys", keys}, {"Storage", "New. No memory, vault or disk is copied"}}
+		if start {
+			rows = append(rows, [2]string{"Start", "At once"})
+		}
+		term.UIRows(stdout, append(rows, app.StartPlanRows(plan)...)...)
+	}
+	if c.RulesDiffer {
+		term.UIWarn(stderr, "%s runs with other rules than its saved ones. The copy gets the saved ones", c.Source)
+	}
+	return capacityResult(plan, start, stderr)
 }
 
 var renameUsage = SynopsisOf("rename")

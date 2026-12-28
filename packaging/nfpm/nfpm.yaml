@@ -23,6 +23,7 @@ depends:
   - swtpm
   - cryptsetup-bin
   - e2fsprogs
+  - erofs-utils
   - openssh-client
   - kmod
   - util-linux
@@ -46,6 +47,7 @@ overrides:
       - swtpm
       - veritysetup
       - e2fsprogs
+      - erofs-utils
       - openssh-clients
       - kmod
       - util-linux
@@ -58,6 +60,7 @@ overrides:
       - swtpm
       - cryptsetup
       - e2fsprogs
+      - erofs-utils
       - openssh
       - kmod
       - util-linux

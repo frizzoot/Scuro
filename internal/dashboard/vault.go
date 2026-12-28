@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -282,8 +283,8 @@ func runVaultAction(a app.DashAction) (*helperipc.Response, error) {
 		if len(a.Argv) != 3 {
 			return nil, errors.New("invalid backup arguments")
 		}
-		fingerprint, err := app.BackupVaultFile(a.Argv[0], a.Argv[1], a.Argv[2])
-		return &helperipc.Response{Log: "Public recovery key fingerprint " + fingerprint}, err
+		saved, err := app.BackupVaultFile(context.Background(), app.VaultBackup{Name: a.Argv[0], RecipientFile: a.Argv[1], File: a.Argv[2]})
+		return &helperipc.Response{Log: "Public recovery key fingerprint " + saved.Fingerprint}, err
 	case opVaultRestore:
 		if len(a.Argv) != 3 {
 			return nil, errors.New("invalid restore arguments")

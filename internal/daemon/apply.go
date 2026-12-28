@@ -141,6 +141,37 @@ func sameRules(a, b *policy.Policy) bool {
 	return ca.Hash() == cb.Hash()
 }
 
+// savedDelta is what a save changes in the policy for the next start.
+type savedDelta struct {
+	differs     bool // the next start gets other rules than before
+	changes     []string
+	onlyRemoves bool // established: it takes access away and adds none
+}
+
+// savedChange compares the policy that is saved now with the one to keep. It
+// never compares with the live policy: the two may be alike while the save adds
+// access. now is "" when there is no saved policy to change.
+func savedChange(now, keep string) savedDelta {
+	if now == "" || now == keep {
+		return savedDelta{}
+	}
+	from, err := policy.Parse([]byte(now))
+	to, kerr := policy.Parse([]byte(keep))
+	if err != nil || kerr != nil {
+		return savedDelta{differs: true, changes: []string{"~ saved policy"}}
+	}
+	if sameRules(from, to) {
+		return savedDelta{}
+	}
+	out := savedDelta{differs: true, changes: diffNetwork(&from.Network, &to.Network)}
+	what := changedOutsideNetwork(from, to)
+	if what != "" {
+		out.changes = append(out.changes, "~ "+what)
+	}
+	out.onlyRemoves = what == "" && onlyRemoves(&from.Network, &to.Network)
+	return out
+}
+
 // changedOutsideNetwork names the first top-level policy field other than
 // network that differs, or "" if none does. image.name is not compared (see
 // runtimeImage).
@@ -622,4 +653,99 @@ func (d *Daemon) checkSavedPolicy(uid int, p *policy.Policy, text, base string) 
 		return "", fmt.Errorf("the saved copy sent for %s changes %s. Nothing was changed", p.Name, f)
 	}
 	return text, nil
+}
+
+// applyRequest answers OpApply. Call with d.mu held.
+func (d *Daemon) applyRequest(uid int, req helperipc.Request) helperipc.Response {
+	fail := func(err error) helperipc.Response { return helperipc.Response{Error: err.Error()} }
+	p, err := policy.Parse([]byte(req.Policy))
+	if err != nil {
+		return fail(err)
+	}
+	// The policy names the VM it changes. A caller that also names the
+	// VM it chose gets a refusal when the two differ, never a change to
+	// another VM.
+	if req.Name != "" && req.Name != p.Name {
+		return fail(fmt.Errorf("the policy sent is for %s, not for the selected VM %s. Nothing was changed", p.Name, req.Name))
+	}
+	// A stop or restart in progress holds the definition it read. A change
+	// now could be undone by the restart, so it waits for the stop to end.
+	if !req.DryRun && d.hostStops[p.Name] != 0 {
+		return fail(fmt.Errorf("%s has a stop or restart in progress. Nothing was changed. Apply again after it finishes", p.Name))
+	}
+	// The saved copy of a running VM whose saved rules differ: the
+	// caller made the same change to it, so other differences stay.
+	var savedText string
+	if req.SavedPolicy != "" {
+		text, err := d.checkSavedPolicy(uid, p, req.SavedPolicy, req.SavedBase)
+		if err != nil {
+			return fail(err)
+		}
+		savedText = text
+	}
+	// A stopped saved VM keeps the new policy for its next start.
+	if _, running := d.VMs.ByName(p.Name); !running {
+		if _, saved := d.saved().Get(p.Name); saved {
+			res, summary, err := d.applySaved(uid, p, req.Policy, req.DryRun, req.ApplyBase)
+			if err != nil {
+				return fail(err)
+			}
+			return helperipc.Response{Log: summary, Apply: &res}
+		}
+	}
+	owner := -1 // of the running VM; apply refuses when there is none
+	if v, running := d.VMs.ByName(p.Name); running {
+		owner = v.Owner
+	}
+	res, summary, err := d.apply(uid, p, req.DryRun, req.ApplyBase)
+	if err != nil {
+		resp := fail(err)
+		var change livePolicyChangeError
+		if errors.As(err, &change) {
+			resp.Apply = &helperipc.ApplyResult{RequiresStop: true}
+		}
+		return resp
+	}
+	// Keep the rules in force for the next start of this VM, or the
+	// saved copy with the same change.
+	keep := req.Policy
+	if savedText != "" {
+		keep = savedText
+	}
+	saving := savedChange(d.savedPolicyText(p.Name, owner), keep)
+	if req.DryRun {
+		// What applying saves for the next start. A live change whose save
+		// failed leaves the saved policy behind, and a grant there is asked
+		// about even when the live rules already have it.
+		if saving.differs {
+			res.SavedDiffers, res.SavedChanges, res.SavedOnlyRemoves = true, saving.changes, saving.onlyRemoves
+			if !saving.onlyRemoves {
+				res.OnlyRemoves = false
+			}
+		}
+		// Whether the change can be saved at all (see the save below).
+		if sv, ok := d.saved().Get(p.Name); !ok || sv.Owner != owner {
+			res.LiveOnly = true
+		}
+		return helperipc.Response{Log: summary, Apply: &res}
+	}
+	if sv, ok := d.saved().Get(p.Name); ok && sv.Owner != owner {
+		// Another user's definition has the name. It stays as it is,
+		// so these rules have nowhere to be saved.
+		d.Log.Warn("applied policy not saved: the saved definition has another owner", "name", p.Name, "owner", owner, "saved_owner", sv.Owner)
+		res.SaveFailed = true
+		summary += "  WARNING: could not save these rules for the next start; the saved definition with this hostname belongs to another user.\n"
+	} else if ok && sv.Policy != keep {
+		sv.Policy, sv.Saved = keep, 0
+		if err := d.saved().Put(sv); err != nil {
+			d.Log.Warn("could not save the applied policy for the next start", "name", sv.Name, "err", err)
+			// The change is live, but a restart would bring back the old
+			// rules, which may be wider. Say so rather than stay quiet.
+			res.SaveFailed = true
+			summary += "  WARNING: could not save these rules for the next start; a restart will use the old ones. Apply again once the problem is fixed.\n"
+		} else {
+			res.SavedChanges = saving.changes
+		}
+	}
+	return helperipc.Response{Log: summary, Apply: &res}
 }

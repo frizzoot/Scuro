@@ -83,13 +83,31 @@ to `scuro pause` or `scuro resume`: if the VM restarted or was replaced, Scuro r
 ### Clone or rename a VM
 
 A clone copies the *definition* (policy and image name), never memory or
-disks, and boots fresh. A clone of a GPU VM uses the same GPU, so only one can run at a time.
+disks, and boots fresh. The copy also accepts the public SSH keys for login that the VM got when it
+was created. `scuro clone -dry-run VM LABEL` shows the copy, its access, the number of these keys and whether it can start, and
+saves nothing. A clone of a GPU VM uses the same GPU, so only one can run at a time.
 Use `scuro clone -project PROJECT VM LABEL` to add the copy to a [project](projects.md).
 Omit `-project` to leave it out of projects. `scuro rename` changes only the label: the VM
 keeps its hostname, address, policy, storage and projects, also while it runs and with a vault
 or imported disk. In a script, add `-definition ID` with the `definition` from
 `scuro ps -a -json`. Scuro then refuses the change if the VM was removed and created again
 under the same hostname. `scuro start` takes `-definition ID` too, also for a VM that never ran. `scuro rm` removes a VM from its projects.
+
+To save exactly the copy that a preview showed, take three values from `scuro clone -dry-run -json web "Web copy"`:
+
+| In the preview | Option of the clone |
+| --- | --- |
+| `source_definition` | `-definition` |
+| `name` | `-hostname` |
+| `base` | `-base` |
+
+```sh
+scuro clone -definition SOURCE_DEFINITION -hostname web-copy -base BASE web "Web copy"
+```
+
+`-base` needs the other two. Use the same label, and the same `-image` if you gave one. The clone is refused when the
+VM, its policy, its keys or the settings of the copy changed since the preview. The free resources of the host and the
+installed build of the image are not part of this check. They can change before the copy starts.
 
 ### Saved policies and saved VMs
 
@@ -313,6 +331,14 @@ In a script, use `-json`, and `-instance ID` to read one boot only. Each event a
 | `request_refused` | `policy_changed` | Policy changed | The rule was removed while the connection was open |
 | `request_refused` | `request_limit` | Too many requests | See `network.inspect_requests_per_minute` |
 | `request_refused` | `request_not_allowed` | Request not allowed | Such as a GET with a body, or a `Host` header for another site |
+
+To allow a refused site, add read-only access for it. The program can then use GET, HEAD and OPTIONS:
+
+```
+scuro policy apply -allow-read files.example.org:443 NAME
+```
+
+`git clone` over HTTPS and most APIs need full access. See [Add one site](policy.md#add-one-site).
 
 ### Check the host inventory
 

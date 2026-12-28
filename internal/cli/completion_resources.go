@@ -14,6 +14,18 @@ import (
 	"scuro/internal/policy"
 )
 
+// specNames are the folders with an image recipe in root.
+func specNames(root string) []string {
+	var names []string
+	specs, _ := filepath.Glob(filepath.Join(root, "images", "*", "spec.json"))
+	for _, s := range specs {
+		if name := filepath.Base(filepath.Dir(s)); helperipc.ValidImageName(name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func completionResources(kind string, state completionState) []string {
 	var req helperipc.Request
 	switch kind {
@@ -29,16 +41,12 @@ func completionResources(kind string, state completionState) []string {
 	case "build-spec":
 		root, err := findSourceRoot(state.options["root"])
 		if err != nil {
-			return nil
-		}
-		var names []string
-		specs, _ := filepath.Glob(filepath.Join(root, "images", "*", "spec.json"))
-		for _, s := range specs {
-			if name := filepath.Base(filepath.Dir(s)); helperipc.ValidImageName(name) {
-				names = append(names, name)
+			if state.options["root"] != "" {
+				return nil
 			}
+			root = packageDir // for a preview
 		}
-		return names
+		return specNames(root)
 	case "volume":
 		var names []string
 		for _, name := range volumeNames(helperipc.DefaultVolumesDir) {

@@ -240,7 +240,12 @@ scuro vault verify -identity vault-backup-keys/identity.key project.scuro-vault
 ```
 
 If the vault backup is saved but the image build is not, the command says so and exits with
-status 1. Treat that backup as incomplete until `scuro vault image` has saved the build.
+status 1. The backup opens only with that build, so solve the problem and make a new backup.
+Ctrl-C during the backup leaves no backup file.
+
+For a script, `-json` prints what was saved, with the ID of the vault. `-id VAULT_ID` refuses the
+backup when the vault of that name is another one, for example after a removal. `scuro vault ls -json`
+has the IDs.
 
 **On the replacement host.** Install Scuro and the image signing public key. Copy the backup, the
 `.image` file, `project.json` and the private recovery key. Then restore, and read the name of
