@@ -1,12 +1,16 @@
 #!/bin/sh
 # Run the hardware flows of the pre-release gate and report pass or fail for each.
 #
-#   sh tools/check/hardware-check.sh [-install] [-backup] [-gpu [-card ADDR]]
+#   sh tools/check/hardware-check.sh [-install] [-backup] [-host] [-gpu [-card ADDR]]
 #
 #   -install    run packaging/install.sh from this checkout first
-#   -backup     also back up the test VM's vault, check the backup, remove the
-#               vault, restore it, and start the VM again (needs room for one
-#               more copy of the vault)
+#   -backup     also back up the test VM's vault with its image build, check the
+#               backup, remove the vault, restore it, and start the VM again
+#               (needs room for one more copy of the vault, and for the image)
+#   -host       also check what works for the whole host: the limits for all
+#               VMs, the network block, the pause, and a rule that only the
+#               running VM has. It needs sudo, no other running VM, and a host
+#               without limits. It sets everything back
 #   -gpu        also hand one graphics card to Scuro, start the Debian image
 #               under the debian-gpu policy with nvidia-smi, and give that card
 #               back (needs `scuro gpu setup` done, 20 GiB of room for the VM's
@@ -33,12 +37,13 @@ ROOT=$(cd "$HERE/../.." && pwd)
 # shellcheck source=../packaging/ui.sh
 . "$ROOT/packaging/ui.sh"
 
-usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
-DO_INSTALL=0 DO_BACKUP=0 DO_GPU=0 CARD=""
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
+DO_INSTALL=0 DO_BACKUP=0 DO_GPU=0 DO_HOST=0 CARD=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -install) DO_INSTALL=1 ;;
     -backup) DO_BACKUP=1 ;;
+    -host) DO_HOST=1 ;;
     -gpu) DO_GPU=1 ;;
     -card)
       [ "$#" -ge 2 ] || { usage >&2; exit 2; }
@@ -99,6 +104,11 @@ FAILED=""
 NAMES=""
 GPU_TAKEN=0
 VM=""
+CLONE=""
+LIMITED=0
+CONTROLLED=0
+HELD=0
+SUDO_PID=""
 GPUVM=""
 MARKER=scuro-hardware-check-$$
 VM_UP=0
@@ -262,12 +272,39 @@ card_with_host() {
 
 # remove_backup: the backup is as large as the vault, and /tmp can be in memory.
 # Without this, a few runs fill it. The log and the report stay.
-remove_backup() { rm -f "$WORK/vault.scuro-vault" "$WORK"/.scuro-vault-backup-*; }
+remove_backup() { rm -f "$WORK/vault.scuro-vault" "$WORK/vault.scuro-vault.image" "$WORK"/.scuro-vault-backup-*; }
+
+# host_back: undo what the checks of the whole host changed.
+host_back() {
+  back=0
+  if [ "$HELD" -eq 1 ]; then
+    if sudo -n chattr -i "$SAVED/$VM.json"; then HELD=0; else
+      echo "Run: sudo chattr -i $SAVED/$VM.json"
+      back=1
+    fi
+  fi
+  if [ "$LIMITED" -eq 1 ]; then
+    if scuro limits clear; then LIMITED=0; else
+      echo "Run: scuro limits clear"
+      back=1
+    fi
+  fi
+  if [ "$CONTROLLED" -eq 1 ]; then
+    if scuro control vms resume -y && scuro control network restore -y; then CONTROLLED=0; else
+      echo "Run: scuro control vms resume, then scuro control network restore"
+      back=1
+    fi
+  fi
+  [ -z "$SUDO_PID" ] || kill "$SUDO_PID" 2>/dev/null
+  SUDO_PID=""
+  return "$back"
+}
 
 cleanup() {
   trap - EXIT INT TERM HUP
   left=0
   remove_backup || left=1
+  host_back || left=1
   for name in $NAMES; do
     if ! stop_owned "$name"; then
       echo "Could not stop the recorded instance of $name. Retained its resources"
@@ -289,6 +326,11 @@ cleanup() {
       fi
     fi
   done
+  if [ -e "$WORK/definition-$CLONE" ] && ! scuro rm -y -definition "$(cat "$WORK/definition-$CLONE")" "$CLONE"; then
+    echo "Could not remove the copy $CLONE"
+    left=1
+  fi
+  rm -f "$WORK/definition-$CLONE"
   if [ "$GPU_TAKEN" -eq 1 ] && ! scuro gpu give "$CARD"; then
     echo "The card $CARD is still with Scuro. Give it back with scuro gpu give $CARD"
     left=1
@@ -381,7 +423,7 @@ t_start() {
   start_checked "$VM" scuro start -json -instance "$instance" "$VM"
 }
 t_keygen() { scuro vault keygen -dir "$WORK/keys"; }
-t_backup() { scuro vault backup -recipient-file "$WORK/keys/recipient.pub" -o "$WORK/vault.scuro-vault" "$VM"; }
+t_backup() { scuro vault backup -with-image -recipient-file "$WORK/keys/recipient.pub" -o "$WORK/vault.scuro-vault" "$VM" && [ -s "$WORK/vault.scuro-vault.image" ]; }
 t_backup_verify() { scuro vault verify -identity "$WORK/keys/identity.key" "$WORK/vault.scuro-vault"; }
 t_vault_rm() {
   id=$(cat "$WORK/vault-$VM") || return 1
@@ -392,8 +434,155 @@ t_restore() {
   result=$WORK/restore-$VM.json
   scuro vault restore -json -identity "$WORK/keys/identity.key" "$VM" "$WORK/vault.scuro-vault" >"$result" || return 1
   id=$(receipt vault "$VM" "$result") || return 1
-  printf '%s\n' "$id" >"$WORK/vault-$VM" && remove_backup
+  printf '%s\n' "$id" >"$WORK/vault-$VM" || return 1
+  scuro vault image "$VM" "$WORK/vault.scuro-vault.image" && remove_backup
 }
+
+# json_true EXPRESSION FILE: the Python EXPRESSION is true for the reply d.
+json_true() {
+  python3 - "$1" "$2" <<'PY_JSON'
+import json, sys
+
+with open(sys.argv[2]) as f:
+    d = json.load(f)
+print(json.dumps(d))
+sys.exit(0 if eval(sys.argv[1], {"d": d}) else 1)
+PY_JSON
+}
+
+# t_activity KIND HOST: the network activity has HOST with this result.
+t_activity() {
+  scuro net activity -json "$VM" >"$WORK/activity.json" &&
+    json_true "any(e['host'] == '$2' and e['port'] == 443 and e['kind'] == '$1' for e in d['entries'])" "$WORK/activity.json"
+}
+
+# One read-only rule. Without a terminal and without -y, nothing may change.
+t_read_asks() {
+  if scuro policy apply -allow-read "$DEST:443" "$VM"; then
+    echo "The rule was added without a question"
+    return 1
+  fi
+  echo "Refused without a confirmation, as expected"
+}
+t_read_add() { scuro policy apply -y -allow-read "$DEST:443" "$VM"; }
+# With the rule in both policies, there is nothing left to add.
+t_read_both() {
+  if out=$(scuro policy apply -dry-run -allow-read "$DEST:443" "$VM" 2>&1); then
+    printf '%s\n' "$out"
+    return 1
+  fi
+  printf '%s\n' "$out"
+  printf '%s\n' "$out" | grep -Fq "may already read"
+}
+
+# A copy of the VM, saved exactly as its preview showed it.
+t_clone() {
+  CLONE=$(new_name hwcheck-copy) || { CLONE=""; echo "No free name"; return 1; }
+  scuro clone -dry-run -json -hostname "$CLONE" "@$VM" "$CLONE" >"$WORK/clone.json" || return 1
+  json_true "d['dry_run'] and d['name'] == '$CLONE' and d['source'] == '$VM'" "$WORK/clone.json" || return 1
+  if listed "$CLONE"; then
+    echo "The preview saved the copy"
+    return 1
+  fi
+  definition=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["source_definition"])' "$WORK/clone.json") &&
+    base=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["base"])' "$WORK/clone.json") || return 1
+  if scuro clone -definition "$definition" -hostname "$CLONE" -base "$(printf '%064d' 0)" "@$VM" "$CLONE"; then
+    echo "A copy with another base was saved"
+    return 1
+  fi
+  scuro clone -json -definition "$definition" -hostname "$CLONE" -base "$base" "@$VM" "$CLONE" >"$WORK/clone.json" || return 1
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["definition"])' "$WORK/clone.json" >"$WORK/definition-$CLONE"
+}
+
+# The checks of the whole host (-host).
+SAVED=/var/lib/scuro-daemon
+t_host_ready() {
+  scuro limits show -json >"$WORK/limits.json" || return 1
+  json_true "d['vcpu_limit'] == 0 and d['memory_mib_limit'] == 0 and d['vms'] == 1" "$WORK/limits.json" ||
+    { echo "Another VM runs, or this host has limits"; return 1; }
+  scuro control status -json >"$WORK/control.json" || return 1
+  json_true "not (d['network'] or d['vms'] or d['host_network'] or d['host_vms'])" "$WORK/control.json" ||
+    { echo "Networking is blocked or VMs are paused already"; return 1; }
+  sudo -n test -f "$SAVED/$VM.json"
+}
+# With a file that cannot be replaced, the service changes the live rules only.
+t_live_only() {
+  HELD=1
+  sudo -n chattr +i "$SAVED/$VM.json" || return 1
+  t_read_add
+  rc=$?
+  sudo -n chattr -i "$SAVED/$VM.json" && HELD=0 || return 1
+  [ "$rc" -eq 0 ] || return 0
+  echo "The change was reported as saved"
+  return 1
+}
+t_saved_named() {
+  scuro policy apply -dry-run -json -allow-read "$DEST:443" "$VM" >"$WORK/read.json" &&
+    json_true "not d.get('changes') and d['saved_differs'] and any('$DEST' in c for c in d['saved_changes'])" "$WORK/read.json"
+}
+t_block() { CONTROLLED=1; scuro control network block -y; }
+t_restore_network() { scuro control network restore -y && CONTROLLED=0; }
+# The block also ends ssh to the VM. So the VM tries the destination by itself
+# during the block, and the answer is read after it.
+t_try_later() {
+  scuro ssh "$VM" bash -s <<EOF
+rm -f /tmp/during-block
+(
+  sleep 10
+  reply="no reply"
+  if exec 3<>/dev/tcp/127.0.0.1/3128; then
+    printf 'CONNECT $DEST:443 HTTP/1.1\r\nHost: $DEST:443\r\n\r\n' >&3
+    IFS= read -r -t 10 reply <&3 || reply="no reply"
+  fi
+  printf '%s\n' "\$reply" >/tmp/during-block
+) </dev/null >/dev/null 2>&1 &
+EOF
+}
+t_ssh_blocked() {
+  sleep 25
+  if out=$(scuro ssh "$VM" true 2>&1); then
+    echo "ssh still works"
+    return 1
+  fi
+  printf '%s\n' "$out"
+  printf '%s\n' "$out" | grep -Fq denied
+}
+t_was_blocked() {
+  reply=$(scuro ssh "$VM" cat /tmp/during-block) || return 1
+  printf 'reply: %s\n' "$reply"
+  case "$reply" in ""|'HTTP/1.1 200 '*) return 1 ;; esac
+}
+t_pause() { CONTROLLED=1; scuro control vms pause -y; }
+t_resume() { scuro control vms resume -y && CONTROLLED=0; }
+t_pause_one() { scuro pause "$VM"; }
+t_resume_one() { scuro resume "$VM"; }
+t_paused_counts() {
+  scuro limits show -json >"$WORK/limits.json" || return 1
+  json_true "d['vms'] == 1 and d['vcpus_allocated'] > 0" "$WORK/limits.json" || return 1
+  vcpus=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["vcpus_allocated"])' "$WORK/limits.json") || return 1
+  LIMITED=1
+  scuro limits set -vcpus "$vcpus"
+}
+# start_refused TEXT: the copy does not start, for this reason.
+start_refused() {
+  if start_checked "$CLONE" scuro start -json "$CLONE" >"$WORK/refused" 2>&1; then
+    cat "$WORK/refused"
+    echo "The copy started"
+    return 1
+  fi
+  cat "$WORK/refused"
+  grep -Fiq "$1" "$WORK/refused"
+}
+t_over_limit() { start_refused "over the limits of this host"; }
+t_damaged_limits() {
+  printf 'null\n' | sudo -n tee /etc/scuro/limits.json >/dev/null &&
+    start_refused "no VM can start"
+}
+t_limits_clear() {
+  scuro limits clear && LIMITED=0
+  scuro limits show -json >"$WORK/limits.json" && json_true "d['vcpu_limit'] == 0" "$WORK/limits.json"
+}
+
 t_uninstall_check() { scuro uninstall -check; }
 
 # package_install: scuro came from a distribution package. The package manager
@@ -485,6 +674,13 @@ if ! command -v scuro >/dev/null 2>&1; then
   exit 2
 fi
 
+if [ "$DO_HOST" -eq 1 ]; then
+  sudo -v || exit 2
+  # The first start can take longer than sudo remembers the password.
+  while sleep 60; do sudo -n -v || exit; done </dev/null >/dev/null 2>&1 &
+  SUDO_PID=$!
+fi
+
 step "Host"
 run_check "Scuro reports its version" t_version
 run_check "Doctor finds no missing requirement" t_doctor
@@ -521,6 +717,58 @@ if need "$VM_UP" "The policy change"; then
   fi
   run_check "The original policy applies again" t_policy_back
   run_check "The same destination is refused again" t_denied
+  run_check "The network activity has the refusal" t_activity refused "$DEST"
+  # A read-only site counts as opened when TLS works. The first start of the
+  # VM did that with this one. connect_reply ends before TLS.
+  run_check "The network activity has the opened connection" t_activity opened deb.debian.org
+fi
+
+HOST_READY=0
+if [ "$DO_HOST" -eq 1 ]; then
+  step "Checks of the whole host"
+  if need "$VM_UP" "The checks of the whole host" && run_check "No other VM runs, and no limits or blocks are set" t_host_ready; then
+    HOST_READY=1
+    run_check "A rule that cannot be saved is for the running VM only" t_live_only
+    run_check "The destination opens in the running VM" t_allowed_now
+    run_check "The preview names the access for the next start" t_saved_named
+  fi
+fi
+
+step "One read-only rule"
+if need "$VM_UP" "The rule"; then
+  run_check "The rule needs a confirmation" t_read_asks
+  run_check "The rule is added" t_read_add
+  run_check "The running VM and its next start have the rule" t_read_both
+  run_check "The destination opens" t_allowed_now
+fi
+
+step "Copy of the VM"
+CLONED=0
+if need "$VM_UP" "The copy"; then
+  run_check "A copy is saved as its preview showed it" t_clone && CLONED=1
+fi
+
+if [ "$HOST_READY" -eq 1 ]; then
+  step "Block, pause and limits"
+  run_check "The VM will try the destination during the block" t_try_later
+  run_check "Networking is blocked" t_block
+  run_check "The block also ends ssh to the VM" t_ssh_blocked
+  run_check "Networking is restored" t_restore_network
+  run_check "The destination did not open during the block" t_was_blocked
+  wait_for 30 "The destination opens again" t_allowed_now
+  run_check "All VMs are paused" t_pause
+  run_check "All VMs run again" t_resume
+  wait_for 60 "The destination opens after the pause" t_allowed_now
+  run_check "The VM is paused" t_pause_one
+  run_check "The paused VM counts for the limits" t_paused_counts
+  if need "$CLONED" "The refused starts"; then
+    run_check "A start over the limit is refused" t_over_limit
+    run_check "A damaged limits file refuses each start" t_damaged_limits
+  fi
+  run_check "The limits are removed" t_limits_clear
+  run_check "The VM runs again" t_resume_one
+  wait_for 60 "ssh answers after the pause" ssh_answers "$VM"
+  run_check "The host is as before" host_back
 fi
 
 step "Vault across a restart"
@@ -538,6 +786,7 @@ if need "$VM_UP" "The vault checks"; then
   fi
   if need "$VM_UP" "The file check"; then
     run_check "The file is still in the vault" t_marker_read
+    run_check "The read-only rule is there after the restart" t_allowed_now
   fi
 fi
 
