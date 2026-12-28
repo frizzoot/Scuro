@@ -73,6 +73,7 @@ from the TPM’s quote signature.
 
 - The host runs the TPM, so attestation verifies recorded boot measurements. Later writes to a running guest or its Debian vault are outside the quote. It does not
   prove the host is honest. That needs confidential-computing hardware, which Scuro does not support yet.
-- The workload cannot use the TPM (`/dev/tpm*` belong to root in the guest).
+- The TPM devices (`/dev/tpm*`) belong to guest root. An unprivileged native workload cannot use them.
+  Root in a [Debian machine](debian.md) can use them, but cannot rewrite the boot measurements already recorded.
 - Guest firmware Secure Boot is not used: with QEMU's direct kernel boot, the signed-manifest check is what enforces
   which kernel runs.

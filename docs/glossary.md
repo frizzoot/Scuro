@@ -11,12 +11,13 @@ These terms appear in Scuro commands, policies, and the terminal dashboard.
 | **KVM** | The Linux kernel facility that uses hardware virtualization to isolate VMs. |
 | **QEMU** | The program that runs each Scuro VM in a separate host process. |
 | **Guest** | The operating system running inside a VM |
-| **Native guest** | A guest built by Scuro: Scuro's kernel, the guest agent and a signed, verified root |
-| **Debian machine** | A VM based on the `debian` image. The image installs a writable Debian root filesystem into the vault. |
+| **Native guest** | A VM that uses Scuro's kernel, its guest agent and a verified workload or bootstrap image |
+| **Native workload** | A program running as an unprivileged user, separate from the guest agent, with a verified read-only root |
+| **Debian machine** | A native guest that boots the signed `debian` bootstrap image (`native` tier). Its workload specifies `root: vault`. You can administer the writable system in the encrypted vault with `sudo`. |
 | **Imported VM** | A guest that boots its own kernel and init, with or without the guest agent |
 | **Guest agent** | `scuro-agent`, the Scuro program that runs as PID 1 in a native guest |
 | **AI agent** | A program on the host, such as Claude Code or Codex CLI, that uses a model and can use Scuro tools. |
-| **Workload** | The program an image starts, as an unprivileged user in a native guest |
+| **Workload** | The program the guest agent starts according to the image’s workload description |
 | **Daemon** | The `scuro daemon` service. It runs as the `scuro` user and manages VM state, VM owners, and active policies. |
 | **Policy router** | The part of the daemon that checks the VM policy before it allows a network connection. |
 | **Root helper** | The `scuro-helper` service. It runs as root and prepares VM resources. |
@@ -28,7 +29,7 @@ These terms appear in Scuro commands, policies, and the terminal dashboard.
 | **Public recovery key** | The file `recipient.pub` from the same command. A backup is made for it, and only the matching private recovery key can restore it. The flag `-recipient-file` names it. |
 | **Scratch** | A temporary disk at `/scratch`. Scuro encrypts it by default and discards it after the run. |
 | **Volume** | A signed, read-only data disk (`/models`, `/data`, `/driver`) |
-| **Image** | The signed root filesystem, with its kernel pinned in the manifest |
+| **Image** | The starting files for a VM. A native workload keeps its verified root. A bootstrap image such as `debian` installs a writable system in the vault on first start. |
 | **Kernel** | One of two signed guest kernels, `cpu` and `gpu`. They are not the host's kernel |
 | **vsock** | The Linux socket family for communication between the host and guest. Scuro labels it `vSock` in command output. |
 | **Virtual TPM** | A software device that records boot measurements and can protect a vault key. The host runs it. |

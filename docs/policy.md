@@ -225,12 +225,19 @@ another user can change it, no VM starts until `scuro limits set` with both valu
 
 ## Fields
 
+`image.min_tier` sets the required image trust level. Both a native workload and the
+supplied Debian bootstrap image meet the `native` tier. Debian's workload description
+sets `root: vault` so the installed system stays writable. See [guest profiles](architecture.md#guest-profiles).
+
+`scuro import-oci` builds a signed `native` image from a container archive. The `oci`
+tier describes digest-pinned OCI manifests.
+
 | Field | Rules |
 | --- | --- |
 | `version` | Must be `1`. |
 | `name` | 1-63 chars, `a-z0-9-`, starts with a letter. This is the VM's identity for routes. |
 | `image.name` | Optional. The installed image a new VM made from this policy boots. Leave out to boot the image named like the policy. `scuro gpu setup` and `scuro policy new -image IMAGE` write it, and a new VM's own policy names the image it boots. A VM keeps the image it was made with: a policy applied later does not change it, and `image.name` alone never makes an apply wait for a stop. |
-| `image.min_tier` | `native` (signed UKI + verity), `oci` (digest-pinned) or `fullvm` (hash-pinned). |
+| `image.min_tier` | `native` (signed manifest + dm-verity), `oci` (digest-pinned) or `fullvm` (hash-pinned). |
 | `image.digests` | Exact `sha256:<hex>` pins. For native images, use the hash of the signed manifest bytes. For imported disks, use the hash of the initial raw template. Required unless `min_tier` is `native`. |
 | `image.rollback_protection` | Optional. Leave out for the default (on). `required`: refuse to start if the host has it off, or if the image has no release number. `off_insecure`: this VM may start older builds of its image. See [rollback protection](images.md#rollback-protection). |
 | `image.disk_verify` | Optional, for imported disk images. Leave out for the default (on): the disk is checked against its signed hash when the VM's own copy is made. `off_insecure`: skip that check for this VM (the signature and size are still checked). See [importing](import.md). |

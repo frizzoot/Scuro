@@ -57,7 +57,7 @@ If you grant permission, they can start and use VMs under saved policies.
 - **Peer tunnel.** Connects VMs on paired hosts over SSH when both policies allow the
   connection. Peering is experimental.
 - **Image and kernel manager.** Manages guest kernels and images with hybrid
-  Ed25519 and ML-DSA-65 signatures. Scuro verifies native root filesystems and checks
+  Ed25519 and ML-DSA-65 signatures. Scuro verifies native root and bootstrap images and checks
   release versions at startup.
 - **GPU broker.** Assigns an NVIDIA GPU (GTX 16, RTX 20 or newer) to one VM. Scuro can wipe
   GPU memory on supported configurations.
@@ -74,7 +74,7 @@ before you install.
 ### Install a signed release
 
 Choose a package for your distribution or use the standalone archive. Both include
-the signed CPU kernel, the signed Debian image, and the `debian` policy. [Install a package](docs/getting-started.md#quick-start-from-a-package) ·
+the signed CPU kernel, the signed `debian` bootstrap image, and the `debian` policy. [Install a package](docs/getting-started.md#quick-start-from-a-package) ·
 [Standalone archive](docs/getting-started.md#quick-start-from-the-archive) ·
 [GitHub releases](https://github.com/frizzoot/Scuro/releases)
 
@@ -103,10 +103,11 @@ on the host.
 scuro create -connect Debian
 ```
 
-The first boot installs Debian into the VM’s encrypted vault. This takes several minutes,
-and the latest console message shows while Scuro waits. The supplied policy allows
-downloads from the Debian package sources. Type `exit` to disconnect: the VM keeps running.
-The vault keeps the packages you install and the files you save.
+On first boot, the signed `debian` bootstrap image starts the guest agent. It downloads
+and verifies Debian packages and installs a writable system in the VM’s encrypted vault.
+This takes several minutes and requires access to the Debian package servers. The supplied
+policy allows those downloads. Scuro shows the latest console message while you wait.
+Type `exit` to disconnect. The VM keeps running, and the vault keeps your packages and files.
 
 | Task | Host command | Result |
 | --- | --- | --- |
@@ -143,6 +144,11 @@ credentials and data. The root helper checks the VM’s policy and verifies sign
 files before startup. KVM isolates each VM, and the QEMU sandbox limits what its process
 can access on the host. The policy router enforces network rules for guests with the
 Scuro guest agent.
+
+The supplied Debian machine gives you root access through `sudo` inside the VM. KVM and
+the policy router still isolate it. For a verified, read-only root and an unprivileged
+workload, build a workload image such as `base` or `workbench`, or use `scuro import-oci`.
+[Compare guest profiles](docs/architecture.md#guest-profiles)
 
 ### Post-quantum protections
 

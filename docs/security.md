@@ -30,18 +30,28 @@ and [Release verification](release.md#verify-the-release-tag).
 
 ## What a guest cannot do
 
-These checks describe the default native workload profile. Debian vault-root
-machines and imported disks have different boundaries. See
+These checks describe the default native workload profile. The supplied Debian
+machine and imported disks have different boundaries. See
 [guest profiles](architecture.md#guest-profiles).
 
 | It cannot | Because |
 |---|---|
 | Reach the network except through the policy router | There is no network card. The only path is vsock to the policy router, which applies the policy ([policy](policy.md)) |
 | Reach the host's own services | The host's addresses are closed unless both the policy and the host firewall allow a port ([host access](host-access.md)) |
-| Take over its own channel identity | The policy router pins the first key a VM presents and refuses a second one ([channels](channels.md)) |
+| Replace the enrolled channel key | The policy router pins the first key a VM presents and refuses a different one ([channels](channels.md)) |
 | Read credentials used for router-side HTTPS swaps | The workload gets a placeholder. The policy router substitutes the value for the configured destination over verified TLS. VM-to-VM swaps can supply the real credential to the caller's agent. Rules with `verify: true` give it to the receiving workload ([secrets](secrets.md)) |
-| Read the TPM, scratch key or vault key | They belong to the guest agent, and the workload runs as another user ([boot trust](boot-trust.md), [storage](storage.md)) |
+| Read the TPM, scratch key or vault key | The unprivileged workload has no access to the TPM device or to the disk keys in the guest kernel ([boot trust](boot-trust.md), [storage](storage.md)) |
 | Skip the memory wipe or the hardening | The guest agent applies them before the workload runs ([hardening](hardening.md), [GPUs](gpu.md#memory-wipe)) |
+
+The [Debian machine](debian.md) keeps KVM isolation, the QEMU sandbox, the host firewall
+and policy routing, including HTTPS credential swap on the host. Its guest kernel also
+locks module loading.
+
+In the [security diagram](https://scuro.io/#security-enforcement), B5 separates an
+unprivileged native workload from `scuro-agent`. In Debian, guest root can use the TPM,
+access the mounted scratch disk and vault, and read channel keys in the guest agent's
+memory. The guest agent clears its copies of the disk keys after it sets up encryption. Pinning the channel key
+prevents replacement but cannot keep the existing key secret from guest root.
 
 ## What the router sees
 
@@ -137,7 +147,7 @@ At startup, it logs a warning for each enabled setting. A policy can require a p
 | `gpu.vram_wipe: off_insecure`, helper `-insecure-no-vram-wipe` | GPU memory left for the next user |
 | `resources.scratch_encryption: off_insecure`, helper `-insecure-no-scratch-encryption` | A plain scratch disk |
 | `resources.vault_seal: off_insecure` | An unencrypted vault |
-| `boot.tpm: off`, helper `-insecure-no-vtpm` | No measured boot |
+| `boot.tpm: off_insecure`, helper `-insecure-no-vtpm` | No measured boot |
 | helper `-insecure-no-qemu-sandbox` | QEMU without its namespaces |
 | daemon `-insecure-no-vm-owners` | Any allowed user can manage any VM |
 

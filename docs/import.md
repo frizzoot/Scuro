@@ -22,8 +22,12 @@ scuro policy show py
 scuro create -start -from py Python
 ```
 
-The result is a normal Scuro image. The application runs as an unprivileged user in its own microVM, and its network
-access follows its policy. Nothing from the container runs on your host during the import. The image must have an
+`scuro import-oci` builds a signed [native workload](architecture.md#guest-profiles) image.
+The root filesystem is verified and read-only. `scuro-agent` runs as PID 1 and starts the
+application as an unprivileged user. Container root maps to `1000:1000`. The VM's policy
+controls network access.
+
+Nothing from the container runs on your host during the import. The image must have an
 entrypoint or command: this example starts Python's default command, and importing does not add your own application.
 
 What you need:

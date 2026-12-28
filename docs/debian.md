@@ -2,7 +2,7 @@
 
 The Debian machine is a Debian VM with an encrypted vault. Connect to it over SSH. Use `apt` to install packages inside the guest. The vault keeps installed packages and files between runs. Scuro manages the VM, policy, and vault.
 
-The [distribution packages](getting-started.md#quick-start-from-a-package) and [standalone archive](getting-started.md#quick-start-from-the-archive) include the signed Debian image and its policy. The [source installer](getting-started.md#quick-start-from-source) builds the image locally. Use an SSH key on the host. If you need a key, run `ssh-keygen -t ed25519`.
+The [distribution packages](getting-started.md#quick-start-from-a-package) and [standalone archive](getting-started.md#quick-start-from-the-archive) include the signed `debian` bootstrap image and its policy. The [source installer](getting-started.md#quick-start-from-source) builds the image locally. Use an SSH key on the host. If you need a key, run `ssh-keygen -t ed25519`.
 
 ```sh
 scuro create -connect Debian
@@ -103,10 +103,21 @@ See [storage](storage.md).
 
 ## What this machine is not
 
-Its isolation comes from the VM: no network card, a policy-enforcing router, an encrypted disk and a hardened guest
-kernel. Inside, it is an ordinary Debian machine and you are root (through `sudo`), so unlike the workload images it
-has no seccomp filter or dropped privileges around your programs. Treat it like a normal computer that is shut inside
-the VM.
+The signed `debian` bootstrap image is in the `native` tier. Scuro uses dm-verity
+to verify the bootstrap filesystem. The guest agent loads permitted modules and sets `kernel.modules_disabled=1`
+before switching to the writable root in the encrypted vault. With a virtual TPM, boot
+measurements cover the kernel, guest agent and bootstrap before `sshd` starts. A quote does
+not attest to the current contents of the vault.
+
+KVM isolates the VM. The host runs QEMU under a dedicated user in a sandbox with namespaces
+and seccomp. The VM has no virtual network card. The policy router mediates traffic, and
+the host firewall still applies. The router can supply HTTPS credentials on the host.
+
+Inside Debian you can become root with `sudo`. Scuro does not apply the native workload's
+user restrictions, empty capability sets or `no_new_privs` to your programs. Guest root
+can access the TPM device and the guest agent's memory, including keys. For this reason the
+guest agent rejects caller-side VM-to-VM credential swap. Choose a [native workload](architecture.md#guest-profiles)
+when the program must be isolated from the guest agent.
 
 If the policy enables `network.host_exec`, `scuro exec` administers this system as root and `scuro cp` can transfer
 its files through the guest agent. Keep that setting off if access should go through SSH accounts instead. Attached

@@ -2,6 +2,11 @@
 
 In an HTTPS credential swap, Scuro keeps the credential on the host. The workload receives a placeholder at startup. The policy router sends the credential to the specified destination after it verifies TLS. A VM-to-VM credential swap can give the credential to the calling guest agent. A verification rule can give it to the receiving workload.
 
+The [Debian machine](debian.md) supports HTTPS credential swap on the host.
+Only a native workload can make a VM-to-VM call with credential swap.
+Imported disk VMs (`fullvm`) cannot use `network.secrets`, even with the guest agent installed.
+[Compare guest profiles](architecture.md#guest-profiles)
+
 ## Store a secret
 
 The value is read from a hidden prompt or from standard input, never from the command line.
@@ -152,8 +157,7 @@ system allows it, which is best effort. Only plain HTTP requests are swapped. Th
 header value is replaced. The `Host` header of every request must name the VM the
 connection goes to (`model-server.scuro`, with or without the port). On a port from
 `network.local_ports`, `127.0.0.1` and `localhost` are accepted too. The guest agent refuses any other
-name and closes the connection. Imported VMs need the guest agent for this feature. Rotating the
-secret needs a restart of the VMs involved.
+name and closes the connection. Restart the VMs involved after rotating the secret.
 
 ## What the router does to responses
 
