@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -426,6 +427,26 @@ func TestSecrets(t *testing.T) {
 		if _, err := Parse([]byte(with(s))); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// The service keeps policies as JSON and reads them again, so what it writes
+// must be a policy too. That has no null.
+func TestEncodedPolicyParses(t *testing.T) {
+	p, err := Parse([]byte(strings.Replace(valid, `"network": {`, `"network": {"secrets": [{"name":"llm","env":"LLAMA_API_KEY","verify":true}],`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Parse(text)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	if again.Hash() != p.Hash() {
+		t.Error("another hash")
 	}
 }
 

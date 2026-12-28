@@ -28,6 +28,11 @@
   requests that Scuro cannot read are listed too.
 - The log of the service has a fixed word in `cause` for each connection that did not open,
   such as `port_not_in_rule` or `connect_failed`.
+- A VM that checks a key itself (`verify` in its policy) keeps its connection to Scuro when
+  the service restarts. Before, Scuro could not read back the policy of such a running VM,
+  and `scuro policy show` wrote a policy that Scuro refused.
+- `scuro policy apply -json` always has `live_only`. When true, the change was not saved for
+  the next start.
 
 ## v0.1.0-alpha.2
 

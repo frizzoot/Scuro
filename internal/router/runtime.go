@@ -142,7 +142,10 @@ func RestoreRuntime(info helperipc.VMInfo, data []byte) (*VM, bool, bool, error)
 	if s.Version != 2 {
 		return fail("unsupported VM runtime record")
 	}
-	p, err := policy.Parse(s.Policy)
+	// Up to v0.1.0-alpha.2, the record of a verify secret had these empty
+	// fields, which are not valid in a policy.
+	text := bytes.ReplaceAll(s.Policy, []byte(`"hosts":null,"header":"",`), nil)
+	p, err := policy.Parse(text)
 	if err != nil || p.Name != info.Name {
 		return fail("runtime policy does not match the live VM")
 	}

@@ -198,6 +198,28 @@ func TestRuntimeRejectsMalformedAndIncompleteRecoveryState(t *testing.T) {
 	}
 }
 
+// A VM that checks a key itself has a secret without hosts. Its record can also
+// come from an older service, which wrote that as null.
+func TestRuntimeRestoresVerifySecret(t *testing.T) {
+	doc := strings.Replace(agentPolicy, `"network":{`, `"network":{"secrets":[{"name":"llm","env":"LLAMA_API_KEY","verify":true}],`, 1)
+	v := &VM{Name: "agent", CID: 3, Policy: mustPolicy(t, doc)}
+	data := *captureRuntime(t, v)
+	const now, before = `"env":"LLAMA_API_KEY","verify":true`, `"env":"LLAMA_API_KEY","hosts":null,"header":"","verify":true`
+	old := bytes.Replace(data, []byte(now), []byte(before), 1)
+	if bytes.Equal(old, data) {
+		t.Fatalf("no such rule in %s", data)
+	}
+	for _, record := range [][]byte{data, old} {
+		r, _, _, err := RestoreRuntime(runtimeInfo(v), record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := r.Pol().Network.Secrets; len(s) != 1 || !s[0].Verify {
+			t.Errorf("%+v", s)
+		}
+	}
+}
+
 func TestRecoveredBudgetsAndRatesNeverGainARefill(t *testing.T) {
 	doc := strings.Replace(agentPolicy, `"network":{`, `"network":{"byte_budget":{"upload_mib":1,"per_destination":true},`, 1)
 	v := &VM{Name: "agent", CID: 3, Policy: mustPolicy(t, doc)}

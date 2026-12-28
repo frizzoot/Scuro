@@ -784,8 +784,8 @@ type ApplyResult struct {
 	// too, so a live restriction never saves a grant unasked.
 	SavedChanges     []string `json:"saved_changes,omitempty"`
 	SavedOnlyRemoves bool     `json:"saved_only_removes,omitempty"`
-	// LiveOnly, in a preview of a running VM: the change cannot be saved for
-	// the next start, because this owner has no saved definition with the
+	// LiveOnly, for a running VM: the change cannot be saved, or was not saved,
+	// for the next start, because this owner has no saved definition with the
 	// hostname. An older daemon does not say so before the apply.
 	LiveOnly bool `json:"live_only,omitempty"`
 	// OnlyRemoves: the daemon established that the change takes access away

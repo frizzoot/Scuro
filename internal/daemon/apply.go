@@ -729,7 +729,9 @@ func (d *Daemon) applyRequest(uid int, req helperipc.Request) helperipc.Response
 		}
 		return helperipc.Response{Log: summary, Apply: &res}
 	}
-	if sv, ok := d.saved().Get(p.Name); ok && sv.Owner != owner {
+	sv, ok := d.saved().Get(p.Name)
+	res.LiveOnly = !ok || sv.Owner != owner
+	if ok && sv.Owner != owner {
 		// Another user's definition has the name. It stays as it is,
 		// so these rules have nowhere to be saved.
 		d.Log.Warn("applied policy not saved: the saved definition has another owner", "name", p.Name, "owner", owner, "saved_owner", sv.Owner)
