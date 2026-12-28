@@ -38,7 +38,7 @@ Every item passes on the release revision, or the candidate is not built.
 3. Two builds of the programs from clean checkouts give the same SHA-256.
 4. Every relative link in `docs/` and `README.md` resolves.
 5. `scuro help` and every `-h` fit 80 columns (part of `make check`).
-6. On the reference host, run `sh tools/check/hardware-check.sh -install -backup` as the normal
+6. On the reference host, run `sh tools/check/hardware-check.sh -install -backup -host` as the normal
    user on a host with Python 3. It installs from the checkout and starts a Debian VM under an
    unused name. It checks ssh, both copy directions, a live policy change (one destination
    refused, then opened, then refused again), the vault across a restart, and a vault backup
