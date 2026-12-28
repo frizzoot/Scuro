@@ -128,7 +128,8 @@ func TestLifecycleUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{"stop"}, {"stop", "-t", "0", "x"}, {"stop", "-t", "999", "x"}, {"stop", "a", "b"},
 		{"restart"}, {"pause"}, {"resume", "a", "b"}, {"start"}, {"rm", "-f"},
-		{"clone", "a"}, {"rename", "a"}, {"ps", "x"},
+		{"clone", "a"}, {"clone", "-base", "x", "a", "B"}, {"clone", "-definition", "x", "-base", "y", "a", "B"}, {"clone", "-definition", "", "a", "B"},
+		{"clone", "-dry-run", "-project", "p", "a", "B"}, {"rename", "a"}, {"ps", "x"},
 	} {
 		var out, errb bytes.Buffer
 		if rc := run(args, &out, &errb); rc != 2 {

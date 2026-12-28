@@ -193,7 +193,11 @@ const (
 	// OpClone saves a copy of the saved VM Name as NewName with the label
 	// Label (Image overrides the image). It copies the definition, never
 	// memory or disks.
+	// ExpectedDefinition and ApplyBase bind it to the preview of OpClonePlan.
 	OpClone = "clone"
+	// OpClonePlan takes the fields of OpClone and saves nothing. It is an op of
+	// its own because an older daemon would ignore DryRun and make the copy.
+	OpClonePlan = "clone-plan"
 	// OpCreate saves a new VM definition from Policy and Image without
 	// starting it, labeled Label. The policy's name is the hostname, and it
 	// must be free, as for OpStart.
@@ -703,9 +707,28 @@ type Response struct {
 	ExecCode         string     `json:"exec_code,omitempty"`    // ExecCheck only
 	ForwardCode      string     `json:"forward_code,omitempty"` // OpForwardCheck only
 	StartPlan        *StartPlan `json:"start_plan,omitempty"`
+	ClonePlan        *ClonePlan `json:"clone_plan,omitempty"` // OpClonePlan only
 	// Apply answers OpApply with the typed result; Log keeps the same
 	// outcome in words for the CLI.
 	Apply *ApplyResult `json:"apply,omitempty"`
+}
+
+// ClonePlan is what a clone would save. Memory, vault and disk are never copied.
+type ClonePlan struct {
+	Source           string `json:"source"`
+	SourceDefinition string `json:"source_definition"`
+	Name             string `json:"name"` // the hostname of the copy
+	Label            string `json:"label"`
+	Image            string `json:"image"`
+	Policy           string `json:"policy"` // the whole policy of the copy, as text
+	// LoginKeys counts the public SSH keys that the copy accepts, because the
+	// source does.
+	LoginKeys int `json:"login_keys"`
+	// RulesDiffer: the source runs with other rules than its saved ones. The
+	// copy gets the saved ones.
+	RulesDiffer bool `json:"rules_differ"`
+	// Base names all of this. Send it back as Request.ApplyBase.
+	Base string `json:"base"`
 }
 
 // HostLimits answers OpLimits. A limit of 0 means that there is none. The sums

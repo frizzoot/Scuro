@@ -169,6 +169,7 @@ func OpBusy(req helperipc.Request) string {
 		helperipc.OpPause:         "Pausing",
 		helperipc.OpResume:        "Resuming",
 		helperipc.OpClone:         "Cloning",
+		helperipc.OpClonePlan:     "Checking the copy of",
 		helperipc.OpCreate:        "Saving the new VM",
 		helperipc.OpLabel:         "Changing the label of",
 		helperipc.OpHostname:      "Choosing a hostname",

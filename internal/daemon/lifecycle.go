@@ -727,46 +727,85 @@ func (d *Daemon) storageNameFree(name string) error {
 	return nil
 }
 
-// clone saves a copy of a saved VM under a new name, owned by the caller. It
-// copies the policy and the image name, never memory, disks or keys: the
-// clone boots fresh from the signed image like any other VM.
-func (d *Daemon) clone(uid int, req helperipc.Request) helperipc.Response {
-	fail := func(err error) helperipc.Response { return helperipc.Response{Error: err.Error()} }
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// cloneOf is the saved VM that a clone request makes, with the preview of it.
+// It saves nothing. d.mu must be held.
+func (d *Daemon) cloneOf(uid int, req helperipc.Request) (SavedVM, *helperipc.ClonePlan, error) {
+	var none SavedVM
 	src, ok := d.saved().Get(req.Name)
 	if !ok {
-		return fail(fmt.Errorf("%s is not a saved VM", req.Name))
+		return none, nil, fmt.Errorf("%s is not a saved VM", req.Name)
 	}
 	if err := d.canManageSaved(uid, src); err != nil {
-		return fail(err)
+		return none, nil, err
 	}
 	if err := d.canManage(uid, req.Name); err != nil {
-		return fail(err)
+		return none, nil, err
+	}
+	if req.ExpectedDefinition != "" && src.Definition != req.ExpectedDefinition {
+		return none, nil, fmt.Errorf("the saved VM %s was replaced by another definition", req.Name)
 	}
 	label, err := newLabel(req.Label, req.NewName)
 	if err != nil {
-		return fail(err)
+		return none, nil, err
 	}
 	if err := d.nameFree(req.NewName); err != nil {
-		return fail(err)
+		return none, nil, err
 	}
 	text, err := renamePolicy(src.Policy, req.NewName)
 	if err != nil {
-		return fail(err)
+		return none, nil, err
 	}
 	image := src.Image
 	if req.Image != "" {
 		image = req.Image
 	}
 	nv := SavedVM{Name: req.NewName, Label: label, Image: image, Policy: text, Owner: uid, LoginKeys: src.LoginKeys}
+	plan := &helperipc.ClonePlan{Source: src.Name, SourceDefinition: src.Definition, Name: nv.Name, Label: nv.DisplayLabel(),
+		Image: nv.Image, Policy: nv.Policy, LoginKeys: len(nv.LoginKeys),
+		Base: baseHash(append([]string{"clone", src.Definition, strconv.Itoa(src.Owner), src.Policy, nv.Name, nv.Label, nv.Image, strconv.Itoa(uid)}, nv.LoginKeys...)...)}
+	if v, ok := d.VMs.ByName(src.Name); ok && v.Owner == src.Owner {
+		p, err := policy.Parse([]byte(src.Policy))
+		plan.RulesDiffer = err != nil || v.Pol() == nil || !sameRules(p, v.Pol())
+	}
+	return nv, plan, nil
+}
+
+// clonePlan answers OpClonePlan: what a clone would save.
+func (d *Daemon) clonePlan(uid int, req helperipc.Request) helperipc.Response {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, plan, err := d.cloneOf(uid, req)
+	if err != nil {
+		return helperipc.Response{Error: err.Error()}
+	}
+	return helperipc.Response{ClonePlan: plan}
+}
+
+// clone saves a copy of a saved VM under a new name, owned by the caller. It
+// copies the policy, the image name and the public login keys, never memory or
+// disks: the
+// clone boots fresh from the signed image like any other VM.
+func (d *Daemon) clone(uid int, req helperipc.Request) helperipc.Response {
+	fail := func(err error) helperipc.Response { return helperipc.Response{Error: err.Error()} }
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	nv, plan, err := d.cloneOf(uid, req)
+	if err != nil {
+		return fail(err)
+	}
+	if req.ApplyBase != "" && req.ApplyBase != plan.Base {
+		return fail(errStaleClone)
+	}
 	if err := d.saved().Put(nv); err != nil {
 		return fail(err)
 	}
 	nv, _ = d.saved().Get(req.NewName)
-	d.Log.Info("vm cloned", "from", req.Name, "name", req.NewName, "image", image, "by_uid", uid)
+	d.Log.Info("vm cloned", "from", req.Name, "name", req.NewName, "image", nv.Image, "by_uid", uid)
 	return helperipc.Response{VMs: []helperipc.VMInfo{savedInfo(nv)}}
 }
+
+// errStaleClone refuses a clone whose preview showed something else.
+var errStaleClone = errors.New("the VM or the settings of the copy changed after the preview, so nothing was saved. Look at the preview again")
 
 // newLabel is the label of a new VM: the one asked for, or none (the
 // hostname shows) when the request has none.

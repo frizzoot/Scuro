@@ -208,11 +208,11 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		(req.Op != helperipc.OpVaultRemove && req.ExpectedVaultID != "") ||
 		(req.Op != helperipc.OpDiskRemove && req.ExpectedDiskID != "") ||
 		(req.Op != helperipc.OpImageRemove && req.ExpectedManifest != "") ||
-		(req.ExpectedDefinition != "" && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan && req.Op != helperipc.OpRemove && req.Op != helperipc.OpLabel) ||
+		(req.ExpectedDefinition != "" && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan && req.Op != helperipc.OpRemove && req.Op != helperipc.OpLabel && req.Op != helperipc.OpClone && req.Op != helperipc.OpClonePlan) ||
 		((req.SavedPolicy != "" || req.SavedBase != "") && req.Op != helperipc.OpApply) ||
 		(req.AllowRead != "" && req.Op != helperipc.OpAllowRead) ||
 		(req.ControlAction != "" && req.Op != helperipc.OpControl) || (req.UpgradeID != "" && req.Op != helperipc.OpVaultUpgrade) ||
-		(req.Label != "" && req.Op != helperipc.OpCreate && req.Op != helperipc.OpClone && req.Op != helperipc.OpLabel && req.Op != helperipc.OpHostname && req.Op != helperipc.OpStart) {
+		(req.Label != "" && req.Op != helperipc.OpCreate && req.Op != helperipc.OpClone && req.Op != helperipc.OpClonePlan && req.Op != helperipc.OpLabel && req.Op != helperipc.OpHostname && req.Op != helperipc.OpStart) {
 		return helperipc.Response{Error: "unexpected control fields"}
 	}
 	if req.Op == helperipc.OpControl || req.Op == helperipc.OpControlStatus {
@@ -294,6 +294,8 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		return d.startPlan(uid, req)
 	case helperipc.OpRestart:
 		return d.restart(uid, req)
+	case helperipc.OpClonePlan:
+		return d.clonePlan(uid, req)
 	case helperipc.OpClone:
 		return d.clone(uid, req)
 	case helperipc.OpCreate:
