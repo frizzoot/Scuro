@@ -21,6 +21,7 @@ var capabilities = []string{
 	"logs.follow",       // scuro logs -f
 	"net.activity",      // scuro net activity
 	"policy.allow.read", // scuro policy apply -allow-read
+	"vault.backup.json", // scuro vault backup -json and -id
 }
 
 // versionCmd prints the build of this program. The list of features is not

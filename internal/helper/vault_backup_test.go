@@ -27,6 +27,14 @@ func vaultKeys(t *testing.T) ([]byte, string) {
 	t.Cleanup(func() { clear(key) })
 	return key, recipient
 }
+func vaultRecord(t *testing.T, s *Server, name string) *vaultMeta {
+	t.Helper()
+	m, err := readVaultMeta(s.vaultDir(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
 func vaultSource(t *testing.T) *Server {
 	t.Helper()
 	s := testServer(t)
@@ -58,7 +66,7 @@ func TestVaultBackupRestoreAndRefusals(t *testing.T) {
 	key, pub := vaultKeys(t)
 	source := vaultSource(t)
 	var b bytes.Buffer
-	if err := source.backupVault(&b, "vlt", pub); err != nil {
+	if err := source.backupVault(&b, "vlt", vaultRecord(t, source, "vlt"), pub); err != nil {
 		t.Fatal(err)
 	}
 	dest := testServer(t)
@@ -231,6 +239,9 @@ func TestVaultBackupStreamsAndDisconnectCleanup(t *testing.T) {
 	if err := proto.ReadMax(cli, helperipc.TypeResponse, &resp, helperipc.MaxFrame); err != nil || resp.Error != "" {
 		t.Fatalf("export reply %v %s", err, resp.Error)
 	}
+	if id := vaultRecord(t, s, "vlt").ID; len(resp.Vaults) != 1 || id == "" || resp.Vaults[0].ID != id || resp.Vaults[0].Name != "vlt" || resp.Vaults[0].Busy {
+		t.Fatalf("the reply does not name the vault: %+v", resp.Vaults)
+	}
 	archive, err := io.ReadAll(cli)
 	if err != nil {
 		t.Fatal(err)
@@ -313,7 +324,8 @@ func TestVaultBootRecordOnlyForInitialization(t *testing.T) {
 func TestVaultRestoreChecksTheSpaceFirst(t *testing.T) {
 	key, pub := vaultKeys(t)
 	var b bytes.Buffer
-	if err := vaultSource(t).backupVault(&b, "vlt", pub); err != nil {
+	src := vaultSource(t)
+	if err := src.backupVault(&b, "vlt", vaultRecord(t, src, "vlt"), pub); err != nil {
 		t.Fatal(err)
 	}
 	dest := testServer(t)
@@ -361,5 +373,34 @@ func TestSweepVaultStagingRemovesOnlyUnfinishedRestores(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatalf("link target removed: %v", err)
+	}
+}
+
+// A backup for another vault ID sends no archive, and leaves the vault free.
+func TestVaultBackupRefusesAnotherVault(t *testing.T) {
+	_, pub := vaultKeys(t)
+	s := vaultSource(t)
+	for id, ok := range map[string]bool{"ANOTHERVAULT": false, vaultRecord(t, s, "vlt").ID: true} {
+		cli, srv := unixPair(t)
+		go func() {
+			s.serveVault(srv, helperipc.Request{Op: helperipc.OpVaultBackup, Name: "vlt", Owner: 1000, BackupRecipient: pub, ExpectedVaultID: id})
+			srv.Close()
+		}()
+		var resp helperipc.Response
+		if err := proto.ReadMax(cli, helperipc.TypeResponse, &resp, helperipc.MaxFrame); err != nil || (resp.Error == "") != ok || len(resp.Vaults) == 1 != ok {
+			t.Fatalf("%s: %v %+v", id, err, resp)
+		}
+		if !ok && !strings.Contains(resp.Error, "different from the one selected") {
+			t.Error(resp.Error)
+		}
+		rest, err := io.ReadAll(cli)
+		if err != nil || (len(rest) > 0) != ok {
+			t.Fatalf("%s: %d bytes, %v", id, len(rest), err)
+		}
+		release, err := s.claimVaultOperation("vlt", 1000, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
 	}
 }

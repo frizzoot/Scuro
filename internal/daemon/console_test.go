@@ -18,11 +18,11 @@ type streamHelper struct {
 	guest  net.Conn // the far end handed to the daemon
 }
 
-func (s *streamHelper) Open(req helperipc.Request) (net.Conn, error) {
+func (s *streamHelper) Open(req helperipc.Request) (net.Conn, *helperipc.Response, error) {
 	s.opened = append(s.opened, req)
 	a, b := net.Pipe()
 	s.guest = b
-	return a, nil
+	return a, &helperipc.Response{}, nil
 }
 
 // unixPair returns the two ends of a connected unix socket.

@@ -90,7 +90,7 @@ func TestVaultMoveRoundTrip(t *testing.T) {
 			t.Fatal("lost vault header")
 		}
 		_, pub := vaultKeys(t)
-		if err := s.backupVault(&bytes.Buffer{}, "vlt", pub); err != nil {
+		if err := s.backupVault(&bytes.Buffer{}, "vlt", vaultRecord(t, s, "vlt"), pub); err != nil {
 			t.Fatal(err)
 		}
 		p := vaultPolicy(t, "")

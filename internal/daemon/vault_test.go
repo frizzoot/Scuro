@@ -15,10 +15,14 @@ import (
 
 type vaultStreamHelper struct {
 	Helper
-	open func(helperipc.Request) (net.Conn, error)
+	vaults []helperipc.VaultInfo // in the opening reply
+	open   func(helperipc.Request) (net.Conn, error)
 }
 
-func (h vaultStreamHelper) Open(r helperipc.Request) (net.Conn, error) { return h.open(r) }
+func (h vaultStreamHelper) Open(r helperipc.Request) (net.Conn, *helperipc.Response, error) {
+	c, err := h.open(r)
+	return c, &helperipc.Response{Vaults: h.vaults}, err
+}
 
 func TestVaultStreamUsesPeerOwnerAndPreservesHalfClose(t *testing.T) {
 	d, _ := newLife(t)
@@ -215,5 +219,38 @@ func TestVaultBackupHidesOtherUsersSavedVM(t *testing.T) {
 	}
 	if foreignOpens != 0 {
 		t.Error("another user's saved VM name reached the helper")
+	}
+}
+
+// The vault that the helper names reaches the caller before the archive, and
+// so does the ID that the caller asked for reach the helper.
+func TestVaultBackupNamesItsVault(t *testing.T) {
+	d, _ := newLife(t)
+	key, recipient, _, err := vaultbackup.GenerateKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(key)
+	asked := make(chan string, 1)
+	d.Helper = vaultStreamHelper{vaults: []helperipc.VaultInfo{{Name: "project", ID: "VAULTID"}}, open: func(req helperipc.Request) (net.Conn, error) {
+		asked <- req.ExpectedVaultID
+		client, server := unixPair(t)
+		go func() { server.Write([]byte("archive")); server.Close() }()
+		return client, nil
+	}}
+	cli, srv := unixPair(t)
+	go func() {
+		d.vaultStream(srv, 1000, helperipc.Request{Op: helperipc.OpVaultBackup, Name: "project", BackupRecipient: recipient, ExpectedVaultID: "VAULTID"})
+		srv.Close()
+	}()
+	var resp helperipc.Response
+	if err := proto.ReadMax(cli, TypeResponse, &resp, helperipc.MaxFrame); err != nil || resp.Error != "" || len(resp.Vaults) != 1 || resp.Vaults[0].ID != "VAULTID" {
+		t.Fatalf("%v %+v", err, resp)
+	}
+	if b, err := io.ReadAll(cli); err != nil || string(b) != "archive" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if id := <-asked; id != "VAULTID" {
+		t.Fatalf("the helper was asked for %q", id)
 	}
 }

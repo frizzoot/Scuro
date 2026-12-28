@@ -143,7 +143,26 @@ func (s *Server) serveVault(conn net.Conn, req helperipc.Request) {
 		return
 	}
 	defer release()
-	if err := reply(nil); err != nil {
+	opened := helperipc.Response{}
+	var source *vaultMeta
+	if !restore {
+		// Nothing can change this record until release. The caller gets its ID
+		// and boot, and the archive is made from it.
+		source, err = readVaultMeta(s.vaultDir(req.Name))
+		if err == nil && req.ExpectedVaultID != "" && source.ID != req.ExpectedVaultID {
+			err = errors.New("vault: this vault is different from the one selected for the backup")
+		}
+		if err != nil {
+			reply(err)
+			return
+		}
+		s.mu.Lock()
+		v := s.vaultInfoLocked(req.Name, source)
+		s.mu.Unlock()
+		v.Busy = false
+		opened.Vaults = []helperipc.VaultInfo{v}
+	}
+	if err := proto.WriteMax(c, helperipc.TypeResponse, opened, helperipc.MaxFrame); err != nil {
 		return
 	}
 	if restore {
@@ -162,7 +181,7 @@ func (s *Server) serveVault(conn net.Conn, req helperipc.Request) {
 			err = proto.WriteMax(c, helperipc.TypeResponse, helperipc.Response{Vaults: []helperipc.VaultInfo{v}}, helperipc.MaxFrame)
 		}
 	} else {
-		err = s.backupVault(c, req.Name, req.BackupRecipient)
+		err = s.backupVault(c, req.Name, source, req.BackupRecipient)
 	}
 	if err != nil {
 		s.log.Warn("vault operation failed", "op", req.Op, "name", req.Name, "by_uid", req.Owner, "err", err)
@@ -171,7 +190,7 @@ func (s *Server) serveVault(conn net.Conn, req helperipc.Request) {
 	}
 }
 
-func (s *Server) backupVault(w io.Writer, name string, recipient string) error {
+func (s *Server) backupVault(w io.Writer, name string, meta *vaultMeta, recipient string) error {
 	dir := s.vaultDir(name)
 	if s.cfg.requireRoot() {
 		for _, p := range []struct {
@@ -182,10 +201,6 @@ func (s *Server) backupVault(w io.Writer, name string, recipient string) error {
 				return fmt.Errorf("vault: backup requires private root-owned stopped state: %w", err)
 			}
 		}
-	}
-	meta, err := readVaultMeta(dir)
-	if err != nil {
-		return err
 	}
 	disk, err := os.OpenFile(filepath.Join(dir, "vault.raw"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {

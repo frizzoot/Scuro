@@ -29,16 +29,16 @@ func TestVaultImageBundle(t *testing.T) {
 	dir := filepath.Join(images, ".pins", "vm-1234")
 
 	out := filepath.Join(t.TempDir(), "backup.image")
-	if err := saveBundle(dir, older, out); err != nil {
+	if err := saveBundle(context.Background(), dir, older, out); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := bundleDigest(out); err != nil || got != older {
 		t.Fatalf("saved bundle: %s %v", got, err)
 	}
-	if err := saveBundle(dir, older, out); err == nil {
+	if err := saveBundle(context.Background(), dir, older, out); err == nil {
 		t.Fatal("an existing image file was overwritten")
 	}
-	if err := saveBundle(dir, newer, out+".2"); err == nil {
+	if err := saveBundle(context.Background(), dir, newer, out+".2"); err == nil {
 		t.Fatal("a bundle with another digest than asked for was saved")
 	}
 	if _, err := os.Stat(out + ".2"); !os.IsNotExist(err) {
@@ -79,7 +79,7 @@ func TestVaultImageBundle(t *testing.T) {
 		t.Fatalf("a bundle of another build was accepted: %s %v", how, err)
 	}
 	bundle2 := filepath.Join(t.TempDir(), "newer.image")
-	if err := saveBundle(filepath.Join(images, "base"), newer, bundle2); err != nil {
+	if err := saveBundle(context.Background(), filepath.Join(images, "base"), newer, bundle2); err != nil {
 		t.Fatal(err)
 	}
 	if how, err := restoreVaultImage(context.Background(), "base", newer, bundle2, images, "/nonexistent"); err != nil || how != VaultImagePresent {
