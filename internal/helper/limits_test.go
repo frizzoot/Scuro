@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"scuro/internal/helperipc"
+	"scuro/internal/imagesig"
 	"scuro/internal/limits"
 	"scuro/internal/policy"
 )
@@ -76,9 +77,19 @@ func TestLimitsChangeWithoutARestart(t *testing.T) {
 	if _, err := s.reserve(named(t, "c")); err == nil || !strings.Contains(err.Error(), "64.0 MiB of guest memory") || len(s.vms) != 2 {
 		t.Fatalf("%v, %d VMs", err, len(s.vms))
 	}
-	setLimits(t, s, "{")
-	if _, err := s.reserve(named(t, "c")); err == nil || !strings.Contains(err.Error(), "no VM can start") {
-		t.Fatalf("a damaged file: %v", err)
+	writeImage(t, s.cfg.ImagesDir, goodManifest)
+	s.cfg.ImageKeysDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(s.cfg.ImageKeysDir, "test.pub"), imagesig.MarshalPublic(testKey.pub), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"{", "null", `{"vcpus":null,"memory_mib":0}`, `{"vcpus":4,"vcpus":0,"memory_mib":0}`, "{}" + strings.Repeat(" ", 4094) + "x"} {
+		setLimits(t, s, bad)
+		if _, err := s.reserve(named(t, "c")); err == nil || !strings.Contains(err.Error(), "no VM can start") {
+			t.Fatalf("a damaged file: %v", err)
+		}
+		if r := s.Do(helperipc.Request{Op: helperipc.OpStartPlan, Policy: cpuPolicy, Image: "base", Owner: 1000}); !strings.Contains(r.Error, "no VM can start") {
+			t.Fatalf("the plan with a damaged file: %+v", r)
+		}
 	}
 	if r := s.Do(helperipc.Request{Op: helperipc.OpLimits}); r.Error == "" || r.Limits != nil {
 		t.Fatalf("a damaged file: %+v", r)

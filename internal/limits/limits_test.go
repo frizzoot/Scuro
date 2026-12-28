@@ -19,7 +19,12 @@ func TestLoad(t *testing.T) {
 	if l, err := Load(path, false); err != nil || l != want {
 		t.Fatalf("%+v, %v", l, err)
 	}
-	for _, bad := range []string{"", "{", `{"vcpus":-1,"memory_mib":0}`, `{"vcpus":1,"memory_mib":1,"cpus":2}`, `{"vcpus":2000000,"memory_mib":0}`} {
+	for _, bad := range []string{"", "{", `{"vcpus":-1,"memory_mib":0}`, `{"vcpus":1,"memory_mib":1,"cpus":2}`, `{"vcpus":2000000,"memory_mib":0}`,
+		"null", "[]", "8", "{}", `{"vcpus":null,"memory_mib":0}`, `{"vcpus":4,"vcpus":0,"memory_mib":0}`, `{"vcpus":4}`, `{"memory_mib":4}`,
+		`{"VCPUS":4,"memory_mib":0}`, `{"vcpus":"4","memory_mib":0}`, `{"vcpus":4.5,"memory_mib":0}`, `{"vcpus":[4],"memory_mib":0}`, `{"vcpus":{},"memory_mib":0}`,
+		`{"vcpus":4,"memory_mib":0}}`, `{"vcpus":4,"memory_mib":0} {}`, `{"vcpus":4,"memory_mib":0`,
+		"{}" + strings.Repeat(" ", 4094) + "x", `{"vcpus":4,"memory_mib":0}` + strings.Repeat(" ", 4096),
+	} {
 		if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
 			t.Fatal(err)
 		}

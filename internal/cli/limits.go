@@ -114,6 +114,13 @@ func limitsChange(verb string, args []string, path string, stdout, stderr io.Wri
 		}
 		return 0
 	}
+	// One change at a time, from reading the old values to the new file.
+	lock, err := lockFile(filepath.Join(filepath.Dir(path), ".limits.lock"))
+	if err != nil {
+		term.UIErr(stderr, "Cannot lock the limits: "+term.ErrText(err))
+		return 1
+	}
+	defer lock.Close()
 	if verb == "clear" {
 		err := os.Remove(path)
 		if err == nil {

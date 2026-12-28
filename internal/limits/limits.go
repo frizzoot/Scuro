@@ -7,12 +7,14 @@
 package limits
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"scuro/internal/fit"
 	"scuro/internal/strictjson"
@@ -27,6 +29,8 @@ const (
 	MaxVCPUs     = 1 << 20
 	MaxMemoryMiB = 1 << 30
 )
+
+const maxFile = 4 << 10
 
 // Limits are the largest sums over all running and paused VMs. 0: no limit.
 type Limits struct {
@@ -74,15 +78,62 @@ func Load(path string, rootOwned bool) (Limits, error) {
 		return l, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 4<<10))
+	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
 	if err != nil {
 		return l, err
 	}
-	if err := strictjson.Unmarshal(data, &l); err != nil {
+	if len(data) > maxFile {
+		return l, fmt.Errorf("%s: larger than %d bytes", path, maxFile)
+	}
+	if l, err = parse(data); err != nil {
 		return Limits{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := l.Check(); err != nil {
 		return Limits{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return l, nil
+}
+
+// parse reads the object that JSON writes: each of the two names once, with a
+// whole number. encoding/json alone would read null, a repeated name and a
+// missing one as 0, which means no limit.
+func parse(data []byte) (Limits, error) {
+	var l Limits
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if t, err := dec.Token(); err != nil {
+		return l, err
+	} else if t != json.Delim('{') {
+		return l, errors.New("not a JSON object")
+	}
+	missing := map[string]*int{"vcpus": &l.VCPUs, "memory_mib": &l.MemoryMiB}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return l, err
+		}
+		name, _ := t.(string)
+		to := missing[name]
+		if to == nil {
+			return l, fmt.Errorf("unknown or repeated name %q", name)
+		}
+		delete(missing, name)
+		if t, err = dec.Token(); err != nil {
+			return l, err
+		}
+		number, ok := t.(json.Number)
+		if *to, err = strconv.Atoi(number.String()); !ok || err != nil {
+			return l, fmt.Errorf("%s is not a whole number", name)
+		}
+	}
+	if _, err := dec.Token(); err != nil { // the closing brace
+		return l, err
+	}
+	if len(missing) > 0 {
+		return l, errors.New("vcpus and memory_mib must both be given")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return l, strictjson.ErrTrailing
 	}
 	return l, nil
 }

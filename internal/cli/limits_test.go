@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"scuro/internal/limits"
@@ -54,5 +55,39 @@ func TestLimitsChange(t *testing.T) {
 	run(0, "clear")
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+// Changes at the same time end as if one had come after the other.
+func TestLimitsChangesDoNotUndoEachOther(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "limits.json")
+	both := func(a, b []string) limits.Limits {
+		t.Helper()
+		if err := writeLimits(path, limits.Limits{VCPUs: 1, MemoryMiB: 1024}); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for _, args := range [][]string{a, b} {
+			wg.Go(func() {
+				var out, errb bytes.Buffer
+				if rc := limitsChange(args[0], args[1:], path, &out, &errb); rc != 0 {
+					t.Errorf("%v: exit %d: %s", args, rc, errb.String())
+				}
+			})
+		}
+		wg.Wait()
+		l, err := limits.Load(path, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	for range 100 {
+		if l := both([]string{"set", "-vcpus", "4"}, []string{"set", "-memory-mib", "2048"}); l != (limits.Limits{VCPUs: 4, MemoryMiB: 2048}) {
+			t.Fatalf("a change was lost: %+v", l)
+		}
+		if l := both([]string{"clear"}, []string{"set", "-vcpus", "4"}); l != (limits.Limits{}) && l != (limits.Limits{VCPUs: 4}) {
+			t.Fatalf("the cleared memory limit came back: %+v", l)
+		}
 	}
 }
