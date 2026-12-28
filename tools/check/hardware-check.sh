@@ -450,10 +450,10 @@ sys.exit(0 if eval(sys.argv[1], {"d": d}) else 1)
 PY_JSON
 }
 
-# activity KIND: the network activity has the destination with this result.
+# t_activity KIND HOST: the network activity has HOST with this result.
 t_activity() {
   scuro net activity -json "$VM" >"$WORK/activity.json" &&
-    json_true "any(e['host'] == '$DEST' and e['port'] == 443 and e['kind'] == '$1' for e in d['entries'])" "$WORK/activity.json"
+    json_true "any(e['host'] == '$2' and e['port'] == 443 and e['kind'] == '$1' for e in d['entries'])" "$WORK/activity.json"
 }
 
 # One read-only rule. Without a terminal and without -y, nothing may change.
@@ -465,9 +465,14 @@ t_read_asks() {
   echo "Refused without a confirmation, as expected"
 }
 t_read_add() { scuro policy apply -y -allow-read "$DEST:443" "$VM"; }
+# With the rule in both policies, there is nothing left to add.
 t_read_both() {
-  scuro policy apply -dry-run -json -allow-read "$DEST:443" "$VM" >"$WORK/read.json" &&
-    json_true "not d.get('changes') and not d.get('saved_differs') and not d.get('saved_changes')" "$WORK/read.json"
+  if out=$(scuro policy apply -dry-run -allow-read "$DEST:443" "$VM" 2>&1); then
+    printf '%s\n' "$out"
+    return 1
+  fi
+  printf '%s\n' "$out"
+  printf '%s\n' "$out" | grep -Fq "may already read"
 }
 
 # A copy of the VM, saved exactly as its preview showed it.
@@ -517,11 +522,35 @@ t_saved_named() {
 }
 t_block() { CONTROLLED=1; scuro control network block -y; }
 t_restore_network() { scuro control network restore -y && CONTROLLED=0; }
-t_blocked() {
-  reply=$(connect_reply "$DEST") || return 1
+# The block also ends ssh to the VM. So the VM tries the destination by itself
+# during the block, and the answer is read after it.
+t_try_later() {
+  scuro ssh "$VM" bash -s <<EOF
+rm -f /tmp/during-block
+(
+  sleep 10
+  reply="no reply"
+  if exec 3<>/dev/tcp/127.0.0.1/3128; then
+    printf 'CONNECT $DEST:443 HTTP/1.1\r\nHost: $DEST:443\r\n\r\n' >&3
+    IFS= read -r -t 10 reply <&3 || reply="no reply"
+  fi
+  printf '%s\n' "\$reply" >/tmp/during-block
+) </dev/null >/dev/null 2>&1 &
+EOF
+}
+t_ssh_blocked() {
+  sleep 25
+  if out=$(scuro ssh "$VM" true 2>&1); then
+    echo "ssh still works"
+    return 1
+  fi
+  printf '%s\n' "$out"
+  printf '%s\n' "$out" | grep -Fq denied
+}
+t_was_blocked() {
+  reply=$(scuro ssh "$VM" cat /tmp/during-block) || return 1
   printf 'reply: %s\n' "$reply"
-  case "$reply" in 'HTTP/1.1 200 '*) return 1 ;; 'HTTP/1.1 '*) return 0 ;; esac
-  return 1
+  case "$reply" in ""|'HTTP/1.1 200 '*) return 1 ;; esac
 }
 t_pause() { CONTROLLED=1; scuro control vms pause -y; }
 t_resume() { scuro control vms resume -y && CONTROLLED=0; }
@@ -542,7 +571,7 @@ start_refused() {
     return 1
   fi
   cat "$WORK/refused"
-  grep -Fq "$1" "$WORK/refused"
+  grep -Fiq "$1" "$WORK/refused"
 }
 t_over_limit() { start_refused "over the limits of this host"; }
 t_damaged_limits() {
@@ -688,8 +717,10 @@ if need "$VM_UP" "The policy change"; then
   fi
   run_check "The original policy applies again" t_policy_back
   run_check "The same destination is refused again" t_denied
-  run_check "The network activity has the refusal" t_activity refused
-  run_check "The network activity has the opened connection" t_activity opened
+  run_check "The network activity has the refusal" t_activity refused "$DEST"
+  # A read-only site counts as opened when TLS works. The first start of the
+  # VM did that with this one. connect_reply ends before TLS.
+  run_check "The network activity has the opened connection" t_activity opened deb.debian.org
 fi
 
 HOST_READY=0
@@ -719,9 +750,11 @@ fi
 
 if [ "$HOST_READY" -eq 1 ]; then
   step "Block, pause and limits"
+  run_check "The VM will try the destination during the block" t_try_later
   run_check "Networking is blocked" t_block
-  run_check "The destination does not open" t_blocked
+  run_check "The block also ends ssh to the VM" t_ssh_blocked
   run_check "Networking is restored" t_restore_network
+  run_check "The destination did not open during the block" t_was_blocked
   wait_for 30 "The destination opens again" t_allowed_now
   run_check "All VMs are paused" t_pause
   run_check "All VMs run again" t_resume
