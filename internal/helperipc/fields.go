@@ -12,7 +12,7 @@ import (
 func CheckHelperFields(req Request) error {
 	want := Request{Op: req.Op}
 	switch req.Op {
-	case OpBuildInfo, OpGPUs, OpList, OpImages, OpRouterIdentity, OpPeerIdentity:
+	case OpBuildInfo, OpGPUs, OpLimits, OpList, OpImages, OpRouterIdentity, OpPeerIdentity:
 	case OpPreflight:
 		want.Devices = req.Devices
 	case OpStart:

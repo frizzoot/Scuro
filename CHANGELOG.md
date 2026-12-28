@@ -10,6 +10,9 @@
   See [Add one site](docs/policy.md#add-one-site).
 - `scuro control network` and `scuro control vms` have `-json`. A change that is only partly
   done also prints the state of each VM.
+- `scuro limits set` limits the vCPUs and the guest memory of all running and paused VMs
+  together. A start that goes over a limit is refused. There are no limits by default.
+  See [Limits for all VMs](docs/policy.md#limits-for-all-vms).
 - `scuro policy apply -dry-run` also shows what changes at the next start of a running VM.
 - `scuro info` and the dashboard name TLS failures on read-only sites: between Scuro and the
   site, or between the VM and Scuro. Before, such a connection counted as opened. HTTP

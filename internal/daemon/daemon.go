@@ -591,7 +591,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			}
 		}
 		return helperipc.Response{Attest: a}
-	case helperipc.OpGPUs:
+	case helperipc.OpGPUs, helperipc.OpLimits:
 		resp, err := d.Helper.Do(helperipc.Request{Op: req.Op})
 		if err != nil {
 			return fail(err)

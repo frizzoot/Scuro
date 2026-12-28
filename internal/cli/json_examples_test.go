@@ -462,10 +462,12 @@ func (x *examples) lists(t *testing.T) {
 		helperipc.OpImages:       {Images: exampleImages()},
 		helperipc.OpForwardCheck: {ForwardCode: proto.CodeOK},
 		helperipc.OpNetActivity:  {NetActivity: exampleActivity()},
+		helperipc.OpLimits:       {Limits: exampleLimits()},
 	})
 	x.run(t, "ps", 0, "ps", "-a", "-json")
 	x.run(t, "info", 0, "info", "-json", "@web")
 	x.run(t, "net-activity", 0, "net", "activity", "-json", "-instance", webInstance, "@web")
+	x.run(t, "limits-show", 0, "limits", "show", "-json")
 	x.run(t, "vault-ls", 0, "vault", "ls", "-json")
 	x.run(t, "disk-ls", 0, "disk", "ls", "-json")
 	x.run(t, "image-ls", 0, "image", "ls", "-json")
@@ -638,6 +640,7 @@ func (x *examples) report(t *testing.T) *app.ReportData {
 			{Path: exampleHome + "/.config/scuro/policies/web.json", Dir: "~/.config/scuro/policies", File: "web.json", Text: []byte("{}"), Pol: web, Writable: true},
 			{Path: exampleHome + "/.config/scuro/policies/broken.json", Dir: "~/.config/scuro/policies", File: "broken.json", Problems: []string{"version: use 1"}}},
 		Firewall: &firewall.Settings{RouterUID: 990, VMUIDFirst: 200000, VMUIDLast: 265535, HostPorts: []int{8123}, Internal: []string{"10.1.2.0/24", "10.2.0.0/16"}},
+		Limits:   exampleLimits(),
 		Missing:  []string{"Peers: the list cannot be read"},
 		Unread:   map[string]string{"Secrets": "the store is locked"},
 	}
@@ -756,6 +759,10 @@ func (x *examples) changes(t *testing.T) {
 	plan.Capacity.Problems = []string{"The host has 512 MiB of free memory. This VM needs 1024 MiB"}
 	x.answers(t, replies)
 	x.run(t, "start-dry-run-short", 1, "start", "-dry-run", "-json", "-instance", dbLastInstance, "@db")
+}
+
+func exampleLimits() *helperipc.HostLimits {
+	return &helperipc.HostLimits{VCPULimit: 12, MemoryMiBLimit: 16384, VCPUsAllocated: 6, MemoryMiBAllocated: 6144, VMs: 3}
 }
 
 func exampleCapacity() fit.Assessment {

@@ -18,6 +18,7 @@ import (
 	"scuro/internal/helper"
 	"scuro/internal/helperipc"
 	"scuro/internal/kernelstore"
+	"scuro/internal/limits"
 	"scuro/internal/sandbox"
 	"scuro/internal/trust"
 	"scuro/internal/vm"
@@ -100,6 +101,7 @@ func main() {
 	noFit := flag.Bool("no-fit-check", false, "do not refuse a VM whose memory or scratch disk clearly does not fit on the host now")
 	flag.BoolVar(&cfg.AllowNoVRAMWipe, "insecure-no-vram-wipe", false, "INSECURE: do not wipe GPU memory when a VM ends, unless a policy requires the wipe")
 	flag.StringVar(&cfg.PeerKeyPath, "peer-key", "/var/lib/scuro/peer-identity.key", "root-only file holding this host's peer identity key, made on first start (docs/peers.md); \"\": no peer identity")
+	flag.StringVar(&cfg.LimitsFile, "limits-file", limits.Path, "root-owned file with the limits for all VMs together (scuro limits), read at each start; \"\": no limits")
 	flag.StringVar(&cfg.PeersDir, "peers-dir", "/var/lib/scuro", "directory for administrator-managed peers.json (read-only to the helper; docs/peers.md); \"\": cross-host certificates disabled")
 	flag.StringVar(&cfg.VaultDir, "vaults", helperipc.DefaultVaultDir, "persistent vault disks (docs/storage.md); they survive VM stops")
 	flag.StringVar(&cfg.DiskDir, "disks", "/var/lib/scuro/disks", "own disks of VMs started from imported disk images (docs/import.md); they survive VM stops")

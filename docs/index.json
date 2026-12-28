@@ -18,7 +18,7 @@
     {"name": "kernel", "title": "Kernels", "group": "Assets", "about": "The two hardened guest kernels, and keeping them current", "commands": ["kernel"]},
     {"name": "storage", "title": "Storage", "group": "Assets", "about": "Scratch disk, vaults, backups and read-only volumes", "keywords": ["backup", "back up", "restore", "vault", "scratch", "X-Wing"], "commands": ["storage", "vault", "disk"]},
     {"name": "when-to-rebuild", "title": "When to rebuild", "group": "Assets", "about": "Which layer to change for which job"},
-    {"name": "policy", "title": "Policy", "group": "Access", "about": "What a VM may reach, its limits and resources", "keywords": ["connect two VMs", "inbound", "listen", "quota", "data limit", "read only", "named-read", "allowlist"], "commands": ["policy"]},
+    {"name": "policy", "title": "Policy", "group": "Access", "about": "What a VM may reach, its limits and resources", "keywords": ["connect two VMs", "inbound", "listen", "quota", "data limit", "read only", "named-read", "allowlist"], "commands": ["policy", "limits"]},
     {"name": "secrets", "title": "Secrets", "group": "Access", "about": "Store credentials on the host and control which workloads can use them", "commands": ["secret"]},
     {"name": "gpu", "title": "GPUs", "group": "Host", "about": "Assign a GPU, use it in a VM, and check memory wipe support", "commands": ["gpu"]},
     {"name": "upgrade", "title": "Upgrading", "group": "Host", "about": "Bring the kernels, images and VMs up to date after a Scuro upgrade", "keywords": ["update", "outdated", "out of date", "new version", "security update"], "commands": ["upgrade"]},

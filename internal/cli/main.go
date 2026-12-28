@@ -185,6 +185,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return importOCICmd(args[1:], os.Stdin, stdout, stderr)
 	case "secret":
 		return SecretCmd(args[1:], stdout, stderr)
+	case "limits":
+		return limitsCmd(args[1:], stdout, stderr)
 	case "firewall":
 		return firewallCmd(args[1:], stdout, stderr)
 	case "agent":

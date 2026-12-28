@@ -30,6 +30,8 @@ func reportTestDeps() app.ReportDeps {
 			return &helperipc.Response{}, nil
 		case helperipc.OpGPUs:
 			return &helperipc.Response{Cards: []helperipc.GPUCard{{Addr: "0000:01:00.0", ID: "10de:2484", State: helperipc.CardHost}}}, nil
+		case helperipc.OpLimits:
+			return &helperipc.Response{Limits: &helperipc.HostLimits{}}, nil
 		case helperipc.OpNetwork:
 			return &helperipc.Response{Net: []helperipc.VMNet{
 				{Name: "web", Running: true, Routes: []helperipc.NetRoute{{To: "db", Port: 5432}}, HostPorts: []int{8080}},

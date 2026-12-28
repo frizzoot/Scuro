@@ -58,6 +58,14 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	if err := s.checkFit(p, owner); err != nil {
 		return info, err
 	}
+	// Refuse early, before the image is read. reserveStart checks again under
+	// the lock that adds this VM.
+	s.mu.Lock()
+	err = s.checkLimits(p)
+	s.mu.Unlock()
+	if err != nil {
+		return info, err
+	}
 	// The key goes on the kernel command line, so only accept exactly one
 	// well-formed key: nothing else can ride along into the guest's cmdline.
 	if trustKey != "" {
