@@ -35,7 +35,7 @@ func manifestDigest(data []byte) string {
 // SaveVaultImage writes the build of image with this manifest digest to the
 // new file out. An existing file is never overwritten. Only a build with a
 // signature that this host trusts is saved: another one opens no vault.
-func SaveVaultImage(image, digest, out string) error {
+func SaveVaultImage(ctx context.Context, image, digest, out string) error {
 	if !helperipc.ValidImageName(image) {
 		return fmt.Errorf("invalid image name %q", image)
 	}
@@ -54,10 +54,23 @@ func SaveVaultImage(image, digest, out string) error {
 	if err != nil {
 		return fmt.Errorf("cannot save the image build that the vault is sealed to (%s, %s): %w", image, digest, err)
 	}
-	return saveBundle(dir, digest, out)
+	return saveBundle(ctx, dir, digest, out)
 }
 
-func saveBundle(dir, digest, out string) error {
+// ctxWriter stops a long copy when ctx ends.
+type ctxWriter struct {
+	ctx context.Context
+	io.Writer
+}
+
+func (w ctxWriter) Write(p []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return w.Writer.Write(p)
+}
+
+func saveBundle(ctx context.Context, dir, digest, out string) error {
 	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("the image file already exists or cannot be checked. Choose a new path")
 	}
@@ -76,7 +89,7 @@ func saveBundle(dir, digest, out string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeBuildFiles(f, root); err != nil {
+	if err := writeBuildFiles(ctxWriter{ctx, f}, root); err != nil {
 		return err
 	}
 	if err := f.Sync(); err != nil {
@@ -90,6 +103,9 @@ func saveBundle(dir, digest, out string) error {
 	}
 	if got, err := bundleDigest(f.Name()); err != nil || got != digest || after != before {
 		return errors.New("the image build changed while it was being saved. Try again")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := os.Link(f.Name(), out); err != nil {
 		return err

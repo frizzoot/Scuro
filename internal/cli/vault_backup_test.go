@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -21,6 +23,11 @@ import (
 
 func cliVaultFixture(t *testing.T) ([]byte, string, string) {
 	t.Helper()
+	return cliVaultArchive(t, vaultbackup.Manifest{Version: vaultbackup.Version, Name: "project", MiB: 16})
+}
+
+func cliVaultArchive(t *testing.T, m vaultbackup.Manifest) ([]byte, string, string) {
+	t.Helper()
 	keys := filepath.Join(t.TempDir(), "keys")
 	if _, err := app.WriteVaultKeys(keys); err != nil {
 		t.Fatal(err)
@@ -36,7 +43,7 @@ func cliVaultFixture(t *testing.T) ([]byte, string, string) {
 	}
 	copy(disk, header)
 	var out bytes.Buffer
-	_, err = vaultbackup.Write(&out, bytes.NewReader(disk), vaultbackup.Manifest{Version: vaultbackup.Version, Name: "project", MiB: 16}, []vaultbackup.StateFile{{Name: "tpm2-00.permall", Data: []byte("private-state")}}, string(pub))
+	_, err = vaultbackup.Write(&out, bytes.NewReader(disk), m, []vaultbackup.StateFile{{Name: "tpm2-00.permall", Data: []byte("private-state")}}, string(pub))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +150,7 @@ func TestVaultCLIBackupVerifyRestore(t *testing.T) {
 		t.Fatal("CLI exposed key material")
 	}
 	// A completed backup cannot be replaced, including by a concurrent publication.
-	if _, err := app.BackupVaultFile("project", pub, dest); err == nil {
+	if _, err := app.BackupVaultFile(context.Background(), app.VaultBackup{Name: "project", RecipientFile: pub, File: dest}); err == nil {
 		t.Fatal("existing backup overwritten")
 	}
 }
@@ -156,7 +163,7 @@ func TestVaultCLIInterruptedBackupLeavesNoFile(t *testing.T) {
 	})
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "backup.scuro")
-	if _, err := app.BackupVaultFile("project", pub, dest); err == nil {
+	if _, err := app.BackupVaultFile(context.Background(), app.VaultBackup{Name: "project", RecipientFile: pub, File: dest}); err == nil {
 		t.Fatal("interrupted backup was published")
 	}
 	entries, err := os.ReadDir(dir)
@@ -187,5 +194,94 @@ func TestVaultDetailsAreAlignedRows(t *testing.T) {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q in\n%s", want, b.String())
 		}
+	}
+}
+
+// The image build comes from the archive itself, never from a second question
+// about a vault of that name.
+func TestVaultBackupWithImage(t *testing.T) {
+	boot := &vaultbackup.Boot{Image: "debian", ManifestDigest: "sha256:" + hexOf("a"), Cmdline: "ro"}
+	archive, _, pub := cliVaultArchive(t, vaultbackup.Manifest{Version: vaultbackup.Version, Name: "project", MiB: 16, Boot: boot})
+	id := idOf("VAULT")
+	vaultCLIBackend(t, func(c net.Conn, req helperipc.Request) {
+		if req.Op != helperipc.OpVaultBackup || req.ExpectedVaultID != id {
+			t.Errorf("unexpected request %s %q", req.Op, req.ExpectedVaultID)
+			return
+		}
+		proto.WriteMax(c, daemon.TypeResponse, helperipc.Response{Vaults: []helperipc.VaultInfo{{Name: "project", ID: id}}}, helperipc.MaxFrame)
+		c.Write(archive)
+	})
+	was := saveImageBuild
+	defer func() { saveImageBuild = was }()
+	var imageErr error
+	saveImageBuild = func(_ context.Context, image, digest, _ string) error {
+		if image != boot.Image || digest != boot.ManifestDigest {
+			t.Errorf("saved %s %s", image, digest)
+		}
+		return imageErr
+	}
+	dir := t.TempDir()
+	backup := func(file string, more ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		args := append([]string{"backup", "-recipient-file", pub, "-o", filepath.Join(dir, file), "-id", id, "-with-image"}, more...)
+		code := vaultCmd(append(args, "project"), &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	if code, out, errs := backup("a"); code != 0 || !strings.Contains(out, "Saved the image build to") || errs != "" {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	imageErr = errors.New("no such build")
+	code, out, errs := backup("b", "-json")
+	if code != 1 || !strings.Contains(out, `"outcome": "partial"`) || strings.Contains(out, "image_file") || !strings.Contains(errs, "The vault backup is complete") {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "b")); err != nil {
+		t.Fatal("the finished backup was not kept")
+	}
+	// A taken image file is known before the copy.
+	os.WriteFile(filepath.Join(dir, "c.image"), nil, 0o600)
+	if code, _, errs := backup("c"); code != 1 || !strings.Contains(errs, "already exists") {
+		t.Fatalf("%d %s", code, errs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "c")); !os.IsNotExist(err) {
+		t.Fatal("a backup was made")
+	}
+}
+
+func TestVaultBackupNeedsTheVaultThatWasAskedFor(t *testing.T) {
+	archive, _, pub := cliVaultFixture(t)
+	dir := t.TempDir()
+	reply := helperipc.Response{}
+	vaultCLIBackend(t, func(c net.Conn, _ helperipc.Request) {
+		proto.WriteMax(c, daemon.TypeResponse, reply, helperipc.MaxFrame)
+		c.Write(archive)
+	})
+	for _, vaults := range [][]helperipc.VaultInfo{nil, {{Name: "project", ID: "OTHER"}}, {{Name: "other", ID: "MINE"}}} {
+		reply.Vaults = vaults
+		if _, err := app.BackupVaultFile(context.Background(), app.VaultBackup{Name: "project", VaultID: "MINE", RecipientFile: pub, File: filepath.Join(dir, "x")}); err == nil {
+			t.Fatalf("%+v was accepted", vaults)
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal("a refused backup left a file")
+	}
+}
+
+func TestVaultBackupCanceledLeavesNoFile(t *testing.T) {
+	archive, _, pub := cliVaultFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	vaultCLIBackend(t, func(c net.Conn, _ helperipc.Request) {
+		proto.WriteMax(c, daemon.TypeResponse, helperipc.Response{}, helperipc.MaxFrame)
+		c.Write(archive[:len(archive)/2])
+		cancel()
+		io.Copy(io.Discard, c) // until the command closes the connection
+	})
+	dir := t.TempDir()
+	_, err := app.BackupVaultFile(ctx, app.VaultBackup{Name: "project", RecipientFile: pub, File: filepath.Join(dir, "x")})
+	if err == nil || !strings.Contains(err.Error(), "canceled") {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal("a canceled backup left a file")
 	}
 }

@@ -51,7 +51,7 @@ type Helper interface {
 // after the reply and carries the bytes of the op (OpConsole). The daemon
 // reports an error for a helper that cannot.
 type Streamer interface {
-	Open(req helperipc.Request) (net.Conn, error)
+	Open(req helperipc.Request) (net.Conn, *helperipc.Response, error)
 }
 
 // SocketHelper talks to scuro-helper over its unix socket.
@@ -62,7 +62,7 @@ func (s SocketHelper) Do(req helperipc.Request) (*helperipc.Response, error) {
 }
 
 // Open implements Streamer.
-func (s SocketHelper) Open(req helperipc.Request) (net.Conn, error) {
+func (s SocketHelper) Open(req helperipc.Request) (net.Conn, *helperipc.Response, error) {
 	return helperipc.Open(string(s), req, 10*time.Second)
 }
 
@@ -1037,7 +1037,7 @@ func (d *Daemon) console(c net.Conn, uid int, req helperipc.Request) {
 		unlock() // the helper checks the boot again
 	}
 	// Rebuild the request so only the console fields reach the helper.
-	g, err := st.Open(helperipc.Request{Op: helperipc.OpConsole, Name: req.Name, ExpectedInstance: instance})
+	g, _, err := st.Open(helperipc.Request{Op: helperipc.OpConsole, Name: req.Name, ExpectedInstance: instance})
 	unlock()
 	if err != nil {
 		fail(err)

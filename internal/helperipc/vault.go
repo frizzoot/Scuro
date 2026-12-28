@@ -32,7 +32,7 @@ func ValidateVaultRequest(r Request) error {
 		if !vaultbackup.ValidRecipient(r.BackupRecipient) {
 			return errors.New("vault: use a Scuro public recovery key")
 		}
-		allowed.BackupRecipient = r.BackupRecipient
+		allowed.BackupRecipient, allowed.ExpectedVaultID = r.BackupRecipient, r.ExpectedVaultID
 	case OpVaultRestore:
 		if err := vaultbackup.ValidateIdentity(r.BackupIdentity); err != nil {
 			return err

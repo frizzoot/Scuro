@@ -283,7 +283,7 @@ type Request struct {
 	// saved VM to the definition the caller saved or reviewed (VMInfo.Definition). A
 	// VM removed and created again under the same hostname has another.
 	ExpectedDefinition string `json:"expected_definition,omitempty"`
-	ExpectedVaultID    string `json:"expected_vault_id,omitempty"` // guarded vault removal
+	ExpectedVaultID    string `json:"expected_vault_id,omitempty"` // guarded vault removal or backup
 	ExpectedDiskID     string `json:"expected_disk_id,omitempty"`  // guarded disk removal (DiskInfo.ID)
 	ExpectedManifest   string `json:"expected_manifest,omitempty"` // guarded image removal (ImageInfo.Manifest)
 	// DryRun asks OpApply for the changes without making them.
@@ -1114,27 +1114,27 @@ type Attestation struct {
 // Open sends req and, if the answer is not an error, returns the connection
 // with the reply read: what follows on it is the stream the op sets up. The
 // caller closes it.
-func Open(socket string, req Request, timeout time.Duration) (net.Conn, error) {
+func Open(socket string, req Request, timeout time.Duration) (net.Conn, *Response, error) {
 	c, err := net.DialTimeout("unix", socket, timeout)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c.SetDeadline(time.Now().Add(timeout))
 	var resp Response
 	if err := proto.WriteMax(c, TypeRequest, req, MaxFrame); err != nil {
 		c.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if err := proto.ReadMax(c, TypeResponse, &resp, MaxFrame); err != nil {
 		c.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if resp.Error != "" {
 		c.Close()
-		return nil, errors.New(resp.Error)
+		return nil, nil, errors.New(resp.Error)
 	}
 	c.SetDeadline(time.Time{})
-	return c, nil
+	return c, &resp, nil
 }
 
 // Call sends one request to the helper and waits for the answer.

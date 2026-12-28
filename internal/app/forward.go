@@ -128,24 +128,30 @@ func RunTool(stdout, stderr io.Writer, argv ...string) int {
 // DialStream sends req to the daemon and, if it accepts, returns the
 // connection: what follows on it is the stream the op sets up.
 func DialStream(socket string, req helperipc.Request) (net.Conn, error) {
+	c, _, err := dialStream(socket, req)
+	return c, err
+}
+
+// dialStream is DialStream with the opening reply.
+func dialStream(socket string, req helperipc.Request) (net.Conn, *helperipc.Response, error) {
 	c, err := net.DialTimeout("unix", socket, 5*time.Second)
 	if err != nil {
-		return nil, &DaemonDialError{socket: socket, Err: err}
+		return nil, nil, &DaemonDialError{socket: socket, Err: err}
 	}
 	c.SetDeadline(time.Now().Add(30 * time.Second))
 	if err := proto.WriteMax(c, daemon.TypeRequest, req, helperipc.MaxFrame); err != nil {
 		c.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	var resp helperipc.Response
 	if err := daemon.ReadCLIResponse(c, &resp); err != nil {
 		c.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if resp.Error != "" {
 		c.Close()
-		return nil, errors.New(resp.Error)
+		return nil, nil, errors.New(resp.Error)
 	}
 	c.SetDeadline(time.Time{})
-	return c, nil
+	return c, &resp, nil
 }

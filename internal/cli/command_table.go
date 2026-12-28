@@ -142,7 +142,7 @@ var commandTable = []commandSpec{
 	{path: "vault ls", about: "List the persistent vaults (policy resources.vault_mib)", usage: "vault ls [-json]", flags: "json"},
 	{path: "vault show", about: "Show a vault's protection, usage and recorded boot requirements", usage: "vault show NAME", args: "vault"},
 	{path: "vault keygen", about: "Write a private and a public recovery key to a new private directory", usage: "vault keygen -dir NEW_DIR", flags: "dir=file"},
-	{path: "vault backup", about: "Save a stopped, encrypted vault to a new backup file. -with-image also saves the image build of the vault, as FILE.image", usage: "vault backup -recipient-file FILE -o FILE [-with-image] NAME", flags: "recipient-file=file o=file with-image", args: "idle-vault"},
+	{path: "vault backup", about: "Save a stopped, encrypted vault to a new backup file. -with-image also saves the image build of the vault, as FILE.image", usage: "vault backup -recipient-file FILE -o FILE [-with-image] [-id VAULT_ID] [-json] NAME", flags: "recipient-file=file o=file with-image id=word json", args: "idle-vault"},
 	{path: "vault verify", about: "Check a backup's checksums and encrypted key package", usage: "vault verify -identity FILE BACKUP", flags: "identity=file", args: "file"},
 	{path: "vault restore", about: "Restore a backup as a new vault. An existing vault stays unchanged", usage: "vault restore -identity FILE [-image IMAGE_FILE] NAME BACKUP\nvault restore -identity FILE -json NAME BACKUP", flags: "identity=file image=file json", args: "word file"},
 	{path: "vault image", about: "Put back the image build a restored vault is sealed to", usage: "vault image NAME IMAGE_FILE", args: "vault file"},

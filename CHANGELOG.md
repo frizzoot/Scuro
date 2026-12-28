@@ -16,6 +16,9 @@
 - `scuro clone -dry-run` shows the copy of a VM and saves nothing. With `-definition` and `-base`
   from it, a clone is refused when the VM changed since then. The guide now says that
   a clone also copies the public SSH keys for login.
+- `scuro vault backup` has `-json`, and `-id` refuses another vault of the same name. The image
+  build of `-with-image` is always the one that the saved vault needs. Ctrl-C leaves no
+  unfinished file.
 - `scuro policy apply -dry-run` also shows what changes at the next start of a running VM.
 - `scuro info` and the dashboard name TLS failures on read-only sites: between Scuro and the
   site, or between the VM and Scuro. Before, such a connection counted as opened. HTTP

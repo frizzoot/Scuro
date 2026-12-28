@@ -6,6 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
@@ -14,19 +17,90 @@ import (
 	"scuro/internal/vaultbackup"
 )
 
+// vaultSaveCmd handles `scuro vault backup`.
+func vaultSaveCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("vault backup", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, vaultUsage) }
+	var b app.VaultBackup
+	fs.StringVar(&b.RecipientFile, "recipient-file", "", "public recovery key file")
+	fs.StringVar(&b.File, "o", "", "new backup file")
+	fs.StringVar(&b.VaultID, "id", "", "back up only this vault ID")
+	withImage := fs.Bool("with-image", false, "also save the image build the vault is sealed to, as FILE.image")
+	asJSON := fs.Bool("json", false, "write the finished backup as JSON")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 1 || b.File == "" || b.RecipientFile == "" || (flagGiven(fs, "id") && !validInstance(b.VaultID)) {
+		fmt.Fprint(stderr, vaultUsage)
+		return 2
+	}
+	b.Name = fs.Arg(0)
+	imageFile := b.File + ".image"
+	if *withImage {
+		// Known before the long copy, not after it.
+		if _, err := os.Lstat(imageFile); !errors.Is(err, os.ErrNotExist) {
+			term.UIErr(stderr, "The image file "+imageFile+" already exists or cannot be checked. Choose a new path")
+			return 1
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	saved, err := app.BackupVaultFile(ctx, b)
+	if err != nil {
+		term.UIErr(stderr, err.Error())
+		if ctx.Err() != nil {
+			return 130
+		}
+		return 1
+	}
+	var imageErr error
+	if *withImage {
+		imageErr = saveVaultImage(ctx, b.Name, saved.Boot, imageFile)
+	}
+	if *asJSON {
+		out := map[string]any{"action": "backup", "name": b.Name, "vault_id": saved.VaultID, "mib": saved.MiB,
+			"file": b.File, "recipient_fingerprint": saved.Fingerprint, "boot": saved.Boot}
+		switch {
+		case imageErr != nil:
+			out["outcome"], out["completed"], out["failed_step"] = "partial", []string{"vault"}, "image"
+		case *withImage:
+			out["image_file"] = imageFile
+		}
+		if rc := writeJSONObject(stdout, stderr, out); rc != 0 {
+			return rc
+		}
+	} else {
+		term.UIOK(stdout, "Saved the backup to %s", b.File)
+		term.UINote(stdout, "Public recovery key fingerprint %s", saved.Fingerprint)
+	}
+	if imageErr != nil {
+		term.UIErr(stderr, "The vault backup is complete, but its image build was not saved: "+imageErr.Error(),
+			"The backup opens only with that image build. Solve this problem, then make a new backup")
+		return 1
+	}
+	if *asJSON {
+		return 0
+	}
+	if *withImage {
+		term.UINote(stdout, "Saved the image build to %s. The file is not secret. It has no volumes", imageFile)
+	} else {
+		term.UINote(stdout, "The backup does not include boot images and volumes")
+	}
+	term.UINote(stdout, "Keep the private recovery key separate from the backup")
+	return 0
+}
+
+// vaultBackupCmd handles `scuro vault verify` and `scuro vault restore`.
 func vaultBackupCmd(op string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("vault "+op, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	var recipient, identity, output, image string
-	var withImage bool
+	var identity, image string
 	fs.Usage = func() { fmt.Fprint(stderr, vaultUsage) }
-	if op == "backup" {
-		fs.StringVar(&recipient, "recipient-file", "", "public recovery key file")
-		fs.StringVar(&output, "o", "", "new backup file")
-		fs.BoolVar(&withImage, "with-image", false, "also save the image build the vault is sealed to, as FILE.image")
-	} else {
-		fs.StringVar(&identity, "identity", "", "private recovery key file")
-	}
+	fs.StringVar(&identity, "identity", "", "private recovery key file")
 	var asJSON bool
 	if op == "restore" {
 		fs.BoolVar(&asJSON, "json", false, "write the restored vault identity as JSON")
@@ -38,17 +112,10 @@ func vaultBackupCmd(op string, args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	var fingerprint string
 	var err error
 	switch op {
-	case "backup":
-		if fs.NArg() != 1 || output == "" || identity != "" || recipient == "" {
-			fmt.Fprint(stderr, vaultUsage)
-			return 2
-		}
-		fingerprint, err = app.BackupVaultFile(fs.Arg(0), recipient, output)
 	case "verify":
-		if fs.NArg() != 1 || identity == "" || recipient != "" || output != "" {
+		if fs.NArg() != 1 || identity == "" {
 			fmt.Fprint(stderr, vaultUsage)
 			return 2
 		}
@@ -60,7 +127,7 @@ func vaultBackupCmd(op string, args []string, stdout, stderr io.Writer) int {
 			writeNoteRows(stdout, app.BootRows(m.Boot, 0))
 		}
 	case "restore":
-		if fs.NArg() != 2 || identity == "" || recipient != "" || output != "" || (asJSON && image != "") {
+		if fs.NArg() != 2 || identity == "" || (asJSON && image != "") {
 			fmt.Fprint(stderr, vaultUsage)
 			return 2
 		}
@@ -78,22 +145,7 @@ func vaultBackupCmd(op string, args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, err.Error())
 		return 1
 	}
-	switch op {
-	case "backup":
-		term.UIOK(stdout, "Saved the backup to %s", output)
-		term.UINote(stdout, "Public recovery key fingerprint %s", fingerprint)
-		if withImage {
-			if err := saveVaultImage(fs.Arg(0), output+".image"); err != nil {
-				term.UIErr(stderr, "the vault backup is complete, but its image build was not saved: "+err.Error())
-				return 1
-			}
-			term.UINote(stdout, "Saved the image build to %s. The file is not secret. It has no volumes", output+".image")
-		} else {
-			term.UINote(stdout, "The backup does not include boot images and volumes")
-		}
-		term.UINote(stdout, "Keep the private recovery key separate from the backup")
-		return 0
-	case "restore":
+	if op == "restore" {
 		term.UIOK(stdout, "Restored the vault %s", fs.Arg(0))
 		term.UINote(stdout, "No VM was started")
 		if image != "" {
@@ -119,13 +171,16 @@ func vaultBoot(name string) (*vaultbackup.Boot, error) {
 	return resp.Vaults[0].Boot, nil
 }
 
-func saveVaultImage(name, out string) error {
-	boot, err := vaultBoot(name)
-	if err != nil {
-		return err
+// saveImageBuild is a variable for tests, which have no installed images.
+var saveImageBuild = imagetransfer.SaveVaultImage
+
+// saveVaultImage saves the image build of boot, the one in the backup of name.
+func saveVaultImage(ctx context.Context, name string, boot *vaultbackup.Boot, out string) error {
+	if boot == nil {
+		return errors.New("the boot this vault is sealed to was not recorded")
 	}
 	defer app.UIBusy("Saving the image build of %s", name).Stop()
-	return imagetransfer.SaveVaultImage(boot.Image, boot.ManifestDigest, out)
+	return saveImageBuild(ctx, boot.Image, boot.ManifestDigest, out)
 }
 
 // vaultImageStep puts the image build a vault is sealed to back on this

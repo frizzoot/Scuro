@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +22,7 @@ import (
 	"scuro/internal/app"
 	"scuro/internal/buildinfo"
 	"scuro/internal/credential"
+	"scuro/internal/daemon"
 	"scuro/internal/doctor"
 	"scuro/internal/firewall"
 	"scuro/internal/fit"
@@ -74,6 +78,7 @@ func TestJSONExamples(t *testing.T) {
 	t.Run("lists", x.lists)
 	t.Run("host", x.host)
 	t.Run("changes", x.changes)
+	t.Run("vault backup", x.vaultBackup)
 	t.Run("policies", x.policies)
 	t.Run("projects", x.projects)
 	if t.Failed() {
@@ -450,6 +455,38 @@ func home(t *testing.T) string {
 	exampleRoots[dir] = exampleHome
 	t.Cleanup(func() { delete(exampleRoots, dir) })
 	return dir
+}
+
+// vaultBackup saves a vault, then the same one without its image build.
+func (x *examples) vaultBackup(t *testing.T) {
+	dir := home(t)
+	boot := exampleVaults()[0].Boot
+	archive, _, pub := cliVaultArchive(t, vaultbackup.Manifest{Version: vaultbackup.Version, Name: "db", MiB: 16, Boot: boot})
+	keys := filepath.Dir(pub)
+	made, _, err := vaultbackup.Inspect(bytes.NewReader(archive), io.Discard)
+	fingerprint := made.RecipientFingerprint
+	if err != nil {
+		t.Fatal(err)
+	}
+	exampleRoots[keys], exampleRoots[fingerprint] = exampleHome+"/keys", hexOf("f")[:32]
+	was := saveImageBuild
+	t.Cleanup(func() {
+		saveImageBuild = was
+		delete(exampleRoots, keys)
+		delete(exampleRoots, fingerprint)
+	})
+	id := idOf("DBVAULT")
+	vmCLIBackend(t, x.vms(), func(c net.Conn, req helperipc.Request) {
+		proto.WriteMax(c, daemon.TypeResponse, helperipc.Response{Vaults: []helperipc.VaultInfo{{Name: "db", ID: id}}}, helperipc.MaxFrame)
+		c.Write(archive)
+	})
+	saveImageBuild = func(context.Context, string, string, string) error { return nil }
+	args := []string{"vault", "backup", "-json", "-with-image", "-id", id, "-recipient-file", pub, "-o"}
+	x.run(t, "vault-backup", 0, append(args, filepath.Join(dir, "db.scuro-vault"), "db")...)
+	saveImageBuild = func(context.Context, string, string, string) error {
+		return errors.New("the image build is not installed")
+	}
+	x.run(t, "vault-backup-no-image", 1, append(args, filepath.Join(dir, "db-2.scuro-vault"), "db")...)
 }
 
 // lists are the commands that only read the daemon.

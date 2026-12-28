@@ -38,14 +38,15 @@ func (d *Daemon) vaultStream(conn net.Conn, uid int, req helperipc.Request) {
 		}
 		return
 	}
-	g, err := st.Open(req)
+	g, opened, err := st.Open(req)
 	d.mu.Unlock()
 	if err != nil {
 		fail(err)
 		return
 	}
 	defer g.Close()
-	if err := proto.WriteMax(c, TypeResponse, helperipc.Response{}, helperipc.MaxFrame); err != nil {
+	// The opening reply of a backup names the vault that follows.
+	if err := proto.WriteMax(c, TypeResponse, helperipc.Response{Vaults: opened.Vaults}, helperipc.MaxFrame); err != nil {
 		return
 	}
 	gc := helperipc.NewVaultConn(g)

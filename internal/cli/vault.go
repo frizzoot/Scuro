@@ -28,7 +28,10 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "keygen" {
 		return vaultKeygenCmd(args[1:], stdout, stderr)
 	}
-	if len(args) > 0 && (args[0] == "backup" || args[0] == "verify" || args[0] == "restore") {
+	if len(args) > 0 && args[0] == "backup" {
+		return vaultSaveCmd(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && (args[0] == "verify" || args[0] == "restore") {
 		return vaultBackupCmd(args[0], args[1:], stdout, stderr)
 	}
 	if len(args) == 3 && args[0] == "image" {

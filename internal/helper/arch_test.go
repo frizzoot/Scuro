@@ -68,7 +68,7 @@ func TestRestoreBackupOfAnotherArchitecture(t *testing.T) {
 			t.Fatal(err)
 		}
 		var b bytes.Buffer
-		if err := source.backupVault(&b, "vlt", pub); err != nil {
+		if err := source.backupVault(&b, "vlt", vaultRecord(t, source, "vlt"), pub); err != nil {
 			t.Fatal(err)
 		}
 		return b.Bytes()
