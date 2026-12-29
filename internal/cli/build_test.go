@@ -27,11 +27,11 @@ func TestBuildDryRunFromFlags(t *testing.T) {
 	t.Setenv("SCURO_KERNEL", "/absent-environment-kernel") // explicit flag wins
 	var out, errb bytes.Buffer
 	rc := buildCmd([]string{"-root", root, "-y", "-dry-run", "-name", "demo", "-kernel", kernel,
-		"-package", "curl", "-repo", "non-free", "-save"}, strings.NewReader(""), &out, &errb)
+		"-package", "curl", "-repo", "non-free", "-compress", "zstd", "-save"}, strings.NewReader(""), &out, &errb)
 	if rc != 0 {
 		t.Fatalf("rc=%d out=%s err=%s", rc, out.String(), errb.String())
 	}
-	if !strings.Contains(out.String(), "-package curl") || !strings.Contains(out.String(), "Dry run") {
+	if !strings.Contains(out.String(), "-package curl") || !strings.Contains(out.String(), "Dry run") || !strings.Contains(out.String(), "-compress zstd") {
 		t.Errorf("out: %s", out.String())
 	}
 	// The saved spec builds the same thing, and flags add to it.

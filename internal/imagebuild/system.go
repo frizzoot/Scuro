@@ -537,7 +537,7 @@ func (b *Builder) buildSystem(r *Resolved) error {
 	if err := writeStaged(filepath.Join(stage, packageinventory.Path), inventory, 0o644); err != nil {
 		return err
 	}
-	return b.assemble(stage, s.Name, r.Kernel, inventory)
+	return b.assembleInto(stage, s.Name, r.Kernel, inventory, "", "", r.kernelInfo)
 }
 
 // publicTreeFiles are the files of Scuro's Debian tree that each user of the machine

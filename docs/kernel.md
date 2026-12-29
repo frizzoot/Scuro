@@ -135,6 +135,11 @@ selection to an immutable verified generation. An explicit `-kernel PATH` or
 `SCURO_KERNEL=PATH` selects a custom kernel. There is no automatic fallback to
 `~/scuro-kernel` when a signed default is missing.
 
+The signed bundle already covers the hash of the final kernel configuration.
+`scuro kernel verify -installed -json cpu` reports `erofs_zip` when the verified
+configuration includes built-in EROFS decompressors. With older bundles that
+lack compression support the field is absent. See [EROFS compression](images.md#erofs-compression).
+
 Selecting a new kernel changes future image builds and the default for new machines
 that request a managed kernel. An existing sealed vault keeps its recorded kernel
 and driver. Rebuild an image to change its embedded kernel. Use
@@ -191,6 +196,11 @@ run this command in a checkout. It needs QEMU, swtpm, erofs-utils and veritysetu
 ```sh
 SCURO_BOOT_KERNEL=~/scuro-kernel/vmlinuz-cpu go test -run TestKernelStarts -v ./internal/vm
 ```
+
+To verify a compression-enabled kernel, run the same boot test with
+`SCURO_BOOT_COMPRESS=lz4` and with `SCURO_BOOT_COMPRESS=zstd`. Use erofs-utils
+with both compressors. The test boots and reads the verified EROFS root in
+the guest on each run.
 
 Every build retains its source, output, log and module-signing keys in a new
 `~/scuro-kernel/out/KIND-VERSION.ID/` directory. The convenience file

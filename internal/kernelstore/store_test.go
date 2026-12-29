@@ -441,3 +441,40 @@ func TestOldFormatKeyNamesItsFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestEROFSCompressionFromSignedConfig(t *testing.T) {
+	s, key := testStore(t)
+	kernel, config, _ := buildFixture(t, "cpu", "6.18.63-scuro-cpu", "")
+	cfg, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := erofsZip(cfg); len(got) != 0 {
+		t.Fatalf("old config: %v", got)
+	}
+	cfg = append(cfg, "CONFIG_EROFS_FS_ZIP=y\nCONFIG_LZ4_DECOMPRESS=y\nCONFIG_EROFS_FS_ZIP_ZSTD=y\nCONFIG_ZSTD_DECOMPRESS=y\n"...)
+	if err := os.WriteFile(config, cfg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := Pack(&out, "cpu", kernel, config, "", 1, key); err != nil {
+		t.Fatal(err)
+	}
+	info, err := s.Install("cpu", &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(info.EROFSZip, ","); got != "lz4,zstd" {
+		t.Fatalf("signed capabilities: %s", got)
+	}
+	config = filepath.Join(filepath.Dir(info.Path), "config")
+	if err := os.Chmod(config, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, cfg[:len(cfg)-1], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Current("cpu"); err == nil || !strings.Contains(err.Error(), "config differs from signed release") {
+		t.Fatalf("modified config: %v", err)
+	}
+}

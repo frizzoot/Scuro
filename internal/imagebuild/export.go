@@ -140,7 +140,7 @@ func (b Builder) assembleExport(ctx context.Context, r *Resolved, export roottar
 		}
 	}
 	b.RootTar = func(w io.Writer) error { _, err := a.WriteTo(w); return err }
-	if err := b.assembleInto("", r.Spec.Name, r.Kernel, inventory, dir, agentID); err != nil {
+	if err := b.assembleInto("", r.Spec.Name, r.Kernel, inventory, dir, agentID, r.kernelInfo); err != nil {
 		return "", err
 	}
 	keep = true

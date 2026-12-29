@@ -153,6 +153,12 @@ Start from the release checkout with the qualified CPU kernel selected. The
 builder needs Go, make, debootstrap, the Debian archive keyring, erofs-utils with
 `dump.erofs --cat`, veritysetup and sudo.
 
+For a compressed release, verify that the selected kernel includes `lz4` and
+`zstd` in `bin/scuro kernel verify -installed -json cpu`. Run the build with
+erofs-utils that supports the requested compressor. The build log should report
+`Using EROFS compression with lz4hc` for the default. Record the kernel and image
+sizes per architecture and boot the resulting image before packaging.
+
 The kernel and the image have signed [release numbers](#release-numbers) of their own. Read
 [`published.txt`](published.txt) at the time of the build, and put the next number of each for
 `KERNEL_RELEASE` and `IMAGE_RELEASE`. `KERNEL` and `CONFIG` are the `bzImage` and the `.config` of
@@ -223,11 +229,12 @@ and image from the archive, and checks both signatures.
 
 ## 64-bit ARM
 
-With `GOARCH=arm64` in the environment, the same steps build the ARM release. It can be built on the x86-64 build
-machine, so the publisher keys stay there. Go compiles the programs, and Linux runs the few ARM programs that the
-build needs with QEMU's user mode emulation. On Debian or Ubuntu, install `qemu-user-static` (`qemu-user-binfmt` on
-newer versions) and `gcc-aarch64-linux-gnu` first. Use a checkout of its own, because `bin` and `build` hold one
-architecture.
+Build the compressed ARM image on an ARM64 release host with the qualified signed CPU kernel selected.
+The kernel can still be compiled and packed on a separate x86-64 signing machine. On Debian or Ubuntu,
+a cross-build needs `qemu-user-static` (`qemu-user-binfmt` on newer versions) and
+`gcc-aarch64-linux-gnu`. Use a checkout of its own, because `bin` and `build` hold one architecture.
+For an uncompressed cross-build, keep using `-kernel KERNEL -compress none` and leave the
+signing host's kernel selection alone.
 
 1. Build the kernel. `KERNEL` and `CONFIG` below are then `arch/arm64/boot/Image.gz` and `.config` in the folder that
    `~/scuro-kernel/out/latest-cpu-arm64` names:
@@ -236,14 +243,24 @@ architecture.
    sh images/kernel/build-kernel.sh cpu --arch arm64
    ```
 
-2. Build the programs, then pack the kernel and build the image. Keep `GOARCH` for every step:
+2. Build the programs, then pack the kernel. If you pack on a separate signing machine, transfer
+   the signed bundle to the ARM64 release host before selecting it. Keep `GOARCH=arm64`
+   for each step:
 
    ```sh
    export GOARCH=arm64 &&
    make build &&
    bin/scuro kernel pack -key /path/to/kernel-publisher.key \
-     -release KERNEL_RELEASE cpu KERNEL CONFIG > build/qualified-cpu.tar &&
-   bin/scuro build -y -no-install -no-policy -kernel KERNEL \
+     -release KERNEL_RELEASE cpu KERNEL CONFIG > build/qualified-cpu.tar
+   ```
+
+   On the ARM64 release host:
+
+   ```sh
+   export GOARCH=arm64 &&
+   make build &&
+   sudo bin/scuro kernel install cpu build/qualified-cpu.tar &&
+   bin/scuro build -y -no-install -no-policy -kernel cpu \
      -key /path/to/image-publisher.key debian &&
    bin/scuro image sign -key /path/to/image-publisher.key \
      -release IMAGE_RELEASE -name debian -dir build/images/debian

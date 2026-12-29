@@ -161,6 +161,7 @@ func TestKernelBuildIsCurrent(t *testing.T) {
 // change here gives every user a new kernel.
 var addedOptions = []string{
 	"CONFIG_CPU_MITIGATIONS=y", "CONFIG_MITIGATION_SLS=y",
+	"CONFIG_EROFS_FS_ZIP=y", "CONFIG_EROFS_FS_ZIP_ZSTD=y",
 	"CONFIG_RTC_CLASS=y", "CONFIG_RTC_INTF_DEV=y", "CONFIG_RTC_DRV_CMOS=y", "CONFIG_RTC_HCTOSYS=n",
 }
 

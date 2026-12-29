@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -175,6 +176,9 @@ func (f *fakeRunner) Run(c Cmd) error {
 		_, err = c.Stdout.Write(data)
 		return err
 	case "mkfs.erofs":
+		if slices.Equal(c.Argv, []string{"mkfs.erofs", "--help"}) {
+			return nil
+		}
 		return os.WriteFile(c.Argv[len(c.Argv)-2], []byte("erofs-data"), 0o644)
 	case "veritysetup":
 		fmt.Fprint(c.Stdout, "Salt: "+strings.TrimPrefix(c.Argv[4], "--salt=")+"\nRoot hash: deadbeef\n")

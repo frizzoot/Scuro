@@ -67,7 +67,20 @@ func TestKernelStarts(t *testing.T) {
 	}
 	run([]string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + arch}, "go", "build", "-o", filepath.Join(root, agentPath), "./testdata/boot")
 	disk := filepath.Join(dir, "root.raw")
-	run(nil, tool("mkfs.erofs"), disk, root)
+	var mkfsArgs []string
+	switch mode := os.Getenv("SCURO_BOOT_COMPRESS"); mode {
+	case "":
+		if os.Getpagesize() != 4096 {
+			mkfsArgs = []string{"-b4096"}
+		}
+	case "lz4":
+		mkfsArgs = []string{"-b4096", "-zlz4hc"}
+	case "zstd":
+		mkfsArgs = []string{"-b4096", "-zzstd"}
+	default:
+		t.Fatalf("unknown SCURO_BOOT_COMPRESS %q", mode)
+	}
+	run(nil, tool("mkfs.erofs"), append(mkfsArgs, disk, root)...)
 	st, err := os.Stat(disk)
 	if err != nil {
 		t.Fatal(err)

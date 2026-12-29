@@ -13,11 +13,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"scuro/internal/buildinspect"
+	"scuro/internal/kernelstore"
 	"scuro/internal/packageinventory"
 	"scuro/internal/roottar"
 )
@@ -217,7 +219,7 @@ func TestExportInRealEROFS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	src := exportFixture(t)
-	controls := roottar.Controls{Agent: []byte("host agent"), Workload: []byte("host workload")}
+	controls := roottar.Controls{Agent: bytes.Repeat([]byte("host agent\n"), 8192), Workload: []byte("host workload")}
 	a, err := roottar.Prepare(ctx, t.TempDir(), func(ctx context.Context, w io.Writer) (error, error) {
 		_, err := w.Write(src)
 		return err, nil
@@ -226,20 +228,34 @@ func TestExportInRealEROFS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	raw := filepath.Join(t.TempDir(), "root.raw")
-	var input bytes.Buffer
-	if _, err = a.WriteTo(&input); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(ctx, mkfs, "-T0", "-U", "00000000-0000-0000-0000-000000000000", "--tar=f", raw)
-	cmd.Stdin = &input
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("mkfs: %v %s", err, out)
-	}
-	for path, want := range map[string][]byte{"usr/lib/scuro/agent": controls.Agent, "etc/scuro/workload.json": controls.Workload, packageinventory.Path: a.Inventory()} {
-		out, err := exec.CommandContext(ctx, dump, "--cat", "--path=/"+path, raw).CombinedOutput()
-		if err != nil || !bytes.Equal(out, want) {
-			t.Fatalf("read %s: %v %q", path, err, out)
-		}
+	for _, mode := range []string{"none", "lz4", "zstd"} {
+		t.Run(mode, func(t *testing.T) {
+			raw := filepath.Join(t.TempDir(), "root.raw")
+			target := &kernelstore.Info{EROFSZip: []string{"lz4", "zstd"}}
+			b := &Builder{Compression: mode, RootTar: func(w io.Writer) error { _, err := a.WriteTo(w); return err },
+				Run: runnerFunc(func(c Cmd) error {
+					cmd := exec.CommandContext(ctx, mkfs, c.Argv[1:]...)
+					cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Stdin, c.Stdout, c.Stderr
+					return cmd.Run()
+				})}
+			flags, err := b.erofsFlags(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opt := map[string]string{"lz4": "-zlz4hc", "zstd": "-zzstd"}[mode]
+			if opt != "" && !slices.Contains(flags, opt) {
+				t.Skipf("host mkfs.erofs does not support %s", mode)
+			}
+			args := append([]string{"mkfs.erofs", "-T0", "-U", "00000000-0000-0000-0000-000000000000"}, flags...)
+			if err := runStream(b.Run, Cmd{Argv: append(args, "--tar=f", raw)}, b.RootTar); err != nil {
+				t.Fatalf("mkfs: %v", err)
+			}
+			for path, want := range map[string][]byte{"usr/lib/scuro/agent": controls.Agent, "etc/scuro/workload.json": controls.Workload, packageinventory.Path: a.Inventory()} {
+				out, err := exec.CommandContext(ctx, dump, "--cat", "--path=/"+path, raw).CombinedOutput()
+				if err != nil || !bytes.Equal(out, want) {
+					t.Fatalf("read %s: %v (got %d bytes, want %d)", path, err, len(out), len(want))
+				}
+			}
+		})
 	}
 }

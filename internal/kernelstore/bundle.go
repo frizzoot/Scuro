@@ -47,6 +47,8 @@ type Info struct {
 	Digest string `json:"manifest_sha256"`
 	KeyID  string `json:"key_id"`
 	Path   string `json:"path"`
+	// EROFSZip comes from the configuration covered by ConfigSHA256.
+	EROFSZip []string `json:"erofs_zip,omitempty"`
 }
 
 type File struct {
@@ -156,6 +158,23 @@ func configOptions(data []byte) (map[string]string, error) {
 	return options, nil
 }
 
+// erofsZip reports built-in decompressors only. Linux selects LZ4 when
+// EROFS compression is enabled. LZ4HC uses the same on-disk format as LZ4.
+func erofsZip(data []byte) []string {
+	opts, err := configOptions(data)
+	if err != nil || opts["CONFIG_EROFS_FS"] != "y" || opts["CONFIG_EROFS_FS_ZIP"] != "y" {
+		return nil
+	}
+	var codecs []string
+	if opts["CONFIG_LZ4_DECOMPRESS"] == "y" {
+		codecs = append(codecs, "lz4")
+	}
+	if opts["CONFIG_EROFS_FS_ZIP_ZSTD"] == "y" && opts["CONFIG_ZSTD_DECOMPRESS"] == "y" {
+		codecs = append(codecs, "zstd")
+	}
+	return codecs
+}
+
 func checkConfig(kind string, data []byte) error {
 	options, err := configOptions(data)
 	if err != nil {
@@ -237,18 +256,19 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 	if err := m.validate(kind); err != nil {
 		return nil, err
 	}
-	for name, want := range map[string]string{"vmlinuz": m.KernelSHA256, "config": m.ConfigSHA256} {
-		got, err := hashFile(filepath.Join(dir, name), sizes[name])
-		if err != nil {
-			return nil, err
-		}
-		if got != want {
-			return nil, fmt.Errorf("kernel: %s differs from signed release", name)
-		}
+	kernelHash, err := hashFile(filepath.Join(dir, "vmlinuz"), maxKernel)
+	if err != nil {
+		return nil, err
+	}
+	if kernelHash != m.KernelSHA256 {
+		return nil, errors.New("kernel: vmlinuz differs from signed release")
 	}
 	config, err := readFile(filepath.Join(dir, "config"), sizes["config"])
 	if err != nil {
 		return nil, err
+	}
+	if sum(config) != m.ConfigSHA256 {
+		return nil, errors.New("kernel: config differs from signed release")
 	}
 	if err := checkConfig(kind, config); err != nil {
 		return nil, err
@@ -283,7 +303,7 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 			return nil, errors.New("kernel: module signing certificate differs")
 		}
 	}
-	return &Info{Manifest: m, Digest: sum(data), KeyID: id, Path: filepath.Join(dir, "vmlinuz")}, nil
+	return &Info{Manifest: m, Digest: sum(data), KeyID: id, Path: filepath.Join(dir, "vmlinuz"), EROFSZip: erofsZip(config)}, nil
 }
 
 // Unpack extracts only bounded, flat regular payloads to a newly owned private
