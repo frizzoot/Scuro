@@ -220,6 +220,9 @@ func kernelRows(w io.Writer, info *kernelstore.Info) {
 
 func writeKernelReleaseDetails(w io.Writer, info *kernelstore.Info) {
 	rows := [][2]string{{"Kernel hash", info.KernelSHA256}, {"Manifest", info.Digest}}
+	if len(info.EROFSZip) > 0 {
+		rows = append(rows, [2]string{"EROFS compression", strings.Join(info.EROFSZip, ", ")})
+	}
 	if info.Path != "" {
 		rows = append(rows, [2]string{"File", term.Clean(info.Path)})
 	}

@@ -28,6 +28,7 @@ no spec in a terminal and it asks for what is missing.
   -spec FILE       build from this spec file
   -name NAME       image name
   -kernel FILE     explicit custom kernel (default: $SCURO_KERNEL, else signed managed gpu with -nvidia, cpu without)
+  -compress MODE  EROFS compression: lz4 (default), zstd or none. Needs a verified kernel and host tool support.
   -release R       Debian release, e.g. trixie (default: the mkosi config)
   -snapshot DATE   package archive date, e.g. 20261103T182726Z (default: the mkosi config)
   -package PKG     also install this package from the snapshot (repeatable, adds to the spec)
@@ -110,6 +111,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		specFile                   = fs.String("spec", "", "")
 		name                       = fs.String("name", "", "")
 		kernel                     = fs.String("kernel", "", "")
+		compress                   = fs.String("compress", "lz4", "")
 		release                    = fs.String("release", "", "")
 		snapshot                   = fs.String("snapshot", "", "")
 		nvidia                     = fs.String("nvidia", "", "")
@@ -162,6 +164,11 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(positional) > 1 {
 		fmt.Fprint(stderr, buildUsage)
 		return flag.ErrHelp
+	}
+	switch *compress {
+	case "none", "lz4", "zstd":
+	default:
+		return errors.New("-compress must be none, lz4 or zstd")
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -260,6 +267,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	b := newImageBuilder(root, *keyPath, stdout, stderr)
+	b.Compression = *compress
 	b.Unpinned = b.Unpinned || *unpinned
 	b.Install = !*noInstall
 
@@ -366,6 +374,9 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		polFlags = equivalentPolicyFlags(ans)
 	} else if !*noPolicy {
 		fmt.Fprintf(stdout, "\nPolicy: none. No policy is written. A new VM needs a policy (scuro help guide policy).\n")
+	}
+	if set["compress"] {
+		polFlags = append(polFlags, "-compress "+*compress)
 	}
 	command := equivalentCommand(spec, polFlags)
 	if spec.System != nil {

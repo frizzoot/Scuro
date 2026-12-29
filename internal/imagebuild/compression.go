@@ -1,0 +1,85 @@
+package imagebuild
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+
+	"scuro/internal/kernelstore"
+)
+
+func (b *Builder) erofsFlags(target *kernelstore.Info) ([]string, error) {
+	codec := b.Compression
+	var compressor string
+	switch codec {
+	case "", "lz4":
+		codec, compressor = "lz4", "lz4hc"
+	case "zstd":
+		compressor = "zstd"
+	case "none":
+	default:
+		return nil, errors.New("compression must be none, lz4 or zstd")
+	}
+	if compressor != "" && (target == nil || !slices.Contains(target.EROFSZip, codec)) {
+		b.Log.note("Using uncompressed EROFS. The selected kernel has no verified %s support", codec)
+		compressor = ""
+	}
+	if b.RootTar == nil && compressor == "" && os.Getpagesize() == 4096 {
+		return nil, nil
+	}
+
+	var help bytes.Buffer
+	// Some versions exit nonzero for --help. Use the options it reports.
+	_ = b.Run.Run(Cmd{Argv: []string{"mkfs.erofs", "--help"}, Sudo: b.RootTar == nil, Stdout: &help, Stderr: &help, Quiet: true})
+	if b.RootTar != nil && !strings.Contains(help.String(), "--tar") {
+		return nil, errors.New("ownership preservation needs mkfs.erofs with --tar support (erofs-utils 1.7 or newer)")
+	}
+	var flags []string
+	// Scuro kernels use 4 KiB pages on both architectures. Newer mkfs
+	// versions default to the host page size, which can be 16 KiB on ARM.
+	// Older versions without -b used a fixed 4 KiB block.
+	for line := range strings.SplitSeq(help.String(), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "-b# ") {
+			flags = append(flags, "-b4096")
+			break
+		}
+	}
+	if compressor != "" && !hasEROFSCompressor(help.String(), compressor) {
+		b.Log.note("Using uncompressed EROFS. Host mkfs.erofs does not list %s", compressor)
+		return flags, nil
+	}
+	if compressor != "" {
+		b.Log.note("Using EROFS compression with %s", compressor)
+		flags = append(flags, "-z"+compressor)
+	}
+	return flags, nil
+}
+
+// mkfs.erofs lists each compiled-in compressor on an indented line under
+// -z. Older versions list the compiled-in names on the same line.
+func hasEROFSCompressor(help, name string) bool {
+	inOptions := false
+	for line := range strings.SplitSeq(help, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if list, ok := strings.CutPrefix(trimmed, "Available compressors are:"); ok {
+			for word := range strings.SplitSeq(list, ",") {
+				if strings.TrimSpace(word) == name {
+					return true
+				}
+			}
+		}
+		if strings.HasPrefix(trimmed, "-z") && !strings.HasPrefix(trimmed, "--") {
+			inOptions = true
+			continue
+		}
+		if strings.HasPrefix(trimmed, "-") || trimmed == "" {
+			inOptions = false
+		}
+		if inOptions && trimmed == name {
+			return true
+		}
+	}
+	return false
+}

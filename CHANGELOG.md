@@ -2,6 +2,10 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- Source image builds can compress EROFS with LZ4 or Zstandard when the signed
+  guest kernel and host tools support the chosen format. Older and custom
+  kernels continue to get uncompressed images.
+
 - `scuro image key-status` checks whether your signing key is trusted for an image.
   `scuro image trust-local` lets you [review and grant trust](docs/images.md#trust-your-local-signing-key)
   for specific names before a build or import.

@@ -25,6 +25,19 @@ Images are built in a Scuro source checkout. An installed package can only show 
 recipe and the pinned Debian release and snapshot, so `scuro build -dry-run workbench` works in any folder. It has no
 finished `workbench` image.
 
+### EROFS compression
+
+`scuro build` prefers LZ4HC compression when the selected signed guest kernel
+supports LZ4 and the host's `mkfs.erofs` lists LZ4HC. Use `-compress zstd`
+to request Zstandard, or `-compress none` to build an uncompressed image.
+
+Scuro checks the kernel configuration authenticated by the signed bundle.
+With an Alpha 3 kernel, a custom `-kernel FILE`, or a host tool without the
+requested compressor, Scuro reports the reason and builds an uncompressed
+image. The image contains the selected kernel. Choosing a new kernel leaves
+existing signed images and sealed vaults on their recorded boot until they
+are upgraded. See [Changing the kernel for a vault](kernel.md).
+
 ### The spec
 
 An image is described by a **spec**: a strict JSON file in `images/NAME/spec.json`.

@@ -51,10 +51,13 @@ type Builder struct {
 	Root  string // Scuro source tree or extracted prebuilt release
 	// RootTar streams a sanitized tree with numeric guest ownership. When
 	// absent, source builds retain their historical --all-root behavior.
-	RootTar  func(io.Writer) error
-	Run      Runner
-	Log      Logger
-	Unpinned bool // build from the live archive; the image is not reproducible
+	RootTar func(io.Writer) error
+	Run     Runner
+	Log     Logger
+	// Compression selects the EROFS compressor for builds from a verified
+	// managed kernel. The zero value prefers LZ4HC.
+	Compression string
+	Unpinned    bool // build from the live archive; the image is not reproducible
 	// Install puts the finished image in InstallDir for the helper to run.
 	Install    bool
 	InstallDir string // default /var/lib/scuro/images
@@ -152,12 +155,13 @@ func (b *Builder) PreparePrograms() error {
 
 // Resolved is a spec with every path expanded and checked.
 type Resolved struct {
-	Spec      Spec
-	Kernel    string
-	Workload  string
-	Files     []File // Src expanded
-	Trees     []string
-	NVIDIADir string // build/nvidia/VERSION, when Spec.NVIDIA is set
+	Spec       Spec
+	Kernel     string
+	kernelInfo *kernelstore.Info // verified generation, nil for an explicit path
+	Workload   string
+	Files      []File // Src expanded
+	Trees      []string
+	NVIDIADir  string // build/nvidia/VERSION, when Spec.NVIDIA is set
 	// SystemTree is the expanded system.tree, when the spec has one.
 	SystemTree string
 	// Needs is what the signed manifest declares (see Spec.Needs).
@@ -183,6 +187,7 @@ func (b *Builder) Resolve(s *Spec) (*Resolved, error) {
 		if e != nil {
 			return nil, fmt.Errorf("signed %s kernel: %w", s.Kernel, e)
 		}
+		r.kernelInfo = info
 		r.Kernel = info.Path // immutable generation, never a mutable selection path
 		if s.NVIDIA != "" {
 			if e := b.checkManagedModules(s, info); e != nil {
@@ -562,7 +567,7 @@ func (b *Builder) Build(spec *Spec) error {
 	if _, err := packageinventory.Decode(inventory.Bytes()); err != nil {
 		return fmt.Errorf("package inventory: %w", err)
 	}
-	return b.assemble(tree, s.Name, r.Kernel, inventory.Bytes())
+	return b.assembleInto(tree, s.Name, r.Kernel, inventory.Bytes(), "", "", r.kernelInfo)
 }
 
 func planFiles(files []File) []imagefiles.File {
@@ -584,17 +589,16 @@ func (b *Builder) Assemble(tree, name, kernel string) error {
 		return err
 	}
 	// Importing an image containing a file with this name grants no inventory claim.
-	b.needs = Needs{} // nor any declared needs: only a spec declares them
-	return b.assemble(tree, name, kernel, nil)
-}
-
-func (b *Builder) assemble(tree, name, kernel string, inventory []byte) error {
-	return b.assembleInto(tree, name, kernel, inventory, "", "")
+	// OCI imports keep their existing uncompressed format.
+	copy := *b
+	copy.needs = Needs{} // only a spec declares needs
+	copy.Compression = "none"
+	return copy.assembleInto(tree, name, kernel, nil, "", "", nil)
 }
 
 // A builder export already has an empty private output directory and a
 // verified guest agent. The existing source and OCI paths use the named output.
-func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out, agentID string) error {
+func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out, agentID string, target *kernelstore.Info) error {
 	if !ValidName(name) {
 		return fmt.Errorf("image name %q is not valid", name)
 	}
@@ -603,13 +607,9 @@ func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out,
 		instRoot = "/var/lib/scuro/images"
 	}
 
-	if b.RootTar != nil {
-		var help bytes.Buffer
-		// Probe capability before streaming; no image code is executed.
-		_ = b.Run.Run(Cmd{Argv: []string{"mkfs.erofs", "--help"}, Stdout: &help, Stderr: &help, Quiet: true})
-		if !strings.Contains(help.String(), "--tar") {
-			return errors.New("ownership preservation needs mkfs.erofs with --tar support (erofs-utils 1.7 or newer)")
-		}
+	erofsFlags, err := b.erofsFlags(target)
+	if err != nil {
+		return err
 	}
 	b.Log.step("Making the dm-verity image")
 	if out == "" {
@@ -624,6 +624,7 @@ func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out,
 	raw := filepath.Join(out, "root.raw")
 	// Fixed timestamp and UUID so the same tree gives the same image.
 	argv := []string{"mkfs.erofs", "-T0", "-U", "00000000-0000-0000-0000-000000000000"}
+	argv = append(argv, erofsFlags...)
 	if b.RootTar == nil {
 		if err := b.sudo(append(argv, "--all-root", raw, tree)...); err != nil {
 			return fmt.Errorf("mkfs.erofs: %w", err)
@@ -671,6 +672,9 @@ func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out,
 	kb, err := os.ReadFile(kernel)
 	if err != nil {
 		return err
+	}
+	if target != nil && fmt.Sprintf("%x", sha256.Sum256(kb)) != target.KernelSHA256 {
+		return errors.New("kernel changed after the signed generation was verified")
 	}
 	if err := os.WriteFile(filepath.Join(out, "vmlinuz"), kb, 0o644); err != nil {
 		return err
