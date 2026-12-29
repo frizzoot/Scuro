@@ -15,7 +15,7 @@ The guides follow the screens of the dashboard: Home, Machines, Network, Assets,
 | [Scuro Desktop](desktop.md) | Use the optional graphical app on Linux or Windows 11 with WSL2 |
 | [Verify a release](release.md) | Check the release tag and the signed checksums of a download |
 | [Features and use cases](features.md) | Supported guest profiles and what each feature is for |
-| [Recipes](recipes.md) | Try one isolated task, set up a coding agent or import a container or VM |
+| [Recipes](recipes.md) | Try one isolated task, set up a coding agent, test a Git repo offline or import a container or VM |
 
 ## Home
 

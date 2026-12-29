@@ -1,6 +1,6 @@
 # Recipes
 
-Install Scuro before you start. See [Getting started](getting-started.md). The first exercise uses the supplied Debian image. Later procedures show how to give a coding agent a VM or use an existing container image or VM disk.
+Install Scuro before you start. See [Getting started](getting-started.md). The first exercise uses the supplied Debian image. Later procedures show how to give a coding agent a VM, import a container image or VM disk, or test and patch a Git repository offline.
 
 ## Try one isolated task
 
@@ -95,24 +95,30 @@ opens an SSH session, and it removes the VM and its vault when you type `exit`.
 
 ## 1. A VM for a coding agent to work in
 
-This procedure uses the optional `workbench` image. Use mkosi 25 or later to build it. See [Optional images](images.md#optional-images).
+This procedure uses the `workbench` image and its offline policy to run tasks for a coding agent in a temporary VM. Choose which files to copy into the VM. Run the task, copy out the results you need, and remove the VM.
 
-Use the Workbench image and its offline policy to run tasks for a coding agent in a temporary VM. Choose which files to copy into the VM. Run the task, copy out the results you need, and remove the VM.
-
-Use the Scuro source checkout for the Workbench build.
-For a source install, open the checkout you installed from. For a package install, get the
-matching release tag in a new directory:
+On a package install, `scuro build` builds `workbench` inside an isolated builder VM (no source checkout or host `mkosi` required). First check that your local signing key is trusted for `workbench`:
 
 ```sh
-release=$(scuro version | cut -d' ' -f2) &&
-git clone --branch "$release" --depth 1 https://github.com/frizzoot/Scuro.git &&
-cd Scuro
+scuro image key-status -name workbench
 ```
 
-From the checkout root, with the [image build tools](images.md#build-an-image) installed, build Workbench once:
+If it is not trusted yet, enroll it for `workbench`:
 
 ```sh
-scuro build -policy-from images/workbench/policy.json workbench
+scuro image trust-local -scope workbench
+```
+
+Then build `workbench` once with its offline policy:
+
+```sh
+scuro build -y -policy-from /usr/share/scuro/images/workbench/policy.json workbench
+```
+
+In a Scuro source checkout (with the [image build tools](images.md#build-an-image) installed), run the build from the checkout root instead:
+
+```sh
+scuro build -y -policy-from images/workbench/policy.json workbench
 ```
 
 The AI agent's whole job, as one command. `scuro try` starts a new VM from the `workbench`
@@ -278,3 +284,61 @@ scuro start old-server
 ```
 
 A VM that never ran has no disk to remove: give it the updated policy and start it. [Importing](import.md)
+
+## 4. Test or patch a Git repository offline
+
+Run tests or an untrusted tool against a clean snapshot of a local Git repository with no host bind mounts and no network access. Review any edits as a patch on the host before applying them.
+
+1.  Build the `workbench` image and its offline policy once, as shown in [Section 1](#1-a-vm-for-a-coding-agent-to-work-in).
+    Its shipped policy gives the VM 2 vCPUs, 2 GiB RAM, a 4 GiB encrypted scratch disk, `host_exec`, and no network access.
+
+2.  From your Git repository on the host, export a clean archive of `HEAD` into a new temporary directory:
+
+    ```sh
+    work=$(mktemp -d) &&
+    git archive --format=tar HEAD -o "$work/repo.tar"
+    ```
+
+    `git archive` exports only tracked files at `HEAD`. It never copies `.git/config`, Git hooks, credentials, or untracked `.env` files into the VM.
+
+3.  Write the task script to run inside the temporary VM. The script unpacks `repo.tar` into `/scratch/repo`, creates a throwaway baseline commit, runs your command, and writes any changes (including new or deleted files) to `/scratch/changes.patch`:
+
+    ```sh
+    printf '%s\n' \
+      'set -eu' \
+      'mkdir -p repo' \
+      'tar -xf repo.tar -C repo' \
+      'cd repo' \
+      'git init -q' \
+      'git add -A' \
+      'git -c user.name=scuro -c user.email=scuro@local commit -q -m baseline' \
+      'python3 -m unittest discover -s .' \
+      'git add -A' \
+      'git diff --cached --binary > ../changes.patch' > "$work/task.sh"
+    ```
+
+    Replace the `python3 -m unittest discover -s .` line with the test, linter, or code-change command you want to run. Because `/scratch` is mounted `noexec` in native workloads, invoke scripts through an interpreter (such as `sh` or `python3`) rather than executing files directly from `/scratch`.
+
+4.  Run the task in a fresh disposable `workbench` VM and copy `changes.patch` back to the host:
+
+    ```sh
+    scuro try -in "$work/repo.tar" -in "$work/task.sh" -out changes.patch -to "$work" workbench -- sh task.sh
+    ```
+
+    `scuro try` boots a new `workbench-try-...` VM, copies `repo.tar` and `task.sh` into `/scratch`, runs `sh task.sh` offline as the unprivileged `scuro` user, copies `/scratch/changes.patch` to `$work/changes.patch` without overwriting any host file, and removes the VM and its encrypted scratch disk when done.
+
+5.  Inspect the patch on the host before touching your repository:
+
+    ```sh
+    git apply --stat "$work/changes.patch" &&
+    cat "$work/changes.patch"
+    ```
+
+    Treat every file copied out of a VM as untrusted data. Check that only the files and changes you expect are present, then verify and apply the patch if you approve it:
+
+    ```sh
+    git apply --check "$work/changes.patch" &&
+    git apply "$work/changes.patch"
+    ```
+
+    If the command made no edits, `$work/changes.patch` is empty and nothing needs to be applied. Delete `$work` when you are finished.
