@@ -4,11 +4,17 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"scuro/internal/app"
 )
 
 // A policy name that no policy directory has is never read as a VM: the
 // error names the command for each.
 func TestPolicyShowMissingName(t *testing.T) {
+	oldSys := app.SystemPolicyDir
+	app.SystemPolicyDir = t.TempDir()
+	t.Cleanup(func() { app.SystemPolicyDir = oldSys })
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SCURO_POLICY_PATH", t.TempDir())
 	t.Chdir(t.TempDir())
 	for _, args := range [][]string{{"policy", "show", "debian"}, {"policy", "show", "-json", "debian"}} {

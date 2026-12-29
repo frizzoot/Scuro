@@ -2,6 +2,8 @@ package scrub
 
 import (
 	"bufio"
+	"encoding/base64"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"strconv"
@@ -12,8 +14,9 @@ import (
 func TestBodyAcrossReads(t *testing.T) {
 	const real, ph = "SECRET-VALUE-123", "scuro-abc"
 	input := "aaaa" + real + "bbbb" + real + real + "cc" + real[:7]
+	rules, raw, _, _ := buildRules([]Swap{{Real: real, Placeholder: ph, Name: "t"}})
 	// One byte at a time: every split point.
-	b := &body{rc: io.NopCloser(&oneByte{r: strings.NewReader(input)}), swaps: []Swap{{Real: real, Placeholder: ph, Name: "t"}}, onHit: func(string) {}}
+	b := &body{rc: io.NopCloser(&oneByte{r: strings.NewReader(input)}), rules: rules, rawSecrets: raw, onHit: func(string) {}}
 	got, err := io.ReadAll(b)
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +206,8 @@ func TestUnsentValues(t *testing.T) {
 func TestBodyDoesNotDelayOtherData(t *testing.T) {
 	pr, pw := io.Pipe()
 	defer pw.Close()
-	b := &body{rc: pr, swaps: []Swap{{Real: "SECRET-VALUE-123", Placeholder: "ph", Name: "t"}}, onHit: func(string) {}}
+	rules, raw, _, _ := buildRules([]Swap{{Real: "SECRET-VALUE-123", Placeholder: "ph", Name: "t"}})
+	b := &body{rc: pr, rules: rules, rawSecrets: raw, onHit: func(string) {}}
 	buf := make([]byte, 100)
 	for _, c := range [][2]string{{"data: one\n\n", "data: one\n\n"}, {"two SECRET-", "two "}, {"VALUE-123!", "ph!"}} {
 		go io.WriteString(pw, c[0])
@@ -211,6 +215,122 @@ func TestBodyDoesNotDelayOtherData(t *testing.T) {
 		if err != nil || string(buf[:n]) != c[1] {
 			t.Fatalf("after %q: %q %v", c[0], buf[:n], err)
 		}
+	}
+}
+
+func TestEncodedSecretRepresentations(t *testing.T) {
+	const real, ph = "REAL-SECRET-123", "scuro-placeholder"
+	stdB64 := base64.StdEncoding.EncodeToString([]byte(real))
+	urlB64 := base64.RawURLEncoding.EncodeToString([]byte(real))
+	embeddedB64 := base64.StdEncoding.EncodeToString([]byte("Bearer " + real + "\n"))
+	hexLower := hex.EncodeToString([]byte(real))
+	hexUpper := strings.ToUpper(hexLower)
+	pctFull := "%52%45%41%4C%2D%53%45%43%52%45%54%2D%31%32%33"
+	pctPartial := "%52EAL%2dSECRET-123"
+	jsonEsc := `\u0052\u0045AL-SECRET-123`
+
+	for name, encoded := range map[string]string{
+		"base64 std":      stdB64,
+		"base64 rawurl":   urlB64,
+		"base64 embedded": embeddedB64,
+		"hex lower":       hexLower,
+		"hex upper":       hexUpper,
+		"percent full":    pctFull,
+		"percent partial": pctPartial,
+		"json unicode":    jsonEsc,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Sent secret: scrubbed in header and 1-byte-chunked body.
+			resp := &http.Response{
+				StatusCode: 200,
+				Header:     http.Header{"X-Echo": {"val=" + encoded}},
+				Body:       io.NopCloser(&oneByte{r: strings.NewReader("pre " + encoded + " post")}),
+				Request:    &http.Request{Method: "GET", ProtoMajor: 1, ProtoMinor: 1},
+				ProtoMajor: 1, ProtoMinor: 1,
+			}
+			hits := 0
+			if why := Response(resp, []Swap{{Real: real, Placeholder: ph, Name: "tok"}}, func(string, string) { hits++ }); why != "" {
+				t.Fatalf("unexpected refusal: %s", why)
+			}
+			gotBody, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hits < 2 || strings.Contains(string(gotBody), encoded) || strings.Contains(resp.Header.Get("X-Echo"), encoded) {
+				t.Fatalf("encoded secret leaked: hits=%d hdr=%q body=%q", hits, resp.Header.Get("X-Echo"), gotBody)
+			}
+			if name != "base64 embedded" && (string(gotBody) != "pre "+ph+" post" || resp.Header.Get("X-Echo") != "val="+ph) {
+				t.Fatalf("unexpected replacement: hdr=%q body=%q", resp.Header.Get("X-Echo"), gotBody)
+			}
+
+			// Unsent secret: masked in-place with exact original byte length so Content-Length stays valid.
+			rawBody := "pre " + encoded + " post"
+			uresp := &http.Response{
+				StatusCode:    200,
+				Header:        http.Header{"X-Echo": {"val=" + encoded}},
+				Body:          io.NopCloser(&oneByte{r: strings.NewReader(rawBody)}),
+				ContentLength: int64(len(rawBody)),
+				Request:       &http.Request{Method: "GET", ProtoMajor: 1, ProtoMinor: 1},
+				ProtoMajor:    1, ProtoMinor: 1,
+			}
+			if why := Response(uresp, []Swap{{Real: real, Name: "tok", Unsent: true}}, func(string, string) {}); why != "" {
+				t.Fatalf("unexpected unsent refusal: %s", why)
+			}
+			gotUnsent, err := io.ReadAll(uresp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(gotUnsent) != len(rawBody) || uresp.ContentLength != int64(len(rawBody)) {
+				t.Fatalf("unsent length changed: got %d want %d (CL=%d)", len(gotUnsent), len(rawBody), uresp.ContentLength)
+			}
+			if strings.Contains(string(gotUnsent), encoded) || strings.Contains(uresp.Header.Get("X-Echo"), encoded) {
+				t.Fatalf("unsent encoded secret leaked: hdr=%q body=%q", uresp.Header.Get("X-Echo"), gotUnsent)
+			}
+		})
+	}
+
+	// JSON slash and HTML-escaped characters in secret.
+	const special = `sec/ret&"val`
+	for _, enc := range []string{`sec\/ret\u0026\"val`, `sec/ret\u0026\"val`} {
+		resp := &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{},
+			Body:       io.NopCloser(&oneByte{r: strings.NewReader(`{"s":"` + enc + `"}`)}),
+			Request:    &http.Request{Method: "GET", ProtoMajor: 1, ProtoMinor: 1},
+			ProtoMajor: 1, ProtoMinor: 1,
+		}
+		if why := Response(resp, []Swap{{Real: special, Placeholder: ph, Name: "tok"}}, func(string, string) {}); why != "" {
+			t.Fatal(why)
+		}
+		got, err := io.ReadAll(resp.Body)
+		if err != nil || string(got) != `{"s":"`+ph+`"}` {
+			t.Fatalf("%q: got %q err %v", enc, got, err)
+		}
+	}
+
+	// Encoded secret in a response header name is refused.
+	for _, name := range []string{"X-" + stdB64, "X-" + pctFull} {
+		resp := &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{name: {"1"}},
+			Body:       http.NoBody,
+			Request:    &http.Request{Method: "GET"},
+		}
+		if why := Response(resp, []Swap{{Real: real, Placeholder: ph, Name: "tok"}}, func(string, string) {}); why == "" {
+			t.Fatalf("header name %q was not refused", name)
+		}
+	}
+}
+
+func TestUnsentRefuseEncodedFlag(t *testing.T) {
+	const real = "SECRET-VALUE-123"
+	raw := "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 6\r\n\r\nzipped"
+	resp, err := http.ReadResponse(bufio.NewReader(strings.NewReader(raw)), &http.Request{Method: "GET"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why := Response(resp, []Swap{{Real: real, Name: "t", Unsent: true, RefuseEncoded: true}}, func(string, string) {}); why == "" {
+		t.Fatal("same-host unsent secret did not refuse compressed response")
 	}
 }
 
@@ -236,6 +356,14 @@ func TestRequestShape(t *testing.T) {
 		{"GET /%2F%EF%BC%8Fother.scuro/", "", false, false},
 		{"GET /%EF%BC%BCother.scuro/", "", false, false},
 		{"GET /%EF%B9%A8other.scuro/", "", false, false},
+		{"GET /%C0%AFother.scuro/", "", false, false},
+		{"GET /%C0%AF%C0%AFother.scuro/", "", false, false},
+		{"GET /%E0%80%AFother.scuro/", "", false, false},
+		{"GET /%F0%80%80%AFother.scuro/", "", false, false},
+		{"GET /%C1%9Cother.scuro/", "", false, false},
+		{"GET /%00/other.scuro/", "", false, false},
+		{"GET /%09/other.scuro/", "", false, false},
+		{"GET /a/%C0%AFb", "", true, false},
 		{"GET /a%EF%BC%8F%EF%BC%8Fb", "", true, false},
 		{"GET /?next=%EF%BC%8F%EF%BC%8Fother.scuro", "", true, false},
 		{"GET /%E6%97%A5%E6%9C%AC", "", true, false},

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"sort"
 	"strings"
 )
 
@@ -24,8 +23,12 @@ type Swap struct {
 	// to another destination or another VM. Nothing about the response may
 	// change unless the value is in it, so it is masked with as many
 	// asterisks, and on its own it neither changes the framing of a response
-	// nor refuses an encoded one.
+	// nor refuses an encoded one unless RefuseEncoded is set.
 	Unsent bool
+	// RefuseEncoded refuses compressed or otherwise encoded responses even when
+	// Unsent is set (used for a VM's own secrets on a host where the proxy
+	// already requested Accept-Encoding: identity, not for other VMs' secrets).
+	RefuseEncoded bool
 }
 
 // minLogin is the length from which a user name is removed from a response.
@@ -37,49 +40,44 @@ const minLogin = 8
 // must not hand it to the workload. It reports why the response cannot be
 // made safe, or "".
 //
-// It looks for the value as the server sent it, byte for byte, in header
-// values and in the body (also across chunk boundaries). A server that
-// encodes it first (base64, URL-escaping, JSON escapes) is not caught.
-// A header name cannot carry a placeholder safely (it could repeat or break
-// another header), so a response with the value in a header name is refused.
+// It matches raw values as well as common transport encodings of non-login
+// secrets of at least 8 bytes (base64, hex, percent-encoding, and JSON string
+// escapes) in headers and bodies, including across chunk boundaries. A truly
+// malicious upstream that intentionally colludes with the guest can always use
+// a custom encoding; this scrubbing targets accidental reflection and standard
+// encoding gadgets. A header name cannot carry a placeholder safely (it could
+// repeat or break another header), so a response with the value in a header
+// name is refused.
 func Response(resp *http.Response, swaps []Swap, hit func(where, name string)) string {
-	// Prefer the longest literal at a position. Never feed replacement text
+	// Prefer the longest pattern at a position. Never feed replacement text
 	// back into matching: usernames/passwords can overlap or occur in a placeholder.
-	ordered := make([]Swap, 0, len(swaps))
-	sent := false // the connection carried one of the values
-	for _, s := range swaps {
-		if s.Real == "" || s.Login && len(s.Real) < minLogin {
-			continue
-		}
-		if s.Unsent {
-			s.Placeholder = strings.Repeat("*", len(s.Real))
-		} else {
-			sent = true
-		}
-		ordered = append(ordered, s)
-	}
-	if len(ordered) == 0 {
+	rules, rawSecrets, sent, refuseEncoded := buildRules(swaps)
+	if len(rules) == 0 {
 		return ""
 	}
-	sort.SliceStable(ordered, func(i, j int) bool {
-		if len(ordered[i].Real) != len(ordered[j].Real) {
-			return len(ordered[i].Real) > len(ordered[j].Real)
-		}
-		return !ordered[i].Unsent && ordered[j].Unsent // the guest knows this placeholder
-	})
-	swaps = ordered
 	// net/http has changed the case of the names by now, so ignore case.
 	for k := range resp.Header {
 		name := strings.ToLower(k)
-		for _, s := range swaps {
-			if !s.Login && strings.Contains(name, strings.ToLower(s.Real)) {
+		var pctName string
+		if strings.IndexByte(k, '%') >= 0 {
+			pctName = strings.ToLower(string(decodePercent([]byte(k)).data))
+		}
+		for _, r := range rules {
+			if !r.login && strings.Contains(name, strings.ToLower(string(r.pattern))) {
 				return "the server put the secret in the name of a response header"
+			}
+		}
+		if pctName != "" {
+			for _, s := range rawSecrets {
+				if strings.Contains(pctName, strings.ToLower(s.Real)) {
+					return "the server put the secret in the name of a response header"
+				}
 			}
 		}
 	}
 	hasBody := resp.Body != nil && resp.Body != http.NoBody && (resp.Request == nil || resp.Request.Method != http.MethodHead)
 	enc := encoded(resp.Header)
-	if hasBody && enc && sent {
+	if hasBody && enc && refuseEncoded {
 		return "the server sent a compressed or otherwise encoded response, which cannot be checked for the secret"
 	}
 	// Reconstruct the status text from its numeric code. An upstream can
@@ -92,7 +90,7 @@ func Response(resp *http.Response, swaps []Swap, hit func(where, name string)) s
 	resp.Header.Del("Trailer")
 	for k, vals := range resp.Header {
 		for i := range vals {
-			replaced, _ := replacePrefix([]byte(vals[i]), len(vals[i]), swaps, func(name string) { hit("a response header ("+k+")", name) })
+			replaced, _ := replacePrefix([]byte(vals[i]), len(vals[i]), rules, rawSecrets, func(name string) { hit("a response header ("+k+")", name) })
 			vals[i] = string(replaced)
 		}
 		resp.Header[k] = vals
@@ -111,7 +109,7 @@ func Response(resp *http.Response, swaps []Swap, hit func(where, name string)) s
 				resp.Close = true
 			}
 		}
-		resp.Body = &body{rc: resp.Body, swaps: swaps, onHit: func(name string) { hit("its response", name) }}
+		resp.Body = &body{rc: resp.Body, rules: rules, rawSecrets: rawSecrets, onHit: func(name string) { hit("its response", name) }}
 	}
 	return ""
 }
@@ -135,13 +133,14 @@ func encoded(h http.Header) bool {
 // end that may be the start of a value, so a value split across two reads is
 // still found and other data (an event stream, say) is not delayed.
 type body struct {
-	rc      io.ReadCloser
-	swaps   []Swap
-	onHit   func(name string)
-	buf     []byte // what one read gets
-	pending []byte // not yet emitted
-	out     []byte // ready to emit
-	err     error
+	rc         io.ReadCloser
+	rules      []rule
+	rawSecrets []Swap
+	onHit      func(name string)
+	buf        []byte // what one read gets
+	pending    []byte // not yet emitted
+	out        []byte // ready to emit
+	err        error
 }
 
 func (b *body) Close() error { return b.rc.Close() }
@@ -156,12 +155,12 @@ func (b *body) Read(p []byte) (int, error) {
 		}
 		n, err := b.rc.Read(b.buf)
 		b.pending = append(b.pending, b.buf[:n]...)
-		limit := len(b.pending) - partial(b.pending, b.swaps)
+		limit := len(b.pending) - partial(b.pending, b.rules, b.rawSecrets)
 		if err != nil {
 			b.err, limit = err, len(b.pending)
 		}
 		var consumed int
-		b.out, consumed = replacePrefix(b.pending, limit, b.swaps, b.onHit)
+		b.out, consumed = replacePrefix(b.pending, limit, b.rules, b.rawSecrets, b.onHit)
 		b.pending = append([]byte(nil), b.pending[consumed:]...)
 	}
 	n := copy(p, b.out)
@@ -170,50 +169,89 @@ func (b *body) Read(p []byte) (int, error) {
 }
 
 // partial is the length of the longest end of in that is the start of a value
-// but not all of it.
-func partial(in []byte, swaps []Swap) int {
+// (raw or encoded) but not all of it.
+func partial(in []byte, rules []rule, rawSecrets []Swap) int {
 	longest := 0
-	for _, s := range swaps {
-		for n := min(len(s.Real)-1, len(in)); n > longest; n-- {
-			if string(in[len(in)-n:]) == s.Real[:n] {
+	for _, r := range rules {
+		for n := min(len(r.pattern)-1, len(in)); n > longest; n-- {
+			if bytes.Equal(in[len(in)-n:], r.pattern[:n]) {
 				longest = n
 			}
 		}
+	}
+	if p := partialEncoded(in, rawSecrets); p > longest {
+		longest = p
 	}
 	return longest
 }
 
 // Only raw input is retained between reads. A complete match may extend beyond
 // limit; the unread suffix is long enough to decide every possible match there.
-func replacePrefix(in []byte, limit int, swaps []Swap, hit func(string)) ([]byte, int) {
-	found := false
-	for _, s := range swaps {
-		found = found || s.Real != "" && bytes.Contains(in, []byte(s.Real))
+func replacePrefix(in []byte, limit int, rules []rule, rawSecrets []Swap, hit func(string)) ([]byte, int) {
+	foundLit := false
+	for _, r := range rules {
+		if len(r.pattern) > 0 && bytes.Contains(in, r.pattern) {
+			foundLit = true
+			break
+		}
 	}
-	if !found {
+	var pctSpans, jsonSpans map[int]span
+	if len(rawSecrets) > 0 {
+		if bytes.IndexByte(in, '%') >= 0 {
+			pctSpans = findEncodedSpans(decodePercent(in), rawSecrets)
+		}
+		if bytes.IndexByte(in, '\\') >= 0 {
+			jsonSpans = findEncodedSpans(decodeJSONEscapes(in), rawSecrets)
+		}
+	}
+	if !foundLit && len(pctSpans) == 0 && len(jsonSpans) == 0 {
 		return append([]byte(nil), in[:limit]...), limit
 	}
 	out := make([]byte, 0, limit)
 	hitNames := map[string]bool{}
 	i := 0
 	for i < limit {
-		matched := false
-		for _, s := range swaps {
-			if s.Real != "" && bytes.HasPrefix(in[i:], []byte(s.Real)) {
-				out = append(out, s.Placeholder...)
-				i += len(s.Real)
-				if !hitNames[s.Name] {
-					hitNames[s.Name] = true
-					hit(s.Name)
+		bestLen := 0
+		bestName := ""
+		bestRepl := ""
+		bestUnsent := false
+		if foundLit {
+			for _, r := range rules {
+				if len(r.pattern) > bestLen && bytes.HasPrefix(in[i:], r.pattern) {
+					bestLen = len(r.pattern)
+					bestName = r.name
+					bestRepl = r.placeholder
+					bestUnsent = r.unsent
+					break // rules are sorted longest-first
 				}
-				matched = true
-				break
 			}
 		}
-		if !matched {
-			out = append(out, in[i])
-			i++
+		for _, m := range []map[int]span{pctSpans, jsonSpans} {
+			if sp, ok := m[i]; ok {
+				n := sp.end - sp.start
+				if n > bestLen {
+					bestLen = n
+					bestName = sp.swap.Name
+					bestRepl = sp.swap.Placeholder
+					bestUnsent = sp.swap.Unsent
+				}
+			}
 		}
+		if bestLen > 0 {
+			if bestUnsent {
+				out = append(out, strings.Repeat("*", bestLen)...)
+			} else {
+				out = append(out, bestRepl...)
+			}
+			i += bestLen
+			if !hitNames[bestName] {
+				hitNames[bestName] = true
+				hit(bestName)
+			}
+			continue
+		}
+		out = append(out, in[i])
+		i++
 	}
 	return out, i
 }

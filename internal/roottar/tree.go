@@ -44,7 +44,7 @@ type tree struct {
 // Permit the leading ./ and directory slash written by tar -C root ... .
 // Do not clean up ambiguous paths or interpret a link as a directory.
 func nameOf(s string, dir bool, limit int) (string, error) {
-	if len(s) > limit || strings.IndexFunc(s, unicode.IsControl) >= 0 {
+	if len(s) > limit || !utf8.ValidString(s) || strings.IndexFunc(s, unicode.IsControl) >= 0 {
 		return "", errors.New("invalid root entry name")
 	}
 	if dir && s == "./" {
@@ -68,28 +68,14 @@ func nameOf(s string, dir bool, limit int) (string, error) {
 	return s, nil
 }
 
-// Only leading parent steps are safe to count without traversing another
-// link. Reject absolute targets and paths whose resolution depends on one.
-func validSymlink(name, target string) bool {
-	if target == "" || !utf8.ValidString(target) || strings.IndexFunc(target, unicode.IsControl) >= 0 {
-		return false
-	}
-	depth := strings.Count(name, "/")
-	for part := range strings.SplitSeq(target, "/") {
-		switch part {
-		case "":
-			return false
-		case ".":
-		case "..":
-			if depth <= 0 {
-				return false
-			}
-			depth--
-		default:
-			depth = 0
-		}
-	}
-	return true
+// Guest symlinks are stored as data inside the EROFS image and are never
+// followed on the host. Standard Debian trees contain many absolute symlinks
+// (such as /var/run -> /run, /etc/alternatives/*, and /etc/ssl/certs/*), so
+// both absolute and relative targets are allowed as long as they are non-empty,
+// valid UTF-8, and free of control characters (including NUL). No archive entry
+// may have a symlink as a parent (enforced in finish).
+func validSymlink(target string) bool {
+	return target != "" && utf8.ValidString(target) && strings.IndexFunc(target, unicode.IsControl) < 0
 }
 
 func (t *tree) add(h *tar.Header, r io.Reader) error {
@@ -131,7 +117,7 @@ func (t *tree) add(h *tar.Header, r io.Reader) error {
 		t.offset += h.Size
 	case tar.TypeDir:
 	case tar.TypeSymlink:
-		if !validSymlink(name, h.Linkname) {
+		if !validSymlink(h.Linkname) {
 			return fmt.Errorf("unsafe symlink %q", name)
 		}
 		e.link = strings.Clone(h.Linkname)
@@ -173,9 +159,9 @@ func (t *tree) finish(c Controls) error {
 			return fmt.Errorf("missing or invalid parent of %q", name)
 		}
 		if e.kind == tar.TypeLink {
-			target := t.files[e.link]
-			if target == nil || target.kind != tar.TypeReg || target.uid != e.uid || target.gid != e.gid || target.mode != e.mode {
-				return fmt.Errorf("invalid hardlink %q", name)
+			target, err := t.resolveHardlink(name, e)
+			if err != nil {
+				return err
 			}
 			e.data = target.data
 		}
@@ -188,15 +174,63 @@ func (t *tree) finish(c Controls) error {
 		if err != nil {
 			return err
 		}
+		if osRel := t.osReleaseFile(); osRel != nil {
+			if err := packageinventory.ParseOSRelease(io.NewSectionReader(osRel.data, 0, osRel.data.Size()), inv); err != nil {
+				return err
+			}
+		}
 		t.inventory, err = packageinventory.Encode(inv)
 		if err != nil {
 			return err
 		}
 		t.inject(packageinventory.Path, t.inventory, 0o644)
+		t.prunePackageMetadata()
 	}
 	t.inject(agentPath, c.Agent, 0o755)
 	t.inject(workloadPath, c.Workload, 0o644)
 	return nil
+}
+
+func (t *tree) resolveHardlink(name string, e *entry) (*entry, error) {
+	seen := map[string]bool{name: true}
+	cur := e
+	for {
+		if seen[cur.link] {
+			return nil, fmt.Errorf("hardlink cycle %q", name)
+		}
+		seen[cur.link] = true
+		target := t.files[cur.link]
+		if target == nil || target.uid != e.uid || target.gid != e.gid || target.mode != e.mode {
+			return nil, fmt.Errorf("invalid hardlink %q", name)
+		}
+		if target.kind == tar.TypeReg {
+			return target, nil
+		}
+		if target.kind != tar.TypeLink {
+			return nil, fmt.Errorf("invalid hardlink %q", name)
+		}
+		cur = target
+	}
+}
+
+func (t *tree) osReleaseFile() *entry {
+	for _, p := range []string{"usr/lib/os-release", "etc/os-release"} {
+		if e := t.files[p]; e != nil && e.data != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+func (t *tree) prunePackageMetadata() {
+	for name := range t.files {
+		for _, prefix := range []string{"var/lib/dpkg", "var/lib/apt", "var/cache/apt"} {
+			if name == prefix || strings.HasPrefix(name, prefix+"/") {
+				delete(t.files, name)
+				break
+			}
+		}
+	}
 }
 
 func (t *tree) inject(name string, data []byte, mode int64) {

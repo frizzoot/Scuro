@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -42,7 +43,7 @@ func TestOverrideReviewNamesChanges(t *testing.T) {
 			t.Errorf("question lacks %q:\n%s", want, info)
 		}
 	}
-	if !strings.Contains(m.menu.items[2].note, "/etc/scuro/policies/debian.json") {
+	if !strings.Contains(m.menu.items[2].note, filepath.Join(app.SystemPolicyDir, "debian.json")) {
 		t.Errorf("installed policy choice: %+v", m.menu.items[2])
 	}
 	press(m, "\x1b")

@@ -177,6 +177,17 @@ func TestAssembleExport(t *testing.T) {
 	}
 }
 
+func TestAssembleExportNilRunner(t *testing.T) {
+	root, kernel := newTree(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	b := Builder{Root: root}
+	r := &Resolved{Spec: Spec{Name: "demo"}, Kernel: kernel}
+	if dir, err := b.assembleExport(ctx, r, func(context.Context, io.Writer) (error, error) { return nil, nil }, roottar.Controls{Agent: []byte("a"), Workload: []byte("w")}, ""); err == nil || dir != "" {
+		t.Fatalf("expected error for nil runner, got dir=%q err=%v", dir, err)
+	}
+}
+
 func TestInstalledAgentBytes(t *testing.T) {
 	bin := os.Getenv("SCURO_TEST_AGENT")
 	if bin == "" {

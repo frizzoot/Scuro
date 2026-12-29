@@ -328,6 +328,15 @@ func TestSwapRefusesHiddenEncoding(t *testing.T) {
 			t.Errorf("%s: the guest got %d %v %q", query, resp.StatusCode, resp.Header, b)
 		}
 	}
+	// Even without sending the placeholder on this connection, the router asked
+	// this secret host for identity encoding, so a compressed reply is refused.
+	h := newSwap(t)
+	c, br := h.guestTo(t, "example.com")
+	resp := send(t, c, br, "GET /echo-gzip?enc=gzip HTTP/1.1\r\nHost: example.com\r\n\r\n")
+	b := body(resp)
+	if resp.StatusCode != 502 || len(resp.Header.Values("Content-Encoding")) != 0 || b != "Bad Gateway\n" {
+		t.Errorf("same-host unsent compressed reply: %d %v %q", resp.StatusCode, resp.Header, b)
+	}
 }
 
 // countedSecrets counts the reads of the secrets behind it.
@@ -349,7 +358,7 @@ func (c countedSecrets) ResolveBasic(name string, owner int) (credential.BasicAu
 // The refusal comes before any secret is read.
 func TestSwapRefusesNetworkPathTarget(t *testing.T) {
 	for _, target := range []string{"//other.scuro/", "/%2f%2fother.scuro/", "/%2F%2Fother.scuro/", "/\uff0f\uff0fother.scuro/",
-		"/%EF%BC%8F%EF%BC%8Fother.scuro/", "/%EF%BC%8Fother.scuro/", "http://other.scuro/"} {
+		"/%EF%BC%8F%EF%BC%8Fother.scuro/", "/%EF%BC%8Fother.scuro/", "/%C0%AFother.scuro/", "http://other.scuro/"} {
 		h := newSwap(t)
 		var reads atomic.Int32
 		h.r.Secrets = countedSecrets{h.r.Secrets.(fakeSecrets), &reads}

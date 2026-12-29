@@ -98,6 +98,9 @@ func readGuestAgent(path, expected string) ([]byte, error) {
 }
 
 func (b Builder) assembleExport(ctx context.Context, r *Resolved, export roottar.Export, controls roottar.Controls, agentID string) (string, error) {
+	if b.Run == nil {
+		return "", errors.New("missing command runner")
+	}
 	parent := filepath.Join(b.Root, "build", "images")
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", err
