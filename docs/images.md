@@ -42,7 +42,8 @@ checkout previews its own recipes and can run its build commands.
 
 `packages` lists requested packages. Dependencies and the final package inventory
 are determined during the build. `compression` reflects the verified guest kernel's
-capabilities. The build checks the host tool before compressing. `policy_preview.action`
+capabilities. The preview warns when the kernel cannot use the requested codec.
+The build checks the host tool before compressing. `policy_preview.action`
 is `write` for a proposed policy, `reuse` for an existing policy, `template` for a
 recipe policy offered for review, or `none`. Use `signing.trusted_for_name` to check
 whether installation needs a grant.

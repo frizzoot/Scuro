@@ -43,7 +43,8 @@
     "snapshot": "20261227T000000Z",
     "source_date_epoch": 1798329600,
     "warnings": [
-      "The package can show a build preview. Building needs a source checkout"
+      "The package can show a build preview. Building needs a source checkout",
+      "Using uncompressed EROFS because the selected kernel has no verified lz4 support"
     ],
     "workload": {
       "argv": [

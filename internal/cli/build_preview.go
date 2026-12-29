@@ -55,9 +55,11 @@ func listBuildRecipes(rootArg string, asJSON bool, out, errOut io.Writer) error 
 		}
 		return nil
 	}
+	rows := make([][2]string, 0, len(recipes))
 	for _, r := range recipes {
-		term.UIRows(out, [2]string{r.Name, r.Description})
+		rows = append(rows, [2]string{r.Name, r.Description})
 	}
+	term.UIRows(out, rows...)
 	return nil
 }
 
@@ -103,6 +105,12 @@ type buildPreview struct {
 }
 
 func (p buildPreview) write(out, errOut io.Writer) error {
+	// Host-tool support is checked during assembly. A supported kernel mode
+	// is part of the build plan. Warn only when kernel support is missing.
+	if p.Compression == "none" && p.Requested != "none" {
+		p.Warnings = append(slices.Clone(p.Warnings),
+			fmt.Sprintf("Using uncompressed EROFS because the selected kernel has no verified %s support", p.Requested))
+	}
 	if writeJSONObject(out, errOut, map[string]any{
 		"name": p.Name, "backend": p.Backend, "backend_available": p.BackendAvailable,
 		"architecture": p.Architecture, "install": p.Install, "release": p.Release, "snapshot": p.Snapshot, "source_date_epoch": p.SourceDateEpoch,
@@ -179,9 +187,6 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 	}
 	if !p.BackendAvailable {
 		p.Warnings = append(p.Warnings, imagebuild.ErrPreviewOnly.Error())
-	}
-	if p.Requested != "none" {
-		p.Warnings = append(p.Warnings, compressionPreviewText(r, p.Requested))
 	}
 	if len(s.Files)+len(s.Trees) > 0 || s.System != nil && s.System.Tree != "" {
 		p.Warnings = append(p.Warnings, "The spec supplies local files or trees. Review these inputs before building")

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/imagebuild"
 )
@@ -21,6 +23,59 @@ func srcTree(t *testing.T) (root, kernel string) {
 	kernel = filepath.Join(root, "vmlinuz")
 	os.WriteFile(kernel, []byte("k"), 0o644)
 	return
+}
+
+func TestBuildListEmptyJSON(t *testing.T) {
+	root, _ := srcTree(t)
+	var out, errs bytes.Buffer
+	rc := buildCmd([]string{"-root", root, "-list", "-json"}, strings.NewReader(""), &out, &errs)
+	var reply struct {
+		Schema  int           `json:"schema_version"`
+		Recipes []buildRecipe `json:"recipes"`
+	}
+	if rc != 0 || errs.Len() != 0 || json.Unmarshal(out.Bytes(), &reply) != nil ||
+		reply.Schema != 1 || reply.Recipes == nil || len(reply.Recipes) != 0 {
+		t.Fatalf("expected an empty recipe array: exit %d, %s%s", rc, &out, &errs)
+	}
+}
+
+func TestBuildPreviewCompressionWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		requested, codec string
+		warnings         []string
+	}{
+		{"lz4", "lz4", []string{}},
+		{"zstd", "zstd", []string{}},
+		{"none", "none", []string{}},
+		{"zstd", "none", []string{"Using uncompressed EROFS because the selected kernel has no verified zstd support"}},
+	} {
+		t.Run(tc.requested+"/"+tc.codec, func(t *testing.T) {
+			p := buildPreview{Requested: tc.requested, Compression: tc.codec, Warnings: []string{}}
+			var out, errs bytes.Buffer
+			var result struct {
+				Warnings []string `json:"warnings"`
+			}
+			if err := p.write(&out, &errs); err != nil || errs.Len() != 0 || json.Unmarshal(out.Bytes(), &result) != nil ||
+				result.Warnings == nil || !slices.Equal(result.Warnings, tc.warnings) {
+				t.Fatalf("want warnings %q, got %s%s: %v", tc.warnings, &out, &errs, err)
+			}
+		})
+	}
+}
+
+func TestPackagedDefaultWorkloadMatchesSource(t *testing.T) {
+	root := "../.."
+	packaged, err := agent.LoadWorkload(filepath.Join(root, "images/base/workload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := agent.LoadWorkload(filepath.Join(root, imagebuild.MkosiDir, "mkosi.extra/etc/scuro/workload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(packaged, source) {
+		t.Fatal("Base workload differs from the default source workload")
+	}
 }
 
 func TestBuildDryRunFromFlags(t *testing.T) {
@@ -363,6 +418,17 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 		listing.Schema != 1 || len(listing.Recipes) != 2 || listing.Recipes[0].Name != "base" || listing.Recipes[1].Name != "workbench" {
 		t.Fatalf("recipe list: %d %s %s", rc, list, errs)
 	}
+	rc, rows, errs := call("-list")
+	lines := strings.Split(strings.TrimRight(rows, "\n"), "\n")
+	if rc != 0 || errs != "" || len(lines) != len(listing.Recipes) {
+		t.Fatalf("unexpected text list: exit %d, %s%s", rc, rows, errs)
+	}
+	column := strings.Index(lines[0], listing.Recipes[0].Description)
+	for i, line := range lines {
+		if column == -1 || strings.Index(line, listing.Recipes[i].Description) != column {
+			t.Errorf("recipe descriptions are misaligned:\n%s", rows)
+		}
+	}
 	for _, recipe := range listing.Recipes {
 		rc, raw, errs := call(recipe.Name, "-dry-run", "-json", "-kernel", kernel, "-compress", "zstd", "-package", "curl")
 		var p struct {
@@ -384,7 +450,8 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 			!slices.Contains(p.Packages, "curl") || p.Compression != "none" || p.Kernel.Kind != "custom" ||
 			p.Signing.KeyPresent || p.Signing.TrustedForName || p.Signing.EnrollHint == "" ||
 			p.Workload.UID != 1000 || p.Workload.GID != 1000 || len(p.Workload.Argv) == 0 ||
-			p.Policy.Action != "template" || p.Policy.Policy == nil || len(p.Warnings) == 0 {
+			p.Policy.Action != "template" || p.Policy.Policy == nil ||
+			!slices.Contains(p.Warnings, "Using uncompressed EROFS because the selected kernel has no verified zstd support") {
 			t.Fatalf("wrong plan: %s", raw)
 		}
 	}
