@@ -9,7 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-	"time"
+
+	"scuro/internal/roottar"
 )
 
 // MakeReadable opens staging permissions for the builder's own account, without
@@ -72,23 +73,13 @@ func WriteRootTar(root string, metadata map[string]Entry, out io.Writer) error {
 			return err
 		}
 		h.Name = filepath.ToSlash(rel)
-		h.Uid, h.Gid, h.Uname, h.Gname = 0, 0, "", ""
+		h.Uid, h.Gid = 0, 0
 		if m, ok := metadata[h.Name]; ok {
 			h.Uid, h.Gid, h.Mode = m.UID, m.GID, int64(m.Mode.Perm())
 			if m.Mode&fs.ModeSticky != 0 {
 				h.Mode |= 0o1000
 			}
 		}
-		switch h.Name {
-		case "etc/scuro":
-			h.Uid, h.Gid, h.Mode = 0, 0, 0o700
-		case "usr/lib/scuro", "usr/lib/scuro/agent":
-			h.Uid, h.Gid, h.Mode = 0, 0, 0o755
-		case "etc/scuro/workload.json":
-			h.Uid, h.Gid, h.Mode = 0, 0, 0o644
-		}
-		h.ModTime, h.AccessTime, h.ChangeTime = time.Unix(0, 0), time.Time{}, time.Time{}
-		h.Format = tar.FormatPAX
 		if fi.Mode().IsRegular() {
 			st, ok := fi.Sys().(*syscall.Stat_t)
 			if !ok {
@@ -103,7 +94,7 @@ func WriteRootTar(root string, metadata map[string]Entry, out io.Writer) error {
 		} else if !fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
 			return fmt.Errorf("unexpected special file %q in prepared tree", rel)
 		}
-		if err := tw.WriteHeader(h); err != nil {
+		if err := roottar.WriteHeader(tw, h); err != nil {
 			return err
 		}
 		if h.Typeflag == tar.TypeReg {

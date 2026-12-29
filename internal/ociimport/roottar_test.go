@@ -3,6 +3,10 @@ package ociimport
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -12,6 +16,7 @@ import (
 	"time"
 
 	"scuro/internal/agent"
+	"scuro/internal/roottar"
 )
 
 // Start at a completed tree. Layer ordering and whiteouts belong to Unpack.
@@ -141,5 +146,81 @@ func TestWriteRootTarPreparedTree(t *testing.T) {
 	}
 	if !bytes.Equal(got.Bytes(), repeat.Bytes()) {
 		t.Fatal("identical guest trees produced different tar bytes")
+	}
+}
+
+// Compare independent inputs, not a second pass over the OCI writer's bytes.
+// The completed filesystem comes in a different order and lacks host files.
+func TestRootExportParity(t *testing.T) {
+	root, meta := preparedRoot(t)
+	var want bytes.Buffer
+	if err := WriteRootTar(root, meta, &want); err != nil {
+		t.Fatal(err)
+	}
+	// Recorded before the two writers shared header normalization.
+	if got := fmt.Sprintf("%x", sha256.Sum256(want.Bytes())); got != "be58960cd8b9c198ed34b7c9bb5d2875871bddabf3f6650faac773bb193328a1" {
+		t.Fatalf("OCI reference bytes changed: %s", got)
+	}
+	var raw bytes.Buffer
+	tw := tar.NewWriter(&raw)
+	for _, name := range []string{"./", "tmp/", "app/", "app/tool", "app/tool-link", "app/current", "app/" + strings.Repeat("a", 110)} {
+		h := tar.Header{Name: name, Mode: 0o755, Typeflag: tar.TypeDir, ModTime: time.Unix(1234, 0)}
+		if m, ok := meta[strings.TrimSuffix(name, "/")]; ok {
+			h.Mode, h.Uid, h.Gid = int64(m.Mode.Perm()), m.UID, m.GID
+		}
+		var body string
+		switch name {
+		case "tmp/":
+			h.Mode = 0o1777
+		case "app/tool":
+			h.Typeflag, body = tar.TypeReg, "program"
+		case "app/tool-link":
+			h.Typeflag, h.Linkname = tar.TypeLink, "./app/tool"
+		case "app/current":
+			h.Typeflag, h.Linkname = tar.TypeSymlink, "tool"
+		case "./", "app/":
+		default:
+			h.Typeflag, h.Mode, body = tar.TypeReg, 0o600, "long name"
+		}
+		h.Size = int64(len(body))
+		if err := tw.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(tw, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	workload, err := os.ReadFile(filepath.Join(root, "etc/scuro/workload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, compressed := range []bool{false, true} {
+		export := func(ctx context.Context, w io.Writer) (error, error) {
+			if !compressed {
+				_, err := w.Write(raw.Bytes())
+				return err, nil
+			}
+			gz := gzip.NewWriter(w)
+			_, err := gz.Write(raw.Bytes())
+			return err, gz.Close()
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		a, err := roottar.Prepare(ctx, t.TempDir(), export, roottar.Controls{Agent: []byte("guest agent"), Workload: workload}, roottar.DefaultLimits())
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got bytes.Buffer
+		_, err = a.WriteTo(&got)
+		a.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			t.Fatalf("compressed=%t: different PAX bytes %x", compressed, sha256.Sum256(got.Bytes()))
+		}
 	}
 }

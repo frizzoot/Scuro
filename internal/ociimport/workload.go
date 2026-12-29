@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"scuro/internal/agent"
+	"scuro/internal/roottar"
 )
 
 const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -257,14 +258,11 @@ func lookupGroup(root, name string) (int, bool) {
 	return gid, found
 }
 
-// guestDirs are the mount points the agent needs in every image.
-var guestDirs = []string{"proc", "sys", "dev", "run", "tmp", "scratch", "vault", "models", "data"}
-
 // PrepareTree adds what Scuro needs to an unpacked tree: the guest agent as
 // PID 1's program, the mount points, and the workload file. It never replaces
 // anything the image already has except the agent and the workload file.
 func PrepareTree(root string, agentBin io.Reader, w *agent.Workload) error {
-	for _, d := range guestDirs {
+	for _, d := range roottar.MountPoints() {
 		p := filepath.Join(root, d)
 		fi, err := os.Lstat(p)
 		switch {

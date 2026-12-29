@@ -2,6 +2,10 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- The image builder can check a [completed filesystem archive](internal/roottar/README.md)
+  before it creates or signs an image. This is an internal build step.
+  The existing source build and container import commands stay the same.
+
 ## v0.1.0-alpha.3
 
 - `scuro net activity VM` shows the sites that a running VM reached and the ones that were
