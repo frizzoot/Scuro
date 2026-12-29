@@ -45,8 +45,8 @@ login_home="$4"
 export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C.UTF-8
 if ! command -v mmdebstrap >/dev/null 2>&1; then
-	apt-get update -q
-	apt-get install -y -o DPkg::Lock::Timeout=60 --no-install-recommends mmdebstrap debian-archive-keyring ca-certificates
+	apt-get update -q -o Acquire::Languages=none -o Acquire::Retries=5
+	apt-get install -y -o DPkg::Lock::Timeout=60 -o Acquire::Languages=none -o Acquire::Retries=5 -o Dpkg::Options::=--force-unsafe-io --no-install-recommends mmdebstrap debian-archive-keyring ca-certificates
 fi
 work=/var/tmp/scuro-build
 root="$work/rootfs"
@@ -63,6 +63,7 @@ set -- \
 	--aptopt='Acquire::Retries "5"' \
 	--aptopt='Acquire::Languages "none"' \
 	--aptopt='Apt::Install-Recommends "false"' \
+	--dpkgopt='force-unsafe-io' \
 	--dpkgopt='path-exclude=/usr/share/doc/*' \
 	--dpkgopt='path-exclude=/usr/share/man/*' \
 	--dpkgopt='path-exclude=/usr/share/info/*' \
@@ -87,6 +88,7 @@ fi
 find "$root" ! -type l -perm /6000 -exec chmod a-s {} +
 find "$root" \( -type b -o -type c -o -type p -o -type s \) -delete
 rm -rf "$root/usr/lib/scuro/agent" "$root/etc/scuro/workload.json" "$root/usr/lib/scuro/inventory.json"
+rm -rf "$root/var/cache/apt" "$root/var/lib/apt/lists" "$root/var/lib/dpkg/info" "$root/var/lib/dpkg/updates" "$root/var/lib/dpkg/triggers" "$root/var/lib/dpkg/alternatives" "$root/var/lib/dpkg/status-old" "$root/var/lib/dpkg/available"
 chown 0:0 "$root" "$root/etc" "$root/usr" "$root/usr/lib"
 chmod 0755 "$root" "$root/etc" "$root/usr" "$root/usr/lib"
 `
