@@ -30,6 +30,7 @@ type cpArgs struct {
 	json      bool
 	// The program that started this copy cancels it by closing its standard input.
 	stdinCancel bool
+	maxMiB      int // for a copy out of a VM: how much may come. 0 is no limit
 	paths       []string
 }
 
@@ -72,8 +73,12 @@ func parseCp(args []string, stderr io.Writer) (cpArgs, string, error) {
 	fs.StringVar(&a.instance, "instance", "", "copy only to or from the VM instance with this ID")
 	fs.BoolVar(&a.json, "json", false, "print the result as JSON and ask no questions")
 	fs.BoolVar(&a.stdinCancel, "stdin-cancel", false, "cancel the copy when standard input closes. Ask no questions")
+	fs.IntVar(&a.maxMiB, "max-mib", 0, "from a VM through its guest agent: stop before the files are larger than this together, in MiB")
 	if err := fs.Parse(args); err != nil {
 		return a, "", err
+	}
+	if flagGiven(fs, "max-mib") && (a.maxMiB < 1 || a.maxMiB > 1<<30) {
+		return a, "", errors.New("-max-mib must be a number of MiB, 1 or more")
 	}
 	switch a.transport {
 	case "auto", "ssh", "agent":
@@ -103,6 +108,16 @@ func parseCp(args []string, stderr io.Writer) (cpArgs, string, error) {
 	}
 	if destVM {
 		vm = dest
+	}
+	if a.maxMiB != 0 {
+		// scp has no such limit, so this copy never changes to SSH.
+		switch {
+		case destVM:
+			return a, "", errors.New("-max-mib is only for a copy out of a VM")
+		case a.transport == "ssh":
+			return a, "", errors.New("-max-mib needs a copy through the guest agent, not SSH")
+		}
+		a.transport = "agent"
 	}
 	needsSSH := a.port != 0 || a.key != ""
 	for _, p := range a.paths {

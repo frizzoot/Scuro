@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -185,6 +186,31 @@ func TestCpRefusesAFileThatWasNotRequested(t *testing.T) {
 	}
 	if !<-closed {
 		t.Fatal("the connection stayed open")
+	}
+}
+
+// The limit is for all sources together, and the copy never changes to SSH.
+func TestCpLimit(t *testing.T) {
+	copyBox(t, func(c net.Conn, req helperipc.Request) {
+		sendFile(c, path.Base(req.Exec.Path), make([]byte, 600<<10), true)
+		proto.WriteExecFrame(c, proto.ExecExit, proto.ExecStatus(0))
+	})
+	for limit, want := range map[string]int{"2": 0, "1": 1} {
+		dir := t.TempDir()
+		var errb bytes.Buffer
+		rc := cpCmd([]string{"-max-mib", limit, "box:/tmp/a", "box:/tmp/b", dir}, io.Discard, &errb)
+		files, _ := os.ReadDir(dir)
+		if rc != want || len(files) != 2-want || want == 1 && !strings.Contains(errb.String(), "size limit") {
+			t.Errorf("%s MiB: status %d, %d files: %s", limit, rc, len(files), &errb)
+		}
+	}
+	for _, args := range [][]string{
+		{"-max-mib", "0", "box:/a", "."}, {"-max-mib", "-1", "box:/a", "."}, {"-max-mib", "1", "a", "box:/"},
+		{"-max-mib", "1", "-transport", "ssh", "box:/a", "."}, {"-max-mib", "1", "me@box:/a", "."},
+	} {
+		if rc := cpCmd(args, io.Discard, io.Discard); rc != 2 {
+			t.Errorf("%q: status %d", args, rc)
+		}
 	}
 }
 

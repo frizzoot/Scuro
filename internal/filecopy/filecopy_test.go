@@ -397,6 +397,37 @@ func TestUnpackRefusesAFileThatDoesNotFit(t *testing.T) {
 	}
 }
 
+func TestUnpackStopsAtTheRoom(t *testing.T) {
+	src := t.TempDir()
+	write(t, filepath.Join(src, "proj/a.txt"), "12345", 0o644)
+	write(t, filepath.Join(src, "proj/b.txt"), "123456", 0o644)
+	var buf bytes.Buffer
+	if err := Pack(&buf, []string{filepath.Join(src, "proj")}, true); err != nil {
+		t.Fatal(err)
+	}
+	for room, want := range map[int64]string{11: "a.txt b.txt", 10: "a.txt", 4: ""} {
+		dir, left := t.TempDir(), room
+		err := Unpack(bytes.NewReader(buf.Bytes()), dir, &Want{Name: "proj", Recursive: true, Room: &left})
+		if got := names(t, filepath.Join(dir, "proj")); got != want || (err == nil) != (room == 11) {
+			t.Errorf("room %d: %q, %v", room, got, err)
+		}
+		if err == nil && left != 0 {
+			t.Errorf("%d bytes left", left)
+		}
+	}
+	// One file to a name, over a file that is there.
+	buf.Reset()
+	if err := Pack(&buf, []string{filepath.Join(src, "proj/b.txt")}, false); err != nil {
+		t.Fatal(err)
+	}
+	file, left := filepath.Join(t.TempDir(), "old"), int64(5)
+	write(t, file, "old", 0o644)
+	err := Unpack(&buf, file, &Want{Name: "b.txt", Room: &left})
+	if b, _ := os.ReadFile(file); err == nil || string(b) != "old" {
+		t.Errorf("%v, %q", err, b)
+	}
+}
+
 // replaced is a folder in which something else takes a name right after it was
 // looked at.
 type replaced struct {

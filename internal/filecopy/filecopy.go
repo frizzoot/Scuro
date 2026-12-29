@@ -165,6 +165,9 @@ func same(a, b fs.FileInfo) bool {
 type Want struct {
 	Name      string // the base name of the requested path
 	Recursive bool   // a folder may come, with what is in it
+	// Room, when set, is how many bytes of files may still come. Unpack takes
+	// each file from it, so one Room can be the limit of several copies.
+	Room *int64
 }
 
 // check refuses an entry that is not the requested file or folder.
@@ -173,6 +176,19 @@ func (w *Want) check(h *tar.Header, name string) error {
 		return nil
 	}
 	return fmt.Errorf("refused %q. Only %q was requested", clip(name), clip(w.Name))
+}
+
+// take counts a file against Room before anything of it is written. The reader
+// of the archive never gives more than the size in the header.
+func (w *Want) take(h *tar.Header, name string) error {
+	if w == nil || w.Room == nil {
+		return nil
+	}
+	if h.Size > *w.Room {
+		return fmt.Errorf("%q goes over the size limit of this copy", clip(name))
+	}
+	*w.Room -= h.Size
+	return nil
 }
 
 // Unpack reads a tar stream from r into dest. With want, it takes only the
@@ -235,6 +251,9 @@ func Unpack(r io.Reader, dest string, want *Want) error {
 				return err
 			}
 		case tar.TypeReg:
+			if err := want.take(h, name); err != nil {
+				return err
+			}
 			if dir := path.Dir(name); dir != "." {
 				if err := mkdirAll(root, dir, 0o755); err != nil {
 					return err
@@ -263,6 +282,9 @@ func unpackFile(tr *tar.Reader, dest string, want *Want) error {
 	name, err := cleanName(h.Name)
 	if err == nil {
 		err = want.check(h, name)
+	}
+	if err == nil {
+		err = want.take(h, name)
 	}
 	if err != nil {
 		return err

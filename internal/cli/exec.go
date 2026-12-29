@@ -196,26 +196,28 @@ func runExecSession(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, ti
 		defer t.Stop()
 	}
 	go func() {
+		frames := proto.ExecFrameWriter{W: conn}
 		if stdin == nil {
-			proto.WriteExecFrame(conn, proto.ExecStdinEOF, nil)
+			frames.WriteFrame(proto.ExecStdinEOF, nil)
 			return
 		}
 		buf := make([]byte, proto.MaxExecChunk)
 		for {
 			n, rerr := stdin.Read(buf)
 			if n > 0 {
-				if proto.WriteExecFrame(conn, proto.ExecStdin, buf[:n]) != nil {
+				if frames.WriteFrame(proto.ExecStdin, buf[:n]) != nil {
 					return
 				}
 			}
 			if rerr != nil {
-				proto.WriteExecFrame(conn, proto.ExecStdinEOF, nil)
+				frames.WriteFrame(proto.ExecStdinEOF, nil)
 				return
 			}
 		}
 	}()
+	out := proto.ExecFrameReader{R: conn}
 	for {
-		ch, data, rerr := proto.ReadExecFrame(conn)
+		ch, data, rerr := out.ReadFrame()
 		if rerr != nil {
 			mu.Lock()
 			to := timedOut

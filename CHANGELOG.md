@@ -16,6 +16,8 @@
 - `scuro clone -dry-run` shows the copy of a VM and saves nothing. With `-definition` and `-base`
   from it, a clone is refused when the VM changed since then. The guide now says that
   a clone also copies the public SSH keys for login.
+- `scuro cp -max-mib N` limits how much a copy from a VM can write on the host.
+- Short network connections, `scuro exec` and `scuro cp` use less memory.
 - `scuro vault backup` has `-json`, and `-id` refuses another vault of the same name. The image
   build of `-with-image` is always the one that the saved vault needs. Ctrl-C leaves no
   unfinished file.

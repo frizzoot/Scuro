@@ -58,37 +58,70 @@ const (
 // ErrExecFrame is returned for a frame that breaks the format.
 var ErrExecFrame = errors.New("proto: bad exec frame")
 
-// WriteExecFrame writes one frame. data may be at most MaxExecChunk bytes.
-func WriteExecFrame(w io.Writer, ch byte, data []byte) error {
+// execHeader is the size of the channel and the length before the data.
+const execHeader = 5
+
+// ExecFrameWriter writes frames to W through one buffer that it keeps. Only one
+// goroutine may use it at a time.
+type ExecFrameWriter struct {
+	W   io.Writer
+	buf []byte
+}
+
+// WriteFrame writes one frame. data may be at most MaxExecChunk bytes.
+func (e *ExecFrameWriter) WriteFrame(ch byte, data []byte) error {
 	if len(data) > MaxExecChunk {
 		return fmt.Errorf("%w: %d bytes", ErrExecFrame, len(data))
 	}
-	var h [5]byte
-	h[0] = ch
-	binary.BigEndian.PutUint32(h[1:], uint32(len(data)))
-	buf := append(h[:], data...) // one write, so frames from two goroutines do not interleave under a mutex
-	_, err := w.Write(buf)
+	if n := execHeader + len(data); cap(e.buf) < n {
+		e.buf = make([]byte, 0, n)
+	}
+	e.buf = binary.BigEndian.AppendUint32(append(e.buf[:0], ch), uint32(len(data)))
+	e.buf = append(e.buf, data...) // one write for the whole frame
+	_, err := e.W.Write(e.buf)
 	return err
 }
 
-// ReadExecFrame reads one frame. The returned data is newly allocated.
-func ReadExecFrame(r io.Reader) (byte, []byte, error) {
-	var h [5]byte
-	if _, err := io.ReadFull(r, h[:]); err != nil {
+// WriteExecFrame writes one frame. data may be at most MaxExecChunk bytes.
+func WriteExecFrame(w io.Writer, ch byte, data []byte) error {
+	e := ExecFrameWriter{W: w}
+	return e.WriteFrame(ch, data)
+}
+
+// ExecFrameReader reads frames from R into one buffer that it keeps.
+type ExecFrameReader struct {
+	R      io.Reader
+	header [execHeader]byte
+	buf    []byte
+}
+
+// ReadFrame reads one frame. Its data is valid until the next call.
+func (e *ExecFrameReader) ReadFrame() (byte, []byte, error) {
+	h := e.header[:]
+	if _, err := io.ReadFull(e.R, h); err != nil {
 		return 0, nil, err
 	}
 	n := binary.BigEndian.Uint32(h[1:])
 	if n > MaxExecChunk || h[0] > ExecStdinEOF {
 		return 0, nil, ErrExecFrame
 	}
-	data := make([]byte, n)
-	if _, err := io.ReadFull(r, data); err != nil {
+	if uint32(cap(e.buf)) < n {
+		e.buf = make([]byte, n)
+	}
+	data := e.buf[:n]
+	if _, err := io.ReadFull(e.R, data); err != nil {
 		if err == io.EOF { // io.EOF means the end between two frames
 			err = io.ErrUnexpectedEOF
 		}
 		return 0, nil, err
 	}
 	return h[0], data, nil
+}
+
+// ReadExecFrame reads one frame. The returned data is newly allocated.
+func ReadExecFrame(r io.Reader) (byte, []byte, error) {
+	e := ExecFrameReader{R: r}
+	return e.ReadFrame()
 }
 
 // ExecStatus encodes and decodes the payload of an ExecExit frame.

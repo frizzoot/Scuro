@@ -116,10 +116,11 @@ func handleExec(c net.Conn, hdr proto.InboundHeader) {
 	c.SetDeadline(time.Time{})
 
 	var wmu sync.Mutex
+	frames := proto.ExecFrameWriter{W: c}
 	send := func(ch byte, b []byte) error {
 		wmu.Lock()
 		defer wmu.Unlock()
-		return proto.WriteExecFrame(c, ch, b)
+		return frames.WriteFrame(ch, b)
 	}
 	pumped := make(chan struct{}, 2)
 	pump := func(r io.Reader, ch byte) {
@@ -139,8 +140,9 @@ func handleExec(c net.Conn, hdr proto.InboundHeader) {
 	go pump(p.stdout, proto.ExecStdout)
 	go pump(p.stderr, proto.ExecStderr)
 	go func() {
+		in := proto.ExecFrameReader{R: c}
 		for {
-			ch, data, err := proto.ReadExecFrame(c)
+			ch, data, err := in.ReadFrame()
 			if err != nil { // the host went away: nothing is left to report to
 				p.kill()
 				return
