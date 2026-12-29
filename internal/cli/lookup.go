@@ -41,6 +41,12 @@ func imagesCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "recover" {
 		return imagesRecover(args[1:], os.Stdin, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "key-status" {
+		return imageKeyStatus(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "trust-local" {
+		return imageFileCmd(imageTrustLocal, args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "keygen" {
 		return imageFileCmd(imageKeygen, args[1:], stdout, stderr)
 	}

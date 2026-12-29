@@ -20,7 +20,7 @@ The commands follow the screens of the dashboard, in the same order as `scuro he
 | Network | Reach a port in a VM | `forward` (`check`, `ls`, `stop`) | [Running VMs](running-vms.md#run-commands-and-copy-files) |
 | Network | Host network access | `firewall ls`, `allow-host-port`, `deny-host-port`, `allow-internal`, `deny-internal`, `refresh` | [Host access](host-access.md) |
 | Network | Other hosts (experimental) | `peer id`, `enable`, `disable`, `ls`, `pair`, `add`, `rm`, `ping`, `via`, `ssh-key`, `ssh-allow` | [Peers](peers.md) |
-| Assets | Images | `build`, `image` (`ls`, `check`, `sign`, `keygen`, `pull`, `update`, `rm`, `prune`, `recover`, `reconcile`) | [Images](images.md) |
+| Assets | Images | `build`, `image` (`ls`, `check`, `sign`, `keygen`, `key-status`, `trust-local`, `pull`, `update`, `rm`, `prune`, `recover`, `reconcile`) | [Images](images.md) |
 | Assets | Imported VMs | `import`, `import-oci`, `agent install`, `agent status`, `agent remove` | [Importing](import.md) |
 | Assets | Kernels | `kernel ls`, `check`, `verify`, `install` (`-dry-run` previews), `pack`, `refresh-signature`, `build` | [Kernels](kernel.md) |
 | Assets | Storage | `storage ls`, `vault` (`create`, `move`, `ls`, `show`, `rm`, `upgrade`, `recover-boot`, `keygen`, `backup`, `verify`, `restore`, `image`), `disk` (`ls`, `rm`) | [Storage](storage.md) |
@@ -151,6 +151,7 @@ Lists and checks take `-json` (or `--json`):
 | Command | Top-level fields |
 |---|---|
 | `scuro ps [-a] -json` | `vms`. |
+| `scuro image key-status -json -name IMAGE` | `name`, `state`, `signer_id`, `has_private_key`, `has_public_key`, `key_pair_matches`, `trusted_for_name`, `action` and `next_command`. A successful query exits 0 even when setup is incomplete. See [local signing keys](images.md#trust-your-local-signing-key). |
 | `scuro image ls -json` | `images`, each with `stored_bytes` (the space it uses on the host) and `manifest` for `scuro image rm -manifest`. An image without a readable manifest has no `manifest`. |
 | `scuro image prune -dry-run -json` | `images` that a prune removes, each with `name`, `manifest` and `reason`. Exit status 1 and no output when no image can start, because then the keys are the problem. |
 | `scuro vault ls -json` | `vaults`. |

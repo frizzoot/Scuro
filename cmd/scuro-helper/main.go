@@ -54,6 +54,17 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "trust-local" {
+		if os.Geteuid() != 0 || len(os.Args) != 3 || os.Args[2] != os.Getenv("SUDO_USER") {
+			fmt.Fprintln(os.Stderr, "scuro-helper: run scuro image trust-local as your regular user")
+			os.Exit(1)
+		}
+		if err := helper.InstallLocalKey(os.Args[2], os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "scuro-helper:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "publish-image" {
 		if err := publishImage(os.Args[2:], os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "scuro-helper:", err)

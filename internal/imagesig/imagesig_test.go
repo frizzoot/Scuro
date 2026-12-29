@@ -103,7 +103,7 @@ func TestLoadDirReadsOnlyKeyFiles(t *testing.T) {
 	}
 	for name, put := range map[string]func(path string) error{
 		"a pipe":      func(p string) error { return syscall.Mkfifo(p, 0o644) },
-		"a huge file": func(p string) error { return os.WriteFile(p, append(pub, make([]byte, maxKeyFile)...), 0o644) },
+		"a huge file": func(p string) error { return os.WriteFile(p, append(pub, make([]byte, MaxKeyFile)...), 0o644) },
 		"a directory": func(p string) error { return os.Mkdir(p, 0o755) },
 	} {
 		p := filepath.Join(dir, "b.pub")
