@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -12,7 +13,82 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/imagepublish"
 	"scuro/internal/imagesig"
+	"scuro/internal/kernelstore"
 )
+
+type verifiedKernel struct {
+	id      diskFileID
+	sum     [sha256.Size]byte
+	version string
+}
+
+// kernelFact returns the SHA-256 digest and version string of a kernel file,
+// caching positive results keyed on the file's (dev, ino, size, mtime, ctime)
+// identity in helper memory (matching verifyDisk).
+func (s *Server) kernelFact(path string) ([sha256.Size]byte, string, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return [sha256.Size]byte{}, "", err
+	}
+	id, ok := fileID(st)
+	if ok {
+		s.kernelOKMu.Lock()
+		known, hit := s.kernelOK[path]
+		s.kernelOKMu.Unlock()
+		if hit && known.id == id {
+			return known.sum, known.version, nil
+		}
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return [sha256.Size]byte{}, "", err
+	}
+	defer f.Close()
+	if fst, err := f.Stat(); err == nil {
+		id, ok = fileID(fst)
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return [sha256.Size]byte{}, "", err
+	}
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	version := ""
+	if _, err := f.Seek(0, io.SeekStart); err == nil {
+		if v, err := kernelstore.Version(f); err == nil {
+			version = v
+		}
+	}
+	if ok {
+		s.kernelOKMu.Lock()
+		if s.kernelOK == nil {
+			s.kernelOK = map[string]verifiedKernel{}
+		}
+		s.kernelOK[path] = verifiedKernel{id: id, sum: sum, version: version}
+		s.kernelOKMu.Unlock()
+	}
+	return sum, version, nil
+}
+
+func (s *Server) kernelHash(path string) ([sha256.Size]byte, error) {
+	sum, _, err := s.kernelFact(path)
+	return sum, err
+}
+
+func (s *Server) kernelVersion(path string) string {
+	if path == "" {
+		return ""
+	}
+	_, v, err := s.kernelFact(path)
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
+func (s *Server) loadImage(name string, keys []imagesig.PublicKey) (*Image, error) {
+	return loadImageWith(s.cfg.ImagesDir, name, s.cfg.requireRoot(), keys, s.kernelHash)
+}
 
 // images checks every installed image the way a start would, so the list
 // shows what would really boot. A bad image is reported, not hidden.
@@ -36,18 +112,24 @@ func (s *Server) images() []helperipc.ImageInfo {
 			continue
 		}
 		info.StoredBytes = storedBytes(dir)
-		info.Manifest, _ = manifestDigest(dir, s.cfg.requireRoot())
 		if keyErr != nil {
+			info.Manifest, _ = manifestDigest(dir, s.cfg.requireRoot())
 			info.Error = keyErr.Error()
-		} else if img, err := LoadImage(s.cfg.ImagesDir, e.Name(), s.cfg.requireRoot(), keys); err != nil {
+		} else if img, err := s.loadImage(e.Name(), keys); err != nil {
+			info.Manifest, _ = manifestDigest(dir, s.cfg.requireRoot())
 			info.Error = err.Error()
 		} else {
+			if img.ManifestDigest != "" {
+				info.Manifest = img.ManifestDigest
+			} else {
+				info.Manifest, _ = manifestDigest(dir, s.cfg.requireRoot())
+			}
 			info.Tier = string(img.Tier)
 			if img.Disk != nil {
 				info.Boot, info.Bytes = BootDisk, uint64(img.Disk.Size)
 			}
 			info.Release, info.Publisher = img.Release, img.Signer
-			info.Kernel, info.KernelSHA256, info.AgentSHA256 = kernelVersion(img.Kernel), img.KernelSHA256, img.AgentSHA256
+			info.Kernel, info.KernelSHA256, info.AgentSHA256 = s.kernelVersion(img.Kernel), img.KernelSHA256, img.AgentSHA256
 			info.NeedsVault, info.NeedsScratch = img.Needs.Vault, img.Needs.Scratch
 			info.NeedsSources, info.NeedsLogin = img.Needs.Sources, img.Needs.Login
 			min, err := ReadMinRelease(s.cfg.MinReleaseDir, e.Name(), s.cfg.requireRoot())
@@ -165,7 +247,7 @@ func (s *Server) verifyPublisher(name string) (*helperipc.VerifiedImage, error) 
 	if err != nil {
 		return nil, err
 	}
-	img, err := LoadImage(s.cfg.ImagesDir, name, s.cfg.requireRoot(), keys)
+	img, err := s.loadImage(name, keys)
 	if err != nil {
 		return nil, err
 	}

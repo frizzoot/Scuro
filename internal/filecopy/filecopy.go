@@ -8,6 +8,7 @@ package filecopy
 
 import (
 	"archive/tar"
+	"bufio"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -32,13 +33,17 @@ const (
 // name of each path. Anything that is not a regular file or a directory
 // (symlinks, devices, sockets) is an error, so nothing is followed.
 func Pack(w io.Writer, paths []string, recursive bool) error {
-	pk := packer{tw: tar.NewWriter(w)}
+	bw := bufio.NewWriterSize(w, 32<<10)
+	pk := packer{tw: tar.NewWriter(bw)}
 	for _, p := range paths {
 		if err := pk.add(filepath.Clean(p), recursive); err != nil {
 			return err
 		}
 	}
-	return pk.tw.Close()
+	if err := pk.tw.Close(); err != nil {
+		return err
+	}
+	return bw.Flush()
 }
 
 type packer struct {
@@ -208,7 +213,7 @@ func Unpack(r io.Reader, dest string, want *Want) error {
 	if dest == "" {
 		return errors.New("no destination")
 	}
-	tr := tar.NewReader(r)
+	tr := tar.NewReader(bufio.NewReaderSize(r, 32<<10))
 	asDir := strings.HasSuffix(dest, "/")
 	if fi, err := os.Stat(dest); err == nil && fi.IsDir() {
 		asDir = true

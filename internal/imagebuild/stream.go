@@ -2,6 +2,7 @@ package imagebuild
 
 import (
 	"archive/tar"
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +29,9 @@ func streamNativeBundle(dir string, out io.Writer) error {
 		return err
 	}
 	defer root.Close()
-	tw := tar.NewWriter(out)
+	bw := bufio.NewWriterSize(out, 256<<10)
+	tw := tar.NewWriter(bw)
+	buf := make([]byte, 256<<10)
 	for _, name := range []string{"manifest.json", "manifest.sig", "vmlinuz", "root.raw"} {
 		fi, err := root.Lstat(name)
 		if err != nil {
@@ -44,11 +47,17 @@ func streamNativeBundle(dir string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.CopyN(tw, f, fi.Size())
+		n, err := io.CopyBuffer(tw, io.LimitReader(f, fi.Size()), buf)
+		if err == nil && n != fi.Size() {
+			err = io.ErrUnexpectedEOF
+		}
 		err = errors.Join(err, f.Close())
 		if err != nil {
 			return err
 		}
 	}
-	return tw.Close()
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return bw.Flush()
 }

@@ -214,7 +214,7 @@ func MountScratch(uid, gid int) error {
 			return fmt.Errorf("scratch encryption: %w", err)
 		}
 	}
-	if err := makeExt4(dev, uid, gid); err != nil {
+	if err := makeScratchExt4(dev, uid, gid); err != nil {
 		return fmt.Errorf("mkfs scratch: %w", err)
 	}
 	if err := mountScratch(dev, "/scratch"); err != nil {
@@ -457,11 +457,29 @@ func StartWorkload(w *Workload) (<-chan syscall.WaitStatus, error) {
 // PowerOff syncs and turns the VM off. It does not return.
 func PowerOff() {
 	syscall.Kill(-1, syscall.SIGTERM)
-	time.Sleep(2 * time.Second)
+	waitProcessesExit(2 * time.Second)
 	syscall.Kill(-1, syscall.SIGKILL)
 	syscall.Sync()
 	syscall.Reboot(syscall.LINUX_REBOOT_CMD_POWER_OFF)
 	for {
 		time.Sleep(time.Hour)
+	}
+}
+
+// waitProcessesExit waits up to limit for all non-PID-1 user processes to
+// exit after SIGTERM so clean shutdowns do not burn a fixed sleep.
+func waitProcessesExit(limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for {
+		for children.collect() {
+		}
+		if err := syscall.Kill(-1, 0); errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return
+		}
+		time.Sleep(min(25*time.Millisecond, rem))
 	}
 }

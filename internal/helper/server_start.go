@@ -19,7 +19,6 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/imagepublish"
 	"scuro/internal/imagework"
-	"scuro/internal/kernelstore"
 	"scuro/internal/policy"
 	"scuro/internal/sandbox"
 	"scuro/internal/vaultbackup"
@@ -126,7 +125,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		}
 		img, err = s.loadVaultBootImage(image, p.Image.Digests[0], keys)
 	} else {
-		img, err = LoadImage(s.cfg.ImagesDir, image, s.cfg.requireRoot(), keys)
+		img, err = s.loadImage(image, keys)
 	}
 	if err != nil {
 		return info, err
@@ -238,7 +237,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	}
 	// Keep the image lock through activation, including the rollback floor
 	// update. A publisher cannot replace the image during a paused launch.
-	kernel := kernelVersion(img.Kernel)
+	kernel := s.kernelVersion(img.Kernel)
 	record(func() {
 		r.info.Image = image
 		r.info.Release = img.Release
@@ -729,24 +728,6 @@ func (s *Server) checkTrustKey(p *policy.Policy, key string) error {
 		return errors.New("helper: the start has the key of another router")
 	}
 	return nil
-}
-
-// kernelVersion reads the version of the kernel file at path, "" when there
-// is none or it cannot be read.
-func kernelVersion(path string) string {
-	if path == "" {
-		return ""
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	v, err := kernelstore.Version(f)
-	if err != nil {
-		return ""
-	}
-	return v
 }
 
 // checkBootRelease keeps a normal start and its read-only preview in sync.

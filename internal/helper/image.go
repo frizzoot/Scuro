@@ -106,6 +106,10 @@ type Image struct {
 // be a regular, root-owned file that only root can write, and the manifest
 // must be signed by one of keys.
 func LoadImage(imagesDir, name string, requireRoot bool, keys []imagesig.PublicKey) (*Image, error) {
+	return loadImageWith(imagesDir, name, requireRoot, keys, digest.File)
+}
+
+func loadImageWith(imagesDir, name string, requireRoot bool, keys []imagesig.PublicKey, hashKernel func(string) ([sha256.Size]byte, error)) (*Image, error) {
 	if !helperipc.ValidImageName(name) {
 		return nil, fmt.Errorf("image: bad name %q", name)
 	}
@@ -118,12 +122,16 @@ func LoadImage(imagesDir, name string, requireRoot bool, keys []imagesig.PublicK
 			return nil, err
 		}
 	}
-	return loadImageDir(dir, name, requireRoot, keys)
+	return loadImageDirWith(dir, name, requireRoot, keys, hashKernel)
 }
 
 // loadImageDir checks and loads the image called name from dir, which the
 // caller has checked to be a safe directory.
 func loadImageDir(dir, name string, requireRoot bool, keys []imagesig.PublicKey) (*Image, error) {
+	return loadImageDirWith(dir, name, requireRoot, keys, digest.File)
+}
+
+func loadImageDirWith(dir, name string, requireRoot bool, keys []imagesig.PublicKey, hashKernel func(string) ([sha256.Size]byte, error)) (*Image, error) {
 	if err := checkOwned(dir, true, requireRoot); err != nil {
 		return nil, err
 	}
@@ -210,7 +218,7 @@ func loadImageDir(dir, name string, requireRoot bool, keys []imagesig.PublicKey)
 	}
 	// The root filesystem is checked block by block by dm-verity in the
 	// guest; the kernel has no such check, so hash it here.
-	got, err := digest.File(img.Kernel)
+	got, err := hashKernel(img.Kernel)
 	if err != nil {
 		return nil, err
 	}

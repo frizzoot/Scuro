@@ -61,6 +61,7 @@ func NewChannel(router chansec.TrustPin) (*Channel, error) {
 // helper has started it, which can race a fast boot.
 func (ch *Channel) Enroll(dial func() (net.Conn, error), wait time.Duration) error {
 	deadline := time.Now().Add(wait)
+	delay := 25 * time.Millisecond
 	var last error
 	for {
 		last = ch.enrollOnce(dial)
@@ -70,7 +71,8 @@ func (ch *Channel) Enroll(dial func() (net.Conn, error), wait time.Duration) err
 		if errors.Is(last, errEnrollDenied) || time.Now().After(deadline) {
 			return fmt.Errorf("enroll with router: %w", last)
 		}
-		time.Sleep(250 * time.Millisecond)
+		time.Sleep(min(delay, time.Until(deadline)))
+		delay = min(delay*2, 250*time.Millisecond)
 	}
 }
 

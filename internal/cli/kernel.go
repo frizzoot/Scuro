@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"scuro/internal/app"
+	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
 	"scuro/internal/kernelstore"
 	"scuro/internal/secret"
@@ -524,13 +525,31 @@ ln -T -- "$stage" "$1"`
 }
 
 // staleImages counts installed images built with an older kernel than the
-// newest one here.
-func staleImages() int {
+// newest one here, reusing the verified kernel metadata returned by OpImages.
+func staleImages(images []helperipc.ImageInfo) int {
 	kernels := app.InstalledKernels(app.KernelStoreDir, os.Getenv("SCURO_KERNEL"))
+	targets := map[string]app.KernelInfo{}
+	current := map[string]bool{}
+	for _, k := range kernels {
+		if k.Error == "" {
+			if k.SHA256 != "" {
+				current[k.SHA256] = true
+			}
+			if k.Kind == "cpu" || k.Kind == "gpu" {
+				targets[k.Kind] = k
+			}
+		}
+	}
 	n := 0
-	for _, im := range app.ImageKernels(app.DefaultImagesDir, kernels) {
-		if im.State == "older" {
-			n++
+	for _, im := range images {
+		if im.Error != "" || im.Boot == "disk" || im.KernelSHA256 == "" || current[im.KernelSHA256] {
+			continue
+		}
+		for kind, target := range targets {
+			if strings.HasSuffix(im.Kernel, "-scuro-"+kind) && app.VersionLess(im.Kernel, target.Version) {
+				n++
+				break
+			}
 		}
 	}
 	return n

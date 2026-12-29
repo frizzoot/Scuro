@@ -5,6 +5,7 @@ import (
 	"os/user"
 	"sort"
 	"strconv"
+	"sync"
 
 	"scuro/internal/helperipc"
 	"scuro/internal/term"
@@ -63,15 +64,25 @@ func ReadStorage(be Backend, force bool) (*StorageData, error) {
 		return nil, err
 	}
 	d.Images = r.Images
+	// Overlap local kernel inspection with the remaining daemon RPCs.
+	var kwg sync.WaitGroup
+	kwg.Add(1)
+	go func() {
+		defer kwg.Done()
+		d.Kernels, d.ImageKernels = cachedKernels(force)
+	}()
 	if r, err = get(helperipc.Request{Op: helperipc.OpVaults}); err != nil {
+		kwg.Wait()
 		return nil, err
 	}
 	d.Vaults = r.Vaults
 	if r, err = get(helperipc.Request{Op: helperipc.OpDisks}); err != nil {
+		kwg.Wait()
 		return nil, err
 	}
 	d.Disks = r.Disks
 	if r, err = get(helperipc.Request{Op: helperipc.OpList, All: true}); err != nil {
+		kwg.Wait()
 		return nil, err
 	}
 	d.VMs = r.VMs
@@ -81,7 +92,7 @@ func ReadStorage(be Backend, force bool) (*StorageData, error) {
 	} else {
 		d.CardsErr = err
 	}
-	d.Kernels, d.ImageKernels = cachedKernels(force)
+	kwg.Wait()
 	return &d, nil
 }
 

@@ -84,20 +84,33 @@ type deadlineConn struct {
 	idle time.Duration
 	// until, when set, is the latest end of a read however much arrives. Only
 	// the goroutine that reads may change it.
-	until time.Time
+	until     time.Time
+	lastUntil time.Time
+	lastRead  time.Time
+	lastWrite time.Time
 }
 
 func (d *deadlineConn) Read(b []byte) (int, error) {
-	end := time.Now().Add(d.idle)
-	if !d.until.IsZero() && d.until.Before(end) {
-		end = d.until
+	now := time.Now()
+	refresh := deadlineRefresh(d.idle)
+	if !d.until.IsZero() || !d.until.Equal(d.lastUntil) || d.lastRead.IsZero() || now.Sub(d.lastRead) >= refresh {
+		end := now.Add(d.idle)
+		if !d.until.IsZero() && d.until.Before(end) {
+			end = d.until
+		}
+		d.Conn.SetReadDeadline(end)
+		d.lastRead = now
+		d.lastUntil = d.until
 	}
-	d.Conn.SetReadDeadline(end)
 	return d.Conn.Read(b)
 }
 
 func (d *deadlineConn) Write(b []byte) (int, error) {
-	d.Conn.SetWriteDeadline(time.Now().Add(d.idle))
+	now := time.Now()
+	if d.lastWrite.IsZero() || now.Sub(d.lastWrite) >= deadlineRefresh(d.idle) {
+		d.Conn.SetWriteDeadline(now.Add(d.idle))
+		d.lastWrite = now
+	}
 	return d.Conn.Write(b)
 }
 

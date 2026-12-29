@@ -79,7 +79,7 @@ func imagesCmd(args []string, stdout, stderr io.Writer) int {
 		return writeJSON(stdout, stderr, "images", images)
 	}
 	writeImages(stdout, images, app.PolicyDirs())
-	if n := staleImages(); n > 0 {
+	if n := staleImages(images); n > 0 {
 		term.UINote(stderr, "%d %s built with an older kernel than the newest one on this host", n, term.Plural(n, "image was", "images were"))
 	}
 	if len(images) == 0 {

@@ -140,7 +140,7 @@ func Make(dev Device, opt Options) error {
 		return errors.New("mkext4: label longer than 16 bytes")
 	}
 	now := uint32(time.Now().Unix())
-	zero := make([]byte, blockSize)
+	zeroChunk := make([]byte, max(1, min(int(l.itBlocks), 256))*blockSize)
 	w := func(block uint32, b []byte) error {
 		_, err := dev.WriteAt(b, int64(block)*blockSize)
 		return err
@@ -199,11 +199,13 @@ func Make(dev Device, opt Options) error {
 		if err := w(d.ibm, ib); err != nil {
 			return err
 		}
-		// Inode table, zeroed.
-		for b := uint32(0); b < l.itBlocks; b++ {
-			if err := w(d.itab+b, zero); err != nil {
+		// Inode table, zeroed in contiguous chunks to minimize block I/O syscalls.
+		for b := uint32(0); b < l.itBlocks; {
+			nblocks := min(l.itBlocks-b, uint32(len(zeroChunk)/blockSize))
+			if err := w(d.itab+b, zeroChunk[:int(nblocks)*blockSize]); err != nil {
 				return err
 			}
+			b += nblocks
 		}
 	}
 

@@ -16,6 +16,7 @@ import (
 	"scuro/internal/doctor"
 	"scuro/internal/firewall"
 	"scuro/internal/helperipc"
+	"scuro/internal/kernelstore"
 	"scuro/internal/term"
 	"scuro/internal/upgrade"
 )
@@ -64,9 +65,23 @@ func DoctorResults(checkPeers bool) (doctor.Env, []doctor.Result) {
 	if checkPeers {
 		res = append(res, doctor.InGroup(doctor.Optional, peerRuntimeFindings(env))...)
 	}
-	res = append(res, KernelFindings(InstalledKernels(KernelStoreDir, os.Getenv("SCURO_KERNEL")))...)
+	store := kernelstore.New(KernelStoreDir, KernelKeysDir)
+	type kernelResult struct {
+		info *kernelstore.Info
+		err  error
+	}
+	seenKernels := map[string]kernelResult{}
+	selectedKernel := func(kind string) (*kernelstore.Info, error) {
+		if r, ok := seenKernels[kind]; ok {
+			return r.info, r.err
+		}
+		info, err := store.Current(kind)
+		seenKernels[kind] = kernelResult{info, err}
+		return info, err
+	}
+	res = append(res, KernelFindings(ListManagedKernels(KernelStoreDir, os.Getenv("SCURO_KERNEL"), selectedKernel))...)
 	res = append(res, doctor.InGroup(doctor.Optional, secretStoreFindings())...)
-	res = append(res, doctor.InGroup(doctor.Optional, upgradeFindings())...)
+	res = append(res, doctor.InGroup(doctor.Optional, upgradeFindings(selectedKernel))...)
 	// Each group together, in the order of doctor.Groups.
 	slices.SortStableFunc(res, func(a, b doctor.Result) int {
 		return slices.Index(doctor.Groups, a.GroupOf()) - slices.Index(doctor.Groups, b.GroupOf())
@@ -93,11 +108,11 @@ func secretStoreFindings() []doctor.Result {
 // upgradeFindings compares the kernels, images and VMs with the installed Scuro,
 // without a question to kernel.org. It says nothing without a daemon, and nothing
 // to root, who has other keys and builds than the user of the VMs.
-func upgradeFindings() []doctor.Result {
+func upgradeFindings(selected func(string) (*kernelstore.Info, error)) []doctor.Result {
 	if os.Geteuid() == 0 {
 		return nil
 	}
-	f, err := ReadUpgradeFacts(UpgradeDeps{Be: quietDaemon, Offline: true})
+	f, err := ReadUpgradeFacts(UpgradeDeps{Be: quietDaemon, Offline: true, Selected: selected})
 	if err != nil {
 		return nil
 	}

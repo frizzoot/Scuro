@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"scuro/internal/digest"
 	"scuro/internal/tpm"
 	"scuro/internal/vaultformat"
 )
@@ -91,11 +90,7 @@ func (m *Measurer) MeasureVault(cmdline string) error {
 	if m == nil {
 		return errors.New("vault: no TPM to measure into")
 	}
-	agentSum, err := digest.FileHex("/proc/self/exe")
-	if err != nil {
-		return err
-	}
-	workSum, err := digest.FileHex(WorkloadPath)
+	agentSum, workSum, err := m.binaryDigests()
 	if err != nil {
 		return err
 	}

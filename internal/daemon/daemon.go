@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"scuro/internal/accept"
@@ -126,9 +127,11 @@ type Daemon struct {
 	ResetSecrets func() (int, error)
 	// NoInspect mirrors the router's: read-only egress and credential swap
 	// are off for every VM (scuro daemon -no-inspect). Only used to label VMs.
-	NoInspect bool
-	savedOnce sync.Once
-	mu        sync.Mutex // serializes start/stop
+	NoInspect   bool
+	savedOnce   sync.Once
+	mu          sync.Mutex // serializes start/stop
+	startSeq    atomic.Uint64
+	startActive atomic.Int32
 	// Under mu. Routing entries are disposable, but a guest reboot must
 	// survive the interval between helper exit and the next launch.
 	guestReboots map[string]guestReboot
@@ -211,6 +214,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		(req.ExpectedDefinition != "" && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan && req.Op != helperipc.OpRemove && req.Op != helperipc.OpLabel && req.Op != helperipc.OpClone && req.Op != helperipc.OpClonePlan) ||
 		((req.SavedPolicy != "" || req.SavedBase != "") && req.Op != helperipc.OpApply) ||
 		(req.AllowRead != "" && req.Op != helperipc.OpAllowRead) ||
+		(req.SkipHealth && req.Op != helperipc.OpList) ||
 		(req.ControlAction != "" && req.Op != helperipc.OpControl) || (req.UpgradeID != "" && req.Op != helperipc.OpVaultUpgrade) ||
 		(req.Label != "" && req.Op != helperipc.OpCreate && req.Op != helperipc.OpClone && req.Op != helperipc.OpClonePlan && req.Op != helperipc.OpLabel && req.Op != helperipc.OpHostname && req.Op != helperipc.OpStart) {
 		return helperipc.Response{Error: "unexpected control fields"}
@@ -601,16 +605,20 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		return *resp
 	case helperipc.OpList, helperipc.OpPreflight:
 		// Rebuild the request so only the helper's fields reach it.
+		var seq uint64
 		if req.Op == helperipc.OpList {
-			d.mu.Lock()
+			seq = d.startSeq.Load()
 		}
 		resp, err := d.Helper.Do(helperipc.Request{Op: req.Op, Devices: req.Devices})
-		if req.Op == helperipc.OpList {
-			// An inventory collected before a start must not evict the new VM.
-			if err == nil && resp.Error == "" {
-				d.VMs.Sync(resp.VMs)
+		if req.Op == helperipc.OpList && err == nil && resp.Error == "" {
+			// An inventory collected before or during a start must not evict
+			// the new VM. TryLock avoids stalling OpList behind a slow OpStart.
+			if d.startActive.Load() == 0 && d.startSeq.Load() == seq && d.mu.TryLock() {
+				if d.startActive.Load() == 0 && d.startSeq.Load() == seq {
+					d.VMs.Sync(resp.VMs)
+				}
+				d.mu.Unlock()
 			}
-			d.mu.Unlock()
 		}
 		if err != nil {
 			return fail(err)
@@ -618,7 +626,9 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		if req.Op == helperipc.OpList && resp.Error == "" {
 			d.VMs.annotate(resp.VMs, d.NoInspect)
 			d.annotateRecovery(resp.VMs)
-			d.addHealth(resp.VMs, time.Now())
+			if !req.SkipHealth {
+				d.addHealth(resp.VMs, time.Now())
+			}
 			// Agent identities and the ports that a policy opens to this host
 			// are restricted to the VM's owner (or root), as for a stopped VM.
 			// The health counters stay visible to everyone.

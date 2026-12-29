@@ -237,6 +237,20 @@ func (m *meteredConn) Read(p []byte) (int, error) {
 }
 
 func (m *meteredConn) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if m.vm.Pol().Network.Bandwidth == nil {
+		got := m.vm.charge(m.key, false, len(p))
+		if got < len(p) {
+			written := 0
+			if got > 0 {
+				written, _ = m.Conn.Write(p[:got])
+			}
+			return written, errBudget
+		}
+		return m.Conn.Write(p)
+	}
 	written := 0
 	for len(p) > 0 {
 		chunk := p[:min(len(p), shapeChunk)]
