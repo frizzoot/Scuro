@@ -28,6 +28,7 @@ no spec in a terminal and it asks for what is missing.
   -spec FILE       build from this spec file
   -name NAME       image name
   -kernel FILE     explicit custom kernel (default: $SCURO_KERNEL, else signed managed gpu with -nvidia, cpu without)
+  -backend NAME    mkosi for source builds, builder for a portable preview
   -compress MODE   EROFS compression: lz4 (default), zstd or none. Needs a verified kernel and host tool support.
   -release R       Debian release, e.g. trixie (default: the mkosi config)
   -snapshot DATE   package archive date, e.g. 20261103T182726Z (default: the mkosi config)
@@ -113,6 +114,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		specFile                   = fs.String("spec", "", "")
 		name                       = fs.String("name", "", "")
 		kernel                     = fs.String("kernel", "", "")
+		backend                    = fs.String("backend", "", "")
 		compress                   = fs.String("compress", "lz4", "")
 		release                    = fs.String("release", "", "")
 		snapshot                   = fs.String("snapshot", "", "")
@@ -187,6 +189,15 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 		return listBuildRecipes(*rootDir, *asJSON, stdout, stderr)
 	}
+	switch *backend {
+	case "", "mkosi":
+	case "builder":
+		if !*dryRun || *save || *downloadOnly || *ask {
+			return errors.New("-backend builder currently requires -dry-run without -save, -download-only or -i")
+		}
+	default:
+		return errors.New("-backend must be builder or mkosi")
+	}
 	if *asJSON && (!*dryRun || *save || *downloadOnly || *ask) {
 		return errors.New("-json requires -dry-run without -save, -download-only or -i")
 	}
@@ -205,6 +216,9 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	// show a build. Nothing is written to them.
 	packaged := err != nil && *rootDir == "" && imagebuild.HasPackageDefaults(packageDir)
 	if packaged {
+		if *backend == "mkosi" {
+			return errors.New("-backend mkosi needs a Scuro source or release tree")
+		}
 		if root = packageDir; !*dryRun || *save || *downloadOnly {
 			return imagebuild.ErrPreviewOnly
 		}
@@ -266,7 +280,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		spec.Files = append(spec.Files, ff)
 	}
 
-	interactive := !*asJSON && !*yes && isTerminal(stdin)
+	interactive := *backend != "builder" && !*asJSON && !*yes && isTerminal(stdin)
 	missing := spec.Name == "" || spec.Kernel == ""
 	asked := false
 	// One reader for all questions: a second one would lose input the first buffered.
@@ -278,19 +292,35 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 		asked = true
 	}
-	spec.Kernel = chooseBuildKernel(spec.Kernel, spec.NVIDIA, os.Getenv("SCURO_KERNEL"), set["kernel"] || asked)
+	if *backend != "builder" {
+		spec.Kernel = chooseBuildKernel(spec.Kernel, spec.NVIDIA, os.Getenv("SCURO_KERNEL"), set["kernel"] || asked)
+	}
+	if *backend == "mkosi" && spec.System != nil {
+		return errors.New("-backend mkosi does not build Debian machine images")
+	}
 
 	if spec.Name == "" {
 		return errors.New("no image name. Give NAME or -name" + hintAsk(interactive))
 	}
-	if err := spec.Validate(); err != nil {
-		return err
+	if *backend != "builder" {
+		if err := spec.Validate(); err != nil {
+			return err
+		}
 	}
 
 	b := newImageBuilder(root, *keyPath, stdout, stderr)
 	b.Compression = *compress
 	b.Unpinned = b.Unpinned || *unpinned
 	b.Install = !*noInstall
+
+	var portable *imagebuild.Resolved
+	if *backend == "builder" {
+		portable, err = b.ResolveBuilderPreview(*spec)
+		if err != nil {
+			return err
+		}
+		spec = &portable.Spec
+	}
 
 	if *downloadOnly {
 		if err := b.DownloadSystem(spec); err != nil {
@@ -389,9 +419,12 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	polPath := filepath.Join(policyWriteDir(), spec.Name+".json")
 
-	resolved, err := b.Resolve(spec)
-	if err != nil {
-		return err
+	resolved := portable
+	if resolved == nil {
+		resolved, err = b.Resolve(spec)
+		if err != nil {
+			return err
+		}
 	}
 	if *asJSON {
 		preview, err := makeBuildPreview(b, resolved, *keyPath, packaged, pol, polPath, reusePolicy, *noPolicy)
@@ -402,12 +435,23 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "\nThis build:\n%s\n", describeSpec(b.Root, spec))
 	fmt.Fprintf(stdout, "  %-12s %s\n", "compression", compressionPreviewText(resolved, *compress))
+	if portable != nil {
+		term.UINote(stdout, "Builder preview only. Requested archive: %s", portable.BuilderSource)
+		if portable.KernelProblem != "" {
+			term.UIWarn(stdout, "%s", portable.KernelProblem)
+		}
+	}
 	var polFlags []string
 	if pol != nil {
 		fmt.Fprintf(stdout, "\nPolicy, written to %s after the build:\n%s\n", polPath, describePolicy(pol))
 		polFlags = equivalentPolicyFlags(ans)
 	} else if !*noPolicy {
 		fmt.Fprintf(stdout, "\nPolicy: none. No policy is written. A new VM needs a policy (scuro help guide policy).\n")
+	}
+	if portable != nil {
+		polFlags = append(polFlags, "-dry-run -backend builder")
+	} else if set["backend"] {
+		polFlags = append(polFlags, "-backend "+*backend)
 	}
 	if set["compress"] {
 		polFlags = append(polFlags, "-compress "+*compress)
@@ -452,7 +496,11 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 	}
 	if *dryRun {
-		term.UIOK(stdout, "Verified the build inputs of %s", spec.Name)
+		if portable != nil {
+			term.UIOK(stdout, "Checked the portable recipe for %s", spec.Name)
+		} else {
+			term.UIOK(stdout, "Verified the build inputs of %s", spec.Name)
+		}
 		term.UINote(stdout, "Dry run. Nothing was built")
 		return nil
 	}

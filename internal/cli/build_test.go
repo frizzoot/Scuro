@@ -14,6 +14,7 @@ import (
 	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/imagebuild"
+	"scuro/internal/policy"
 )
 
 func srcTree(t *testing.T) (root, kernel string) {
@@ -338,6 +339,102 @@ func TestDebianBuildUsesShippedPolicy(t *testing.T) {
 	if rc := buildCmd(args, strings.NewReader(""), &out, &errb); rc != 0 ||
 		!strings.Contains(out.String(), "using the existing") {
 		t.Fatalf("existing policy was not selected: rc=%d, stdout=%s, stderr=%s", rc, &out, &errb)
+	}
+}
+
+func TestBuildPortableBackendPreview(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "empty-config"))
+	t.Setenv("SCURO_KERNEL", "/custom-from-env")
+	dir := filepath.Join(root, "images/base")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, contents string) {
+		t.Helper()
+		p := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("images/mkosi/mkosi.conf", "Release=trixie\nSnapshot=20261227T000000Z\nSourceDateEpoch=1798329600\nPackages=\n    curl\n")
+	write("images/base/spec.json", `{"version":1,"name":"base","kernel":"cpu","workload":"base"}`)
+	write("images/base/workload.json", `{"argv":["/usr/bin/sleep","infinity"],"uid":1000,"gid":1000}`)
+	call := func(args ...string) (int, string, string) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		rc := buildCmd(append([]string{"-root", root, "-backend", "builder"}, args...), strings.NewReader(""), &out, &errb)
+		return rc, out.String(), errb.String()
+	}
+	rc, raw, errs := call("base", "-dry-run", "-json", "-no-policy")
+	var plan struct {
+		Backend       string `json:"backend"`
+		Available     bool   `json:"backend_available"`
+		Source        string `json:"builder_source"`
+		Workload      previewWorkload
+		BuilderPolicy *policy.Policy `json:"builder_policy"`
+	}
+	if rc != 0 || errs != "" || json.Unmarshal([]byte(raw), &plan) != nil || plan.Backend != "builder" ||
+		plan.Available || plan.Source != "https://snapshot.debian.org/archive/debian/20261227T000000Z/" ||
+		plan.Workload.UID != 1000 || plan.BuilderPolicy == nil {
+		t.Fatalf("portable preview: %d %s %s", rc, raw, errs)
+	}
+	vm := plan.BuilderPolicy
+	if vm.Image.Name != "debian" || vm.Image.RollbackProtection != policy.RollbackRequired ||
+		vm.Boot.TPM != policy.TPMRequired || vm.Resources.VaultSeal != "" || vm.Resources.VaultMiB <= 0 ||
+		vm.GPU.Mode != "none" || vm.Network.SecureChannel != policy.SecureRequired || !vm.Network.HostExec ||
+		len(vm.Network.Egress) != 2 || len(vm.Network.Listen)+len(vm.Network.Routes)+len(vm.Network.Remote) != 0 {
+		t.Fatalf("unexpected builder policy: %+v", vm)
+	}
+	for i, host := range []string{"deb.debian.org", "snapshot.debian.org"} {
+		rule := vm.Network.Egress[i]
+		if rule.Host != host || rule.Access != policy.AccessReadOnly || !slices.Equal(rule.Ports, []int{443}) || rule.Internal {
+			t.Fatalf("unexpected builder egress: %+v", rule)
+		}
+	}
+	rc, changed, errs := call("base", "-dry-run", "-json", "-allow-full", "example.com:443")
+	var other struct {
+		Policy        previewPolicy  `json:"policy_preview"`
+		BuilderPolicy *policy.Policy `json:"builder_policy"`
+	}
+	if rc != 0 || errs != "" || json.Unmarshal([]byte(changed), &other) != nil ||
+		other.Policy.Policy == nil || len(other.Policy.Policy.Network.Egress) != 1 ||
+		other.Policy.Policy.Network.Egress[0].Host != "example.com" || !reflect.DeepEqual(other.BuilderPolicy, vm) {
+		t.Fatalf("output policy changed the builder policy: %d %s %s", rc, changed, errs)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"base"}, "requires -dry-run"},
+		{[]string{"base", "-dry-run", "-save"}, "requires -dry-run"},
+		{[]string{"base", "-dry-run", "-json", "-unpinned"}, "pinned Debian snapshot"},
+		{[]string{"base", "-dry-run", "-json", "-kernel", "/absent"}, "signed CPU kernel"},
+		{[]string{"base", "-dry-run", "-json", "-workload", "/absent"}, "select base or workbench"},
+		{[]string{"base", "-dry-run", "-json", "-file", "/absent:/app"}, "cannot copy host files"},
+	} {
+		rc, out, errs := call(tc.args...)
+		if rc != 1 || out != "" || !strings.Contains(errs, tc.want) {
+			t.Errorf("%v: %d %s %s", tc.args, rc, out, errs)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "empty-config")); !os.IsNotExist(err) {
+		t.Fatalf("portable preview wrote config: %v", err)
+	}
+	var noKernel bytes.Buffer
+	missing := buildPreview{
+		Name: "base", Backend: "builder", Architecture: "amd64", Compression: "none", Requested: "lz4",
+		kernelUnavailable: true, Packages: []string{}, Warnings: []string{"signed cpu kernel: missing"},
+		Kernel: previewKernel{Kind: "cpu", EROFSZip: []string{}}, Policy: previewPolicy{Action: "none"},
+	}
+	if err := missing.write(&noKernel, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(noKernel.String(), "Using uncompressed EROFS") {
+		t.Fatalf("redundant compression warning when kernel is unavailable: %s", noKernel.String())
 	}
 }
 

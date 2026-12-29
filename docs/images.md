@@ -51,6 +51,30 @@ whether installation needs a grant.
 JSON previews do not ask questions, build or write settings. They reject `-save`,
 `-download-only` and `-i`.
 
+### Preview a portable builder recipe
+
+```sh
+scuro build -backend builder -dry-run -json workbench
+```
+
+This preview checks inputs for the isolated builder. It reports the pinned
+Debian snapshot in `builder_source` and the proposed builder VM policy in
+`builder_policy`. `policy_preview` still describes the resulting image's VM
+policy. Changing the resulting VM's network flags has no effect on the builder
+policy.
+
+Portable recipes use Debian main, the signed CPU kernel, and one of the
+shipped `base` or `workbench` workloads. A recipe can use the short workload
+name or its shipped relative path. Host files and trees, arbitrary workload
+paths, custom kernels, and an unpinned archive are refused. Previewing reports
+a missing or unverifiable CPU kernel as a warning.
+
+The proposed builder has a fresh encrypted Debian vault and requires a
+secure guest channel. It permits read-only HTTPS to the Debian archive and its
+snapshot service. Its policy has no SSH listeners, VM routes, or GPU. This
+command only previews those settings. Automatic VM startup, export and
+cleanup are still under development.
+
 ### EROFS compression
 
 `scuro build` prefers LZ4HC compression when the selected signed guest kernel

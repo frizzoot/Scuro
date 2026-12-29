@@ -96,9 +96,12 @@ type buildPreview struct {
 	Name, Backend, Architecture, Release, Snapshot string
 	BackendAvailable, Install                      bool
 	SourceDateEpoch                                int64
+	BuilderSource                                  string
+	BuilderPolicy                                  *policy.Policy
 	Packages, Warnings                             []string
 	Kernel                                         previewKernel
 	Compression, Requested                         string
+	kernelUnavailable                              bool
 	Signing                                        previewSigning
 	Workload                                       previewWorkload
 	Policy                                         previewPolicy
@@ -106,18 +109,24 @@ type buildPreview struct {
 
 func (p buildPreview) write(out, errOut io.Writer) error {
 	// Host-tool support is checked during assembly. A supported kernel mode
-	// is part of the build plan. Warn only when kernel support is missing.
-	if p.Compression == "none" && p.Requested != "none" {
+	// is part of the build plan. Warn only when a verified kernel lacks support
+	// (avoid duplicating a warning when no verified kernel is available at all).
+	if !p.kernelUnavailable && p.Compression == "none" && p.Requested != "none" {
 		p.Warnings = append(slices.Clone(p.Warnings),
 			fmt.Sprintf("Using uncompressed EROFS because the selected kernel has no verified %s support", p.Requested))
 	}
-	if writeJSONObject(out, errOut, map[string]any{
+	fields := map[string]any{
 		"name": p.Name, "backend": p.Backend, "backend_available": p.BackendAvailable,
 		"architecture": p.Architecture, "install": p.Install, "release": p.Release, "snapshot": p.Snapshot, "source_date_epoch": p.SourceDateEpoch,
 		"packages": p.Packages, "kernel": p.Kernel, "compression": p.Compression,
 		"compression_requested": p.Requested, "signing": p.Signing, "workload": p.Workload,
 		"policy_preview": p.Policy, "warnings": p.Warnings,
-	}) != 0 {
+	}
+	if p.BuilderSource != "" {
+		fields["builder_source"] = p.BuilderSource
+		fields["builder_policy"] = p.BuilderPolicy
+	}
+	if writeJSONObject(out, errOut, fields) != 0 {
 		return errors.New("cannot write the build preview")
 	}
 	return nil
@@ -170,6 +179,9 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 		p.Warnings = append(p.Warnings, "The build uses the live archive and is not reproducible")
 	}
 	packages := slices.Concat(d.Packages, s.Packages)
+	if r.BuilderSource != "" {
+		packages = s.Packages // the portable resolver already pinned and validated this list
+	}
 	if s.System != nil {
 		packages = s.System.Packages
 		p.SourceDateEpoch = 0 // the debootstrap backend does not use the mkosi timestamp
@@ -185,24 +197,39 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 			SHA256: info.KernelSHA256, EROFSZip: append([]string{}, info.EROFSZip...),
 		}
 	}
-	if !p.BackendAvailable {
+	if r.BuilderSource != "" {
+		p.Backend, p.BackendAvailable, p.BuilderSource = "builder", false, r.BuilderSource
+		p.Warnings = append(p.Warnings, "The isolated builder is only available for preview")
+		p.BuilderPolicy, err = imagebuild.BuilderVMPolicy("scuro-builder")
+		if err != nil {
+			return p, err
+		}
+		if r.KernelProblem != "" {
+			p.Kernel.Kind = "cpu"
+			p.kernelUnavailable = true
+			p.Warnings = append(p.Warnings, r.KernelProblem)
+		}
+	} else if !p.BackendAvailable {
 		p.Warnings = append(p.Warnings, imagebuild.ErrPreviewOnly.Error())
 	}
 	if len(s.Files)+len(s.Trees) > 0 || s.System != nil && s.System.Tree != "" {
 		p.Warnings = append(p.Warnings, "The spec supplies local files or trees. Review these inputs before building")
 	}
 
-	workloadPath := r.Workload
-	if workloadPath == "" {
-		if packaged {
-			workloadPath = filepath.Join(b.Root, "images", "base", "workload.json")
-		} else {
-			workloadPath = filepath.Join(b.Root, imagebuild.MkosiDir, "mkosi.extra", "etc", "scuro", "workload.json")
+	w := r.BuilderWorkload
+	if w == nil {
+		workloadPath := r.Workload
+		if workloadPath == "" {
+			if packaged {
+				workloadPath = filepath.Join(b.Root, "images", "base", "workload.json")
+			} else {
+				workloadPath = filepath.Join(b.Root, imagebuild.MkosiDir, "mkosi.extra", "etc", "scuro", "workload.json")
+			}
 		}
-	}
-	w, err := agent.LoadWorkload(workloadPath)
-	if err != nil {
-		return p, err
+		w, err = agent.LoadWorkload(workloadPath)
+		if err != nil {
+			return p, err
+		}
 	}
 	p.Workload = previewWorkload{w.Argv, w.UID, w.GID, s.LoginHome}
 

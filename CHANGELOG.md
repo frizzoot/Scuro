@@ -2,6 +2,9 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- `scuro build -backend builder -dry-run -json` validates portable recipe
+  inputs and shows the planned builder policy and pinned snapshot.
+
 - Packages include both Base and Workbench recipes. `scuro build -list -json`
   discovers recipes and `scuro build -dry-run -json` reports a structured build
   preview, including policy, compression and signing readiness.

@@ -1,0 +1,97 @@
+package imagebuild
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestPortableBuilderSpec(t *testing.T) {
+	d := Defaults{Release: "trixie", Snapshot: "20261227T000000Z", Packages: []string{"curl", "ca-certificates"}}
+	input := Spec{Name: "demo", Workload: "workbench", LoginHome: "/scratch", Packages: []string{"git", "curl"}}
+	got, err := portableBuilderSpec(input, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kernel != "cpu" || got.Release != d.Release || got.Snapshot != d.Snapshot ||
+		got.Workload != "images/workbench/workload.json" ||
+		!slices.Equal(got.Packages, []string{"curl", "ca-certificates", "git"}) {
+		t.Fatalf("resolved inputs: %+v", got)
+	}
+	if !slices.Equal(input.Packages, []string{"git", "curl"}) {
+		t.Fatal("modified input packages")
+	}
+
+	for _, tc := range []struct {
+		name string
+		edit func(*Spec)
+	}{
+		{"host kernel", func(s *Spec) { s.Kernel = "/usr/lib/kernel" }},
+		{"dotted name", func(s *Spec) { s.Name = "demo.img" }},
+		{"GPU", func(s *Spec) { s.NVIDIA = "600.1.1" }},
+		{"mutable root", func(s *Spec) { s.System = &SystemSpec{} }},
+		{"file", func(s *Spec) { s.Files = []File{{Src: "/host", Dest: "/guest"}} }},
+		{"tree", func(s *Spec) { s.Trees = []string{"${HOME}/tree"} }},
+		{"absolute workload", func(s *Spec) { s.Workload = "/tmp/workload.json" }},
+		{"relative alias", func(s *Spec) { s.Workload = "images/base/../workbench/workload.json" }},
+		{"expanded workload", func(s *Spec) { s.Workload = "~/workload.json" }},
+		{"other archive component", func(s *Spec) { s.Repos = []string{"non-free"} }},
+		{"wrong login home", func(s *Spec) { s.LoginHome = "/tmp" }},
+		{"external sources", func(s *Spec) { s.Needs = &Needs{Sources: []string{"example.org"}} }},
+		{"invalid date", func(s *Spec) { s.Snapshot = "20260230T000000Z" }},
+		{"wrong release", func(s *Spec) { s.Release = "trixie/foo" }},
+		{"package version", func(s *Spec) { s.Packages = []string{"curl=1"} }},
+		{"package option", func(s *Spec) { s.Packages = []string{"--allow-unauthenticated"} }},
+		{"oversized package list", func(s *Spec) {
+			for i := 0; i < 257; i++ {
+				s.Packages = append(s.Packages, fmt.Sprintf("pkg-%d", i))
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := input
+			tc.edit(&got)
+			if _, err := portableBuilderSpec(got, d); err == nil {
+				t.Fatal("accepted unsupported builder input")
+			}
+		})
+	}
+}
+
+func TestReadBuilderWorkloadKeepsPathsInRecipeRoot(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "images/base")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "workload.json")
+	const workload = `{"argv":["/usr/bin/sleep","infinity"],"uid":1000,"gid":1000}`
+	outside := filepath.Join(t.TempDir(), "workload.json")
+	if err := os.WriteFile(outside, []byte(workload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBuilderWorkload(root, "images/base/workload.json"); err == nil {
+		t.Fatal("followed a workload symlink")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(workload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readBuilderWorkload(root, "images/base/workload.json"); err != nil || got.UID != 1000 {
+		t.Fatalf("read packaged workload: %v %v", got, err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Repeat(" ", 64<<10+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBuilderWorkload(root, "images/base/workload.json"); err == nil {
+		t.Fatal("read an oversized workload")
+	}
+}
