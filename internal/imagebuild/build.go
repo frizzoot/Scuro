@@ -155,13 +155,17 @@ func (b *Builder) PreparePrograms() error {
 
 // Resolved is a spec with every path expanded and checked.
 type Resolved struct {
-	Spec       Spec
-	Kernel     string
-	kernelInfo *kernelstore.Info // verified generation, nil for an explicit path
-	Workload   string
-	Files      []File // Src expanded
-	Trees      []string
-	NVIDIADir  string // build/nvidia/VERSION, when Spec.NVIDIA is set
+	Spec Spec
+	// BuilderSource and KernelProblem are populated by builder previews.
+	BuilderSource   string
+	BuilderWorkload *agent.Workload
+	KernelProblem   string
+	Kernel          string
+	kernelInfo      *kernelstore.Info // verified generation, nil for an explicit path
+	Workload        string
+	Files           []File // Src expanded
+	Trees           []string
+	NVIDIADir       string // build/nvidia/VERSION, when Spec.NVIDIA is set
 	// SystemTree is the expanded system.tree, when the spec has one.
 	SystemTree string
 	// Needs is what the signed manifest declares (see Spec.Needs).
@@ -171,6 +175,10 @@ type Resolved struct {
 // Resolve expands paths and checks that every input exists and matches its
 // checksum, so a build fails before any slow step.
 func (b *Builder) Resolve(s *Spec) (*Resolved, error) {
+	return b.resolve(s, false)
+}
+
+func (b *Builder) resolve(s *Spec, kernelPreview bool) (*Resolved, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
@@ -185,20 +193,28 @@ func (b *Builder) Resolve(s *Spec) (*Resolved, error) {
 	if kernelstore.Kind(s.Kernel) {
 		info, e := kernelstore.Default().Current(s.Kernel)
 		if e != nil {
-			return nil, fmt.Errorf("signed %s kernel: %w", s.Kernel, e)
+			err := fmt.Errorf("signed %s kernel: %w", s.Kernel, e)
+			if !kernelPreview {
+				return nil, err
+			}
+			r.KernelProblem = err.Error()
 		}
-		r.kernelInfo = info
-		r.Kernel = info.Path // immutable generation, never a mutable selection path
-		if s.NVIDIA != "" {
-			if e := b.checkManagedModules(s, info); e != nil {
-				return nil, e
+		if e == nil {
+			r.kernelInfo = info
+			r.Kernel = info.Path // immutable generation, never a mutable selection path
+			if s.NVIDIA != "" {
+				if e := b.checkManagedModules(s, info); e != nil {
+					return nil, e
+				}
 			}
 		}
 	} else if r.Kernel, err = ExpandPath(s.Kernel, b.Root); err != nil {
 		return nil, err
 	}
-	if st, e := os.Stat(r.Kernel); e != nil || !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("kernel %s: not a file", r.Kernel)
+	if r.KernelProblem == "" {
+		if st, e := os.Stat(r.Kernel); e != nil || !st.Mode().IsRegular() {
+			return nil, fmt.Errorf("kernel %s: not a file", r.Kernel)
+		}
 	}
 	if s.Workload != "" {
 		if r.Workload, err = ExpandPath(s.Workload, b.Root); err != nil {

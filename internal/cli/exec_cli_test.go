@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -17,6 +21,7 @@ import (
 	"scuro/internal/filecopy"
 	"scuro/internal/helperipc"
 	"scuro/internal/proto"
+	"scuro/internal/roottar"
 )
 
 // fakeAgentDaemon answers exec requests the way the daemon and a guest agent
@@ -149,6 +154,125 @@ func TestExecRefusedWhenPolicyHasNoHostExec(t *testing.T) {
 	rc := execCmd([]string{"box", "ls"}, strings.NewReader(""), &out, &errb)
 	if rc != 1 || !strings.Contains(errb.String(), "host_exec") {
 		t.Fatalf("rc %d err %q", rc, errb.String())
+	}
+}
+
+type execOutputWriter func([]byte) (int, error)
+
+func (f execOutputWriter) Write(p []byte) (int, error) { return f(p) }
+
+func TestExecClosesSessionOnOutputWriteFailure(t *testing.T) {
+	rejected := errors.New("export exceeds archive limit")
+	for _, tc := range []struct {
+		name    string
+		channel byte
+		writer  io.Writer
+		err     error
+	}{
+		{"archive", proto.ExecStdout, execOutputWriter(func([]byte) (int, error) { return 0, rejected }), rejected},
+		{"diagnostics", proto.ExecStderr, execOutputWriter(func(p []byte) (int, error) { return len(p) - 1, nil }), io.ErrShortWrite},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, guest := net.Pipe()
+			defer host.Close()
+			defer guest.Close()
+			closed := make(chan error, 1)
+			go func() {
+				r := proto.ExecFrameReader{R: guest}
+				if _, _, err := r.ReadFrame(); err != nil {
+					closed <- err
+					return
+				}
+				if err := proto.WriteExecFrame(guest, tc.channel, []byte{0x1f, 0x8b, 0x00}); err != nil {
+					closed <- err
+					return
+				}
+				// A guest cannot send more output after the sink rejects it.
+				closed <- proto.WriteExecFrame(guest, proto.ExecExit, proto.ExecStatus(0))
+			}()
+			out, diag := io.Writer(io.Discard), io.Writer(io.Discard)
+			if tc.channel == proto.ExecStdout {
+				out = tc.writer
+			} else {
+				diag = tc.writer
+			}
+			_, timedOut, err := runExecSession(host, nil, out, diag, time.Second)
+			if timedOut || !errors.Is(err, tc.err) {
+				t.Fatalf("expected %v, got %v (timed out: %t)", tc.err, err, timedOut)
+			}
+			select {
+			case err := <-closed:
+				if err == nil {
+					t.Fatal("left guest session open")
+				}
+			case <-time.After(time.Second):
+				t.Fatal("guest did not observe session closure")
+			}
+		})
+	}
+}
+
+// Binary frames can carry a valid archive that the producer ultimately
+// rejects. The host must check the final status before using the archive.
+func TestExecExportRequiresSuccessfulExit(t *testing.T) {
+	var fixture bytes.Buffer
+	zip := gzip.NewWriter(&fixture)
+	tw := tar.NewWriter(zip)
+	for _, dir := range []string{"var", "var/lib", "var/lib/dpkg"} {
+		if err := tw.WriteHeader(&tar.Header{Name: dir, Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const status = "Package: builder-test\nStatus: install ok installed\nVersion: 1\nArchitecture: all\n\n"
+	if err := tw.WriteHeader(&tar.Header{Name: "var/lib/dpkg/status", Mode: 0o644, Size: int64(len(status))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(tw, status); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(tw.Close(), zip.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, code := range []int32{0, 7} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			export := func(ctx context.Context, out io.Writer) (error, error) {
+				host, guest := net.Pipe()
+				defer host.Close()
+				defer context.AfterFunc(ctx, func() { host.Close() })()
+				go func() {
+					defer guest.Close()
+					r := proto.ExecFrameReader{R: guest}
+					if _, _, err := r.ReadFrame(); err != nil {
+						return
+					}
+					if proto.WriteExecFrame(guest, proto.ExecStdout, fixture.Bytes()) == nil {
+						proto.WriteExecFrame(guest, proto.ExecExit, proto.ExecStatus(code))
+					}
+				}()
+				result, _, err := runExecSession(host, nil, out, io.Discard, 0)
+				if err != nil {
+					return err, nil
+				}
+				if result != 0 {
+					return fmt.Errorf("export exited %d", result), nil
+				}
+				return nil, nil
+			}
+			a, err := roottar.Prepare(ctx, t.TempDir(), export, roottar.Controls{Agent: []byte("agent"), Workload: []byte("{}")}, roottar.DefaultLimits())
+			if a != nil {
+				defer a.Close()
+			}
+			if code == 0 {
+				if err != nil || a == nil || !bytes.Contains(a.Inventory(), []byte("builder-test")) {
+					t.Fatalf("valid export: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "export exited 7") || a != nil {
+				t.Fatalf("failed export was accepted: %v", err)
+			}
+		})
 	}
 }
 

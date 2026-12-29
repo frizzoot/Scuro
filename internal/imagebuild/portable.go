@@ -1,0 +1,181 @@
+package imagebuild
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"syscall"
+	"time"
+
+	"scuro/internal/agent"
+	"scuro/internal/helperipc"
+	"scuro/internal/policy"
+)
+
+var builderPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+
+const builderSnapshotOrigin = "https://snapshot.debian.org/archive/debian/"
+
+// ResolveBuilderPreview checks the site's portable subset before any path in
+// the spec is opened. Workloads are selected from the shipped recipes. A
+// missing or unverifiable CPU kernel is reported in the plan, so the preview also works on a
+// host without a usable selection. This entry point cannot start or publish an image.
+func (b *Builder) ResolveBuilderPreview(s Spec) (*Resolved, error) {
+	defaults, err := LoadDefaults(b.Root)
+	if err != nil {
+		return nil, err
+	}
+	if b.Unpinned {
+		return nil, errors.New("the isolated builder requires a pinned Debian snapshot")
+	}
+	s, err = portableBuilderSpec(s, defaults)
+	if err != nil {
+		return nil, err
+	}
+	workloadPath := s.Workload
+	workload, err := readBuilderWorkload(b.Root, workloadPath)
+	if err != nil {
+		return nil, err
+	}
+	// The preview keeps the validated workload in memory and never forwards
+	// a pathname to the general source-build resolver or the assembler.
+	s.Workload = ""
+	r, err := b.resolve(&s, true)
+	if err != nil {
+		return nil, err
+	}
+	r.Spec.Workload = workloadPath
+	r.BuilderWorkload = workload
+	r.BuilderSource = builderSnapshotOrigin + s.Snapshot + "/"
+	return r, nil
+}
+
+// portableBuilderSpec makes paths from known workload names and normalizes
+// the inputs that the builder will pass to apt. Unlike a source build, a
+// portable spec cannot add files from the host or select a custom kernel.
+func portableBuilderSpec(s Spec, d Defaults) (Spec, error) {
+	if s.Kernel == "" {
+		s.Kernel = "cpu"
+	}
+	if s.Kernel != "cpu" || s.NVIDIA != "" || s.System != nil {
+		return Spec{}, errors.New("builder recipes require the signed CPU kernel and a native workload without GPU packages")
+	}
+	if len(s.Files) != 0 || len(s.Trees) != 0 {
+		return Spec{}, errors.New("builder recipes cannot copy host files or trees")
+	}
+	if len(s.Repos) != 0 && !slices.Equal(s.Repos, []string{"main"}) {
+		return Spec{}, errors.New("builder recipes use only the Debian main component")
+	}
+	if !helperipc.ValidImageName(s.Name) {
+		return Spec{}, errors.New("builder recipes need a valid image name of at most 64 characters")
+	}
+	// Accept the existing shipped spelling as well as a short selector.
+	switch s.Workload {
+	case "", "base", "images/base/workload.json":
+		s.Workload = "images/base/workload.json"
+	case "workbench", "images/workbench/workload.json":
+		s.Workload = "images/workbench/workload.json"
+	default:
+		return Spec{}, errors.New("builder workload must select base or workbench")
+	}
+	if s.LoginHome != "" && (s.LoginHome != "/scratch" || s.Workload != "images/workbench/workload.json") {
+		return Spec{}, errors.New("builder login_home may only be /scratch with the workbench workload")
+	}
+	if s.Needs != nil && (len(s.Needs.Sources) != 0 || s.Needs.Login) {
+		return Spec{}, errors.New("builder recipes cannot declare system download sources or a machine login")
+	}
+	if s.Release == "" {
+		s.Release = d.Release
+	}
+	if s.Release == "" {
+		return Spec{}, errors.New("builder recipes need a Debian release")
+	}
+	if s.Snapshot == "" {
+		s.Snapshot = d.Snapshot
+	}
+	if _, err := time.Parse("20060102T150405Z", s.Snapshot); err != nil {
+		return Spec{}, errors.New("builder recipes need a valid pinned snapshot such as 20261227T000000Z")
+	}
+	var packages []string
+	var size int
+	for _, name := range slices.Concat(d.Packages, s.Packages) {
+		if len(name) > 128 || !builderPackageName.MatchString(name) {
+			return Spec{}, fmt.Errorf("invalid builder package %q: use a Debian binary package name", name)
+		}
+		if !slices.Contains(packages, name) {
+			packages = append(packages, name)
+			size += len(name) + 1
+		}
+	}
+	if len(packages) == 0 || len(packages) > 256 || size > 4096 {
+		return Spec{}, errors.New("builder package set must contain 1 to 256 names and fit in 4096 bytes")
+	}
+	s.Packages = packages
+	if err := s.Validate(); err != nil {
+		return Spec{}, err
+	}
+	return s, nil
+}
+
+func readBuilderWorkload(root, path string) (*agent.Workload, error) {
+	const limit = 64 << 10
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	f, err := dir.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open shipped builder workload: %w", err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > limit {
+		return nil, errors.New("builder workload must be a regular file of at most 64 KiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, errors.New("builder workload exceeds 64 KiB")
+	}
+	w, err := agent.ParseWorkload(data)
+	if err != nil {
+		return nil, err
+	}
+	if w.MachineRoot() || len(w.Modules)+len(w.ModuleParams)+len(w.VMPorts) != 0 || w.NvidiaNodes {
+		return nil, errors.New("builder workload must run unprivileged without modules, NVIDIA devices or VM port mappings")
+	}
+	return w, nil
+}
+
+// BuilderVMPolicy defines the planned disposable build VM. The VM launcher
+// must provide a fresh name and own the vault and instance for each job.
+// User image-policy options are never applied to this VM.
+func BuilderVMPolicy(name string) (*policy.Policy, error) {
+	p := &policy.Policy{
+		Version: policy.Version, Name: name,
+		Image:     policy.Image{Name: "debian", MinTier: policy.TierNative, RollbackProtection: policy.RollbackRequired},
+		Resources: policy.Resources{VCPUs: 2, MemoryMiB: 2048, VaultMiB: 6144},
+		Boot:      policy.Boot{TPM: policy.TPMRequired},
+		GPU:       policy.GPU{Mode: "none"},
+		Network: policy.Network{
+			HostExec: true, SecureChannel: policy.SecureRequired,
+			Egress: []policy.EgressRule{
+				{Host: "deb.debian.org", Ports: []int{443}, Access: policy.AccessReadOnly},
+				{Host: "snapshot.debian.org", Ports: []int{443}, Access: policy.AccessReadOnly},
+			},
+		},
+	}
+	if err := policy.Validate(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}

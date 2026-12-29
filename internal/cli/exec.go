@@ -228,10 +228,21 @@ func runExecSession(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, ti
 			return 0, false, errors.New("the connection closed before Scuro received the exit status. The command may have finished. Check its effects before running it again")
 		}
 		switch ch {
-		case proto.ExecStdout:
-			stdout.Write(data)
-		case proto.ExecStderr:
-			stderr.Write(data)
+		case proto.ExecStdout, proto.ExecStderr:
+			dst, stream := stdout, "stdout"
+			if ch == proto.ExecStderr {
+				dst, stream = stderr, "stderr"
+			}
+			n, err := dst.Write(data)
+			if err == nil && n != len(data) {
+				err = io.ErrShortWrite
+			}
+			if err != nil {
+				// Finish the session when the sink rejects output. In particular,
+				// an archive validator can stop a guest producer at its limit.
+				conn.Close()
+				return 0, false, fmt.Errorf("write guest %s: %w", stream, err)
+			}
 		case proto.ExecExit:
 			mu.Lock()
 			done = true

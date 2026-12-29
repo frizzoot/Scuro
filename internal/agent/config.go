@@ -82,9 +82,18 @@ func LoadWorkload(path string) (*Workload, error) {
 	if err != nil {
 		return nil, err
 	}
+	w, err := ParseWorkload(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return w, nil
+}
+
+// ParseWorkload validates the contents of a workload document.
+func ParseWorkload(data []byte) (*Workload, error) {
 	var w Workload
 	if err := strictjson.Unmarshal(data, &w); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
 	return &w, w.validate()
 }
