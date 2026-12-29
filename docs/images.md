@@ -206,8 +206,9 @@ covered, Scuro leaves the store alone. Neither `-dry-run` nor `-check` changes t
 For automation, `scuro image key-status -json -name workbench` exits 0 for a completed
 query. Look for `state` equal to `ready`. `trusted_for_name` checks the actual private signer
 against the host store, even if the local public file needs repair. `next_command` is empty
-when no command is needed or a person must resolve a problem. A store read error fails the
-query. This check covers signing trust only. Installation still checks the image and release.
+when no command is needed or a person must resolve a problem. If the trust store is missing,
+unsafe or unreadable, the query fails even before you create a key pair. This check covers
+signing trust only. Installation still checks the image and release.
 
 ### Trust another builder
 

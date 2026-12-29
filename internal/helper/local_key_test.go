@@ -98,7 +98,7 @@ func TestInstallLocalKey(t *testing.T) {
 	if err := os.Symlink(file, path+".pub"); err != nil {
 		t.Fatal(err)
 	}
-	if err := installLocalKey(dir, file+".pub", bytes.NewReader(append(pub, "scope base\n"...))); !errors.Is(err, os.ErrExist) {
+	if err := installLocalKey(dir, file+".pub", bytes.NewReader(append(pub, "scope base\n"...))); !errors.Is(err, os.ErrExist) || strings.Contains(err.Error(), ".enroll-") || !strings.Contains(err.Error(), file+".pub") {
 		t.Fatalf("existing link: %v", err)
 	}
 }

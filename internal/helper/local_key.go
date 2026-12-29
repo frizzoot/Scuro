@@ -98,7 +98,12 @@ func installLocalKey(dir, file string, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	linked := false
+	defer func() {
+		if !linked {
+			os.Remove(tmp.Name())
+		}
+	}()
 	_, err = tmp.Write(data)
 	if err == nil {
 		err = tmp.Chmod(0o644)
@@ -112,5 +117,23 @@ func installLocalKey(dir, file string, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	return os.Link(tmp.Name(), filepath.Join(dir, file))
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	dest := filepath.Join(dir, file)
+	if err := os.Link(tmp.Name(), dest); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("cannot install %s: %w", dest, os.ErrExist)
+		}
+		return err
+	}
+	linked = true
+	// Persist both directory changes. The grant is already visible even
+	// if cleanup or the directory sync fails.
+	if err := errors.Join(os.Remove(tmp.Name()), d.Sync()); err != nil {
+		return fmt.Errorf("installed %s but could not finalize the key directory: %w", dest, err)
+	}
+	return nil
 }

@@ -34,6 +34,11 @@ func inspectSigner(dir, publicPath, store, account, name string, requireRoot boo
 	if err != nil {
 		return s, err
 	}
+	// A broken host store must fail the query even before local key setup.
+	s.keys, err = helper.ReadImageKeys(store, requireRoot)
+	if err != nil {
+		return s, err
+	}
 	s.account = account
 	s.destination = filepath.Join(store, file)
 	privPath := filepath.Join(dir, keyFile)
@@ -60,10 +65,6 @@ func inspectSigner(dir, publicPath, store, account, name string, requireRoot boo
 	}
 	defer priv.Destroy()
 	s.id = priv.Public().ID
-	s.keys, err = helper.ReadImageKeys(store, requireRoot)
-	if err != nil {
-		return s, err
-	}
 	if name != "" {
 		s.trusted = trustedForImage(priv, s.keys, name)
 	}
@@ -118,8 +119,10 @@ func (s localSigner) status(name string) (state, next, action string, err error)
 		return s.problem, "scuro image keygen", "Make a signing key pair", nil
 	case "missing_private", "invalid_private":
 		return s.problem, "", "Check access to image-signing.key or restore the original private key", nil
-	case "missing_public", "invalid_public", "mismatch":
+	case "missing_public":
 		return s.problem, "", "Restore the matching image-signing.pub before enrollment", nil
+	case "invalid_public", "mismatch":
+		return s.problem, "", "Use a public key file that matches your default image-signing.key", nil
 	case "restricted":
 		return s.problem, "", "This public key does not permit the requested image grant", nil
 	}
@@ -142,7 +145,10 @@ func imageKeyStatus(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	name := fs.String("name", "", "image name")
 	json := fs.Bool("json", false, "print JSON")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || !helperipc.ValidImageName(*name) {
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 || !helperipc.ValidImageName(*name) {
 		fmt.Fprint(stderr, usageOf("image key-status"))
 		return 2
 	}
@@ -257,8 +263,8 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 		term.UINote(out, "Dry run. No changes.")
 		return nil
 	}
-	if !canPrompt(out) || !confirmYes(os.Stdin, out, "Trust this key on this host for the scopes above?") {
-		return errors.New("enrollment requires confirmation in a terminal. No changes")
+	if err := confirmLocalKey(os.Stdin, out, canPrompt(out)); err != nil {
+		return err
 	}
 	program, err := installedHelper()
 	if err != nil {
@@ -270,6 +276,16 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 		return fmt.Errorf("install public key: %w", err)
 	}
 	term.UIOK(out, "Installed %s", s.destination)
+	return nil
+}
+
+func confirmLocalKey(in io.Reader, out io.Writer, interactive bool) error {
+	if !interactive {
+		return errors.New("enrollment requires confirmation in a terminal. No changes")
+	}
+	if !confirmYes(in, out, "Trust this key on this host for the scopes above?") {
+		return errors.New("enrollment canceled. No changes")
+	}
 	return nil
 }
 

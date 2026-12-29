@@ -151,7 +151,7 @@ Lists and checks take `-json` (or `--json`):
 | Command | Top-level fields |
 |---|---|
 | `scuro ps [-a] -json` | `vms`. |
-| `scuro image key-status -json -name IMAGE` | `state`, `signer_id`, `has_private_key`, `has_public_key`, `key_pair_matches`, `trusted_for_name`, `action` and `next_command`. A successful query exits 0 even when setup is incomplete. See [local signing keys](images.md#trust-your-local-signing-key). |
+| `scuro image key-status -json -name IMAGE` | `name`, `state`, `signer_id`, `has_private_key`, `has_public_key`, `key_pair_matches`, `trusted_for_name`, `action` and `next_command`. A successful query exits 0 even when setup is incomplete. See [local signing keys](images.md#trust-your-local-signing-key). |
 | `scuro image ls -json` | `images`, each with `stored_bytes` (the space it uses on the host) and `manifest` for `scuro image rm -manifest`. An image without a readable manifest has no `manifest`. |
 | `scuro image prune -dry-run -json` | `images` that a prune removes, each with `name`, `manifest` and `reason`. Exit status 1 and no output when no image can start, because then the keys are the problem. |
 | `scuro vault ls -json` | `vaults`. |

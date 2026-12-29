@@ -37,7 +37,7 @@ func TestLocalKeyStatus(t *testing.T) {
 		var out bytes.Buffer
 		got := map[string]any{}
 		if s.writeStatus(name, true, &out, io.Discard) != 0 || json.Unmarshal(out.Bytes(), &got) != nil ||
-			got["state"] != state || got["next_command"] != next || got["trusted_for_name"] != trusted ||
+			got["name"] != name || got["state"] != state || got["next_command"] != next || got["trusted_for_name"] != trusted ||
 			got["schema_version"] != float64(1) || strings.Contains(out.String(), strings.TrimSpace(string(priv))) {
 			t.Fatalf("want %s, got %s", state, out.String())
 		}
@@ -53,6 +53,14 @@ func TestLocalKeyStatus(t *testing.T) {
 	read("base", "invalid_public", "", false)
 	write(dir, pubFile, string(other))
 	read("base", "mismatch", "", false)
+	write(dir, "custom.pub", string(other))
+	custom, err := inspectSigner(dir, filepath.Join(dir, "custom.pub"), store, "alex", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := custom.enroll([]string{"base"}, true, false, io.Discard, io.Discard); err == nil || strings.Contains(err.Error(), pubFile) || !strings.Contains(err.Error(), keyFile) {
+		t.Fatalf("misleading advice for -key custom.pub: %v", err)
+	}
 	write(dir, pubFile, string(pub)+"usage volume\n")
 	read("base", "restricted", "", false)
 	write(dir, pubFile, string(pub)+"scope local-*\n")
@@ -74,8 +82,8 @@ func TestLocalKeyStatus(t *testing.T) {
 	if err := s.enroll(scopes, false, true, io.Discard, io.Discard); err == nil {
 		t.Error("untrusted check succeeded")
 	}
-	if err := s.enroll(scopes, false, false, io.Discard, io.Discard); err == nil {
-		t.Error("confirmation was optional")
+	if err := s.enroll(scopes, false, false, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Errorf("noninteractive enrollment: %v", err)
 	}
 	if _, err := os.Lstat(s.destination); !os.IsNotExist(err) {
 		t.Fatalf("unexpected file: %v", err)
@@ -105,7 +113,48 @@ func TestLocalKeyStatus(t *testing.T) {
 	read("base", "missing_public", "", true)
 }
 
+func TestLocalKeyConfirmation(t *testing.T) {
+	for _, reply := range []string{"n\n", "\n", ""} {
+		err := confirmLocalKey(strings.NewReader(reply), io.Discard, true)
+		if err == nil || !strings.Contains(err.Error(), "canceled") {
+			t.Errorf("reply %q: expected cancellation, got %v", reply, err)
+		}
+	}
+	if err := confirmLocalKey(strings.NewReader("yes\n"), io.Discard, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := confirmLocalKey(strings.NewReader("yes\n"), io.Discard, false); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Errorf("piped confirmation: %v", err)
+	}
+}
+
+func TestLocalKeyStoreErrors(t *testing.T) {
+	dir, store := t.TempDir(), t.TempDir()
+	check := func(path string) {
+		t.Helper()
+		if _, err := inspectSigner(dir, filepath.Join(dir, pubFile), path, "alex", "base", false); err == nil || !strings.Contains(err.Error(), "trusted image keys") {
+			t.Fatalf("expected a trust store error, got %v", err)
+		}
+	}
+	check(filepath.Join(store, "missing"))
+	if err := os.WriteFile(filepath.Join(store, "broken.pub"), []byte("bad publisher"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check(store)
+	if err := os.WriteFile(filepath.Join(dir, keyFile), []byte("bad private key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(store)
+}
+
 func TestLocalKeyFlags(t *testing.T) {
+	for _, arg := range []string{"-h", "-unknown"} {
+		var stderr bytes.Buffer
+		rc := imagesCmd([]string{"key-status", arg}, io.Discard, &stderr)
+		if rc != 2 || strings.Count(stderr.String(), "Usage:") != 1 {
+			t.Errorf("key-status %s: exit %d, %s", arg, rc, stderr.String())
+		}
+	}
 	for _, scope := range []string{"", "*", "base local-*", "base*extra"} {
 		var stderr bytes.Buffer
 		if rc := imagesCmd([]string{"trust-local", "-scope", scope, "-dry-run"}, io.Discard, &stderr); rc != 1 || !strings.Contains(stderr.String(), "scope") {
