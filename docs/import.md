@@ -47,7 +47,7 @@ administrator must trust its public key for the image name. Run
 are `image-signing.key` and `image-signing.pub` in `~/.config/scuro`.
 Ask the administrator to verify the public key and put a copy in
 `/etc/scuro/image-keys` with a scope for the name you pass to `-name`.
-[Limit a key to some image names](images.md#limit-a-key-to-some-image-names)
+See [Limit a key to some image names](images.md#limit-a-key-to-some-image-names).
 
 Scuro checks this trust before the installed importer unpacks the image.
 With `-no-install`, Scuro can build and sign the image without enrolling the key.
@@ -78,7 +78,7 @@ Importing again keeps your existing policy, including any network access you gra
 
 The root filesystem is read-only. Name the directories the application needs to write:
 
-```
+```sh
 scuro import-oci database.tar -name database -scratch 2048 \
   -writable /var/lib/my-database -writable /app/cache
 ```
@@ -95,7 +95,7 @@ application writes. The policy must provide scratch.
 - **Files.** User IDs, group IDs and ordinary file modes are kept. Root maps to `1000:1000`, so files only root can read
   stay unreadable. Device files, setuid bits and file capabilities are not imported.
 - **Network.** The VM has no network card. Programs that use `HTTP_PROXY` or a similar variable connect through a local proxy.
-  The policy router applies the policy’s egress rules. Programs that open raw sockets need changes.
+  The policy router applies the policy's egress rules. Programs that open raw sockets need changes.
   The imported VM uses Scuro networking.
 - **Scratch formatting.** The guest uses the image's `mkfs.ext4` if it has one, otherwise a built-in formatter.
 
@@ -104,6 +104,7 @@ application writes. The policy must provide scratch.
 | Flag | Meaning |
 |---|---|
 | `-name NAME` | Image and VM name (default: from the tag). 1 to 63 lowercase letters, digits or hyphens, starting with a letter. |
+| `-key FILE` | Use this private key to sign the image |
 | `-kernel FILE` | Guest kernel (default `$SCURO_KERNEL`, else the verified signed CPU release) |
 | `-vcpus N`, `-memory MIB` | Sizes in a new policy (default 2 and 1024). An existing policy keeps its sizes. |
 | `-scratch MIB` | Scratch disk size in a new policy (default 1024, or 0 to disable scratch) |
@@ -161,7 +162,7 @@ policy: Scuro allows TCP only, so UDP and QUIC are refused.
 
 ## Import a VM
 
-```
+```sh
 scuro import ~/vms/old-server.qcow2
 scuro import -libvirt web.xml            # virsh dumpxml web > web.xml
 scuro import -qemu-file run-web.sh       # the QEMU command you used (or -qemu 'qemu-system-x86_64 ...')
@@ -169,9 +170,9 @@ scuro import -qemu-file run-web.sh       # the QEMU command you used (or -qemu '
 
 Scuro shows what it found, lists anything it cannot carry over (network cards, host devices, CD-ROMs, extra disks, a
 TPM, shared folders), and asks before it signs, because signing says the disk is yours. It installs the disk as a
-signed image and writes a policy that pins the disk's hash. Your own disk file is only read.
+signed image and writes a policy that pins the SHA-256 of the converted raw disk template. The original file stays unchanged.
 
-```
+```sh
 scuro create -start -hostname old-server -from old-server "Old Server"
 scuro logs old-server      # what the guest has printed
 scuro console old-server   # its login prompt, like a QEMU window
@@ -193,6 +194,7 @@ the command asks before `qemu-img` reads it, and asks again before signing.
 | Flag | Meaning |
 |---|---|
 | `-name NAME` | Image and VM name (default: the source's name) |
+| `-key FILE` | Use this private key to sign the disk image |
 | `-vcpus N`, `-memory MIB` | Sizes (default: from the source, else 2 and 2048) |
 | `-firmware bios\|uefi` | How the guest boots (default: from the source, else bios) |
 | `-bus virtio\|sata\|nvme` | How the guest sees its disk (default: from the source, else virtio) |
@@ -259,7 +261,7 @@ packages and data stay.
 | left out | The copy is kept until you delete it. |
 | `"ephemeral"` | A fresh copy every run, deleted when the VM stops. |
 
-```
+```sh
 scuro disk ls            # each VM's own disk: size, image, kept or not, owner
 scuro disk rm NAME       # delete one and all changes in it; the next start copies the image again
 ```
@@ -323,7 +325,7 @@ With the Scuro agent installed as a service, an imported guest gets everything t
 | Secure channel and end-to-end encryption between VMs | Not available |
 | `scuro ssh`, `scuro cp`, `scuro forward`, `NAME.scuro` routes | Not available |
 | Health in `ps` and the dashboard | `-` |
-| Clean stop (asks the OS to power off) | Forced stop only |
+| Clean stop through the guest agent | Scuro sends the ACPI power button event. It forces power off on timeout or with `-force`. |
 
 It does **not** add what depends on controlling the whole machine: verified root, encrypted scratch, vault, measured
 boot, the memory wipe or workload hardening. The OS owns the machine, and root inside it can read the guest agent's keys.
@@ -331,9 +333,13 @@ Treat an imported VM as less trusted than a Scuro image, and let its policy refl
 
 ### Install it
 
-On the host, for an imported image:
+**Experimental.** Use this method only for a disk you trust. The host kernel mounts
+the file system of a disk copy. Scuro reads the partition table in user space and
+mounts one supported partition at a time, read-only first.
 
-```
+On the host, for an imported image, run this command.
+
+```sh
 scuro agent install NAME
 ```
 
@@ -355,31 +361,28 @@ scuro start NAME
 
 For unattended removal, `scuro disk rm -y NAME` skips confirmation.
 
-You need room for a second copy of the disk (`-stage DIR`, default `/var/tmp`), `losetup`, `mount` and `blkid`, and a
-guest whose root is a plain ext4, xfs or btrfs partition. Other layouts (LVM, LUKS, ZFS, vfat) are not mounted, and
-Windows disks are not supported. The host kernel reads the guest's file system during this step, so only do it to disks
-you would run anyway.
+Allow space for a second disk copy (`-stage DIR`, default `/var/tmp`). Install `losetup`,
+`mount` and `blkid`. The Linux root must be a plain ext4, XFS or Btrfs partition.
+Scuro skips other layouts. This method does not support Windows disks.
+Use `-init` to override init detection. The named-image command accepts neither
+`-dry-run` nor `-config`.
 
 For any other Linux system, run the installer inside the VM:
 
-```
+```sh
 scp bin/scuro-agent USER@VM:
 ssh USER@VM ./scuro-agent install
 ```
 
 or on the host against the VM's disk mounted somewhere (needs root):
 
-```
+```sh
 scuro agent install -root /mnt/vm
 ```
 
-**Experimental.** The host kernel mounts the file system of the disk copy (ext4, xfs or btrfs) while the guest agent is added.
-A crafted file system is a known way to attack a kernel, so use `agent install` only for disks you trust. Scuro reads
-the partition table in user space and gives the kernel one partition at a time, mounts read-only first, and skips every
-other file system type.
-
-Add `-dry-run` first to see the files. `-init systemd|openrc|runit|sysv|none` overrides detection. `scuro agent status
--root DIR` shows what is installed.
+For installation inside the guest or with `-root DIR`, add `-dry-run` to preview the
+files or `-config FILE` to supply a configuration. Use `-init systemd|openrc|runit|sysv|none`
+to override detection. Run `scuro agent status -root DIR` to see what is installed.
 
 ### What it changes
 
@@ -416,6 +419,5 @@ If it finds none, the VM was not started by Scuro, so the guest agent does nothi
 - One disk per imported VM: the boot disk. Each other disk is named in a warning and not carried over.
 - The VM's disk is a plain file in `/var/lib/scuro/disks/NAME/`. It is not encrypted by Scuro and not backed up. Use
   disk encryption inside the guest if the host disk is not trusted.
-- Windows guests need virtio drivers (or `-bus sata`) and have no agent yet. Scuro keeps UEFI variables with the disk.
-  the virtual TPM's state is not.
+- Windows guests need virtio drivers (or `-bus sata`) and have no guest agent. Scuro keeps UEFI variables with the disk. Virtual TPM state does not persist.
 - Imported guests are less trusted than Scuro images. Nothing measures how they booted.

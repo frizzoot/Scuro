@@ -150,46 +150,51 @@ Lists and checks take `-json` (or `--json`):
 
 | Command | Top-level fields |
 |---|---|
-| `scuro ps [-a] -json` | `vms` |
-| `scuro image ls -json` | `images`, each with `stored_bytes` (the space it uses on the host) and `manifest` for `scuro image rm -manifest`. An image without a readable manifest has no `manifest` |
-| `scuro image prune -dry-run -json` | `images` that a prune removes, each with `name`, `manifest` and `reason`. Exit status 1 and no output when no image can start, because then the keys are the problem |
-| `scuro vault ls -json` | `vaults` |
+| `scuro ps [-a] -json` | `vms`. |
+| `scuro image ls -json` | `images`, each with `stored_bytes` (the space it uses on the host) and `manifest` for `scuro image rm -manifest`. An image without a readable manifest has no `manifest`. |
+| `scuro image prune -dry-run -json` | `images` that a prune removes, each with `name`, `manifest` and `reason`. Exit status 1 and no output when no image can start, because then the keys are the problem. |
+| `scuro vault ls -json` | `vaults`. |
 | `scuro disk ls -json` | `disks`, each with `id` for `scuro disk rm -id`. |
-| `scuro net activity -json NAME` | `name`, `supported`, `instance` (the boot), `epoch`, `seq`, `since`, `dropped` (rows removed because a list was full), `vm_events` (`too_many_streams`, `rate_limited`, `malformed`) and `entries`, newest first, each with `host` (empty for an invalid name), `port`, `kind`, `code`, `count`, `first_seen`, `last_seen`, `last_seq` and `can_allow_read` (`scuro policy apply -allow-read` can add a rule for it now). [The codes](running-vms.md#see-which-sites-a-vm-uses). When the running service is older than this command, `supported` is false, the other fields are missing and the exit status is 1 |
-| `scuro forward ls -json` | `forwards`. `listen` and `key_file` are `-` when systemd did not say how the forward was started. A warning gives the reason |
+| `scuro net activity -json NAME` | `name`, `supported`, `instance` (the boot), `epoch`, `seq`, `since`, `dropped` (rows removed because a list was full), `vm_events` (`too_many_streams`, `rate_limited`, `malformed`) and `entries`, newest first, each with `host` (empty for an invalid name), `port`, `kind`, `code`, `count`, `first_seen`, `last_seen`, `last_seq` and `can_allow_read` (`scuro policy apply -allow-read` can add a rule for it now). [The codes](running-vms.md#see-which-sites-a-vm-uses). When the running service is older than this command, `supported` is false, the other fields are missing and the exit status is 1. |
+| `scuro forward ls -json` | `forwards`. `listen` and `key_file` are `-` when systemd did not say how the forward was started. A warning gives the reason. |
 | `scuro forward check -json NAME PORT` | `name`, `port`, `code`. Reports `ok`, `denied`, `connect_failed` (guest transport), `service_unavailable` (guest socket), `unconfirmed` (guest did not report a result), or `rate_limited`. Exit status 0 on `ok` and 1 on other outcomes. |
-| `scuro firewall ls -json` | `host_ports`, `internal_ranges` |
-| `scuro doctor -json` | `os`, `kernel`, `ok`, `findings` (each with `level`: `ok`, `warning` or `error`, `group`: `required`, `image-builds` or `optional`, a `message`, and sometimes a `hint`) |
-| `scuro upgrade -check -json` | `up_to_date`, `outdated` and `ready` (counts), `offline`, and `items`, one for each component: `component` (`programs`, `kernel`, `images`, `gpu` or `machines`), `name`, `label`, `state` (`current`, `outdated` or `unknown`), `installed`, `available`, `reason`, `action` (`none`, `install`, `rebuild`, `restart`, `upgrade_vault` or `manual`), `ready`, `waits_for`, `needs_restart`, `command` and `note`. Exit status 3 if a component is out of date |
-| `scuro start`, `restart`, `stop`, `pause`, `resume`, `rm` with `-json` | `action`, `name` (the hostname), and for a command that starts a VM, `vm` (the fields `ps -json` gives). `restart` gives the row of the new boot from the daemon's reply, and fails when the reply does not confirm one. On failure: text on standard error, exit status 1, nothing on standard output |
-| `scuro clone -json VM LABEL` | `action`, `name` (the copy's hostname), `label`, `source` (the hostname of VM), with `-project` the `project`, and with `-start`, `vm`. With `-dry-run`: also `dry_run`, `source_definition`, `image`, `policy` (of the copy), `login_keys` (how many public SSH keys are copied), `rules_differ` (VM runs with other rules than its saved ones, and the copy gets the saved ones), `plan` (as for `start -dry-run`) and `base` for `-base`, and no `vm` |
-| `scuro rename -json VM LABEL` | `action`, `name` (the hostname), `old_label`, `label` |
-| `scuro policy check -json FILE...` | `files`, each with `file`, `valid`, `name` or `error`. Exit status 1 if any file is invalid |
-| `scuro policy routes -json [VM=]FILE...` | `policies` (`vm`, `file`), `routes` (`from`, `to`, `port`, `status`, `note`, `fix`, `fix_file`, `local_ports`), and the counts `agreed`, `blocked`, `unknown`, `remote`. Exit status 1 if a route is blocked |
-| `scuro project check -json [PROJECT]`, `scuro project show -json [PROJECT]` | `project` with `name`, `path`, `status`, `reason` when the status is `Incomplete` (`no_members`, `policy_unreadable` or `policies_changing`), `routes` (how many the project lists), `members` (each with `name`, `kind` `vm` or `file`, `file`, and `problem` when its policy cannot be read) and `checks` (each with `check` `route` or `host_exec`, `from`, `to`, `port`, `listed`, `found`, `result` and `note`). See [Projects](projects.md#use-the-result-in-a-script) for the exit codes |
-| `scuro project add`, `remove`, `connect`, `disconnect`, `accept` with `-json` | `action` (such as `project add`), `project`, `path`, `member` for `add` and `remove`, `dry_run`, `changed`, `added` and `removed` (routes with `from`, `to`, `port`), `host_exec_on` and `host_exec_off` (members), `policies` (each with `member`, `file`, `when`: `now`, `next_start` or `file`, `changes` and `saved_changes`), and `blocked` (routes that do not work). For `remove` also `stays`: `both_policies`, `member_policy`, `host_exec`, `unknown`, `also_in`, `also_in_unknown`. With `-dry-run` also `base` (for `-base`). Without it, `project_check` is the status after the change |
-| `scuro project create -json NAME`, `scuro project rename -json PROJECT NEW-NAME` | `action`, `project`, `path`, and for `rename` the `old_project` |
-| `scuro project ls -json` | `projects`, each as for `project check`, and `issues` for projects that could not be read. Every list is `[]` when it is empty, never `null` |
+| `scuro firewall ls -json` | `host_ports`, `internal_ranges`. |
+| `scuro doctor -json` | `os`, `kernel`, `ok`, `findings` (each with `level`: `ok`, `warning` or `error`, `group`: `required`, `image-builds` or `optional`, a `message`, and sometimes a `hint`). |
+| `scuro upgrade -check -json` | `up_to_date`, `outdated` and `ready` (counts), `offline`, and `items`, one for each component: `component` (`programs`, `kernel`, `images`, `gpu` or `machines`), `name`, `label`, `state` (`current`, `outdated` or `unknown`), `installed`, `available`, `reason`, `action` (`none`, `install`, `rebuild`, `restart`, `upgrade_vault` or `manual`), `ready`, `waits_for`, `needs_restart`, `command` and `note`. Exit status 3 if a component is out of date. |
+| `scuro start`, `restart`, `stop`, `pause`, `resume`, `rm` with `-json` | `action`, `name` (hostname) and, on start, `vm` as in `ps -json`. Restart requires confirmation of a new boot. A failed action normally writes only to standard error and exits with status 1. |
+| `scuro rm -dry-run -json VM` | Removal review with `verdict`, `reason` and affected resources. A refused or unknown verdict still produces JSON on standard output and exits with status 1. |
+| `scuro clone -json VM LABEL` | `action`, `name` (the copy's hostname), `definition` when saved, `label`, `source` (the hostname of VM), with `-project` the `project`, and with `-start`, `vm`. With `-dry-run`: also `dry_run`, `source_definition`, `image`, `policy` (of the copy), `login_keys` (how many public SSH keys are copied), `rules_differ` (VM runs with other rules than its saved ones, and the copy gets the saved ones), `plan` (as for `start -dry-run`) and `base` for `-base`, and no `vm`. |
+| `scuro rename -json VM LABEL` | `action`, `name` (the hostname), `old_label`, `label`. |
+| `scuro policy check -json FILE...` | `files`, each with `file`, `valid`, `name` or `error`. Exit status 1 if any file is invalid. |
+| `scuro policy routes -json [VM=]FILE...` | `policies` (`vm`, `file`), `routes` (`from`, `to`, `port`, `status`, `note`, `fix`, `fix_file`, `local_ports`), and the counts `agreed`, `blocked`, `unknown`, `remote`. Exit status 1 if a route is blocked. |
+| `scuro project check -json [PROJECT]`, `scuro project show -json [PROJECT]` | `project` with `name`, `path`, `status`, `reason` when the status is `Incomplete` (`no_members`, `policy_unreadable` or `policies_changing`), `routes` (how many the project lists), `members` (each with `name`, `kind` `vm` or `file`, `file`, and `problem` when its policy cannot be read) and `checks` (each with `check` `route` or `host_exec`, `from`, `to`, `port`, `listed`, `found`, `result` and `note`). See [Projects](projects.md#use-the-result-in-a-script) for the exit codes. |
+| `scuro project add`, `remove`, `connect`, `disconnect`, `accept` with `-json` | `action` (such as `project add`), `project`, `path`, `member` for `add` and `remove`, `dry_run`, `changed`, `added` and `removed` (routes with `from`, `to`, `port`), `host_exec_on` and `host_exec_off` (members), `policies` (each with `member`, `file`, `when`: `now`, `next_start` or `file`, `changes` and `saved_changes`), and `blocked` (routes that do not work). For `remove` also `stays`: `both_policies`, `member_policy`, `host_exec`, `unknown`, `also_in`, `also_in_unknown`. With `-dry-run` also `base` (for `-base`). Without it, `project_check` is the status after the change. |
+| `scuro project create -json NAME`, `scuro project rename -json PROJECT NEW-NAME` | `action`, `project`, `path`, and for `rename` the `old_project`. |
+| `scuro project ls -json` | `projects`, each as for `project check`, and `issues` for projects that could not be read. Every list is `[]` when it is empty, never `null`. |
+| `scuro project delete -dry-run -json NAME` or `-y -json` | Review with `project`, `folder`, `deleted`, kept files and VMs, permissions and issues. The preview includes `base`. See [Delete a project](projects.md#delete-a-project). |
 | `scuro policy show -json FILE`, `scuro info -json NAME` | `policy` and `hash` for the first command. `name` and `info` for the second command. |
-| `scuro policy show -json @HOSTNAME` | `policy` (the whole document that is in force), `hash`, `name`, `running`, and `saved_differs` (the policy saved for the next start is different) |
-| `scuro exec -json NAME -- COMMAND` | `name`, `exit_code`, `timed_out`, `stdout`, `stderr`, `truncated` |
-| `scuro report -json` | Schema version 2. `summary` rows with `resource`, `count`, `scope`, `detail`, `complete` and, when a part could not be read, `problem`. `missing` lists the parts not read. Without `-summary`, one list per kind of resource, `[]` when empty. A blocked route has `fix`, the smallest change, and `fix_vm`, the VM whose policy needs it. A route whose other end this account cannot read has status `Unavailable` and `unavailable` set to `to` (destination) or `from` (caller). A host access request that a wider firewall range allows has `covered_by` with that range. A forward with `needs_key` true asks each request for its key, and `scuro forward ls -json` names the file. With `needs_key` false, any program on the host can use the forward. Without the field, Scuro could not read which one it is. A row with `complete` false has an unknown count, not zero. Exit status 0 when the machine, image, vault and disk lists were read |
-| `scuro secret ls -json` | `secrets` (names, types, versions, never values) and `locked`: the store cannot be opened, so the list can lack secrets |
-| `scuro attest -json NAME` | `name` and three objects that prove different things. `quote` is what the virtual TPM signed: `verified`, `problems`, `instance` (the boot), `pcr_index`, `pcr` and `events`. `image` compares it with the signed files: `result` (`matched`, `failed` or `skipped`), `problems`, `name`, `manifest`, `kernel` (`cpu` or `gpu` when the policy selects a kernel of the host, else empty) and `kernel_sha256`. `host` is what the policy router says now: `policy` and `key_exchange`. The comparison is made on its own, so `image.result` can be `matched` for a record that is not verified. Exit status 0 when `quote.verified` is true and `image.result` is not `failed` |
-| `scuro limits show -json` | `vcpu_limit` and `memory_mib_limit` (0: no limit), `vcpus_allocated` and `memory_mib_allocated` (what the policies of all running and paused VMs give to their guests) and `vms`. `scuro report -json` has the same object in `limits`, or does not have it when it could not be read |
-| `scuro control status -json` | `all` (the whole host), `network` and `vms` (what this scope asked for), `releasing` (a resume that is not complete), `host_network` and `host_vms` (what root asked for), `traffic_blocked` (the result for networking), `durable`, `problem`, `unknown` (VMs without a known owner) and `vm`, each with `name`, `state`, `gpu`, `managed`, `resumes` (it ran before the pause, so the end of the pause resumes it) and `problem`. Fields that are empty can be missing |
-| `scuro vault backup -json NAME` | `action`, `name`, `vault_id`, `mib`, `file`, `recipient_fingerprint` (of the public recovery key), `boot` (`image`, `manifest_digest` and `cmdline` that the vault is sealed to, or null when not recorded) and, with `-with-image`, `image_file`. When only the image build was not saved, the exit status is 1 and the object has `"outcome": "partial"`, `completed` and `failed_step` (`image`) in place of `image_file`. When there is no backup: nothing on standard output, and the exit status is 1, or 130 after an interrupt |
-| `scuro control network block -y -json`, and `restore`, `control vms pause` and `resume` | `action`, `complete`, `error` and `control`, the state after the change in the form of `control status -json`. When a change is not complete, the exit status is 1, `error` has the reason and `control` shows each VM |
-| `scuro version -json` | The build: `version`, `revision`, `source_state`, `go_version`, `goos`, `goarch`, `sha256` and `agent_sha256`. `capabilities` lists the names of the optional features that this Scuro has, sorted. A program should look for the name it needs, not compare versions. Scuro v0.1.0-alpha.1 has no such list |
-| `scuro policy apply -json VM FILE` | `name` (the VM), `live`, `changes`, `closed`, `hash`, `save_failed`, `saved_differs`, `saved_changes` (how the policy saved for the next start changes; empty when the save failed), `live_only`, `dry_run`. `-allow-read HOST:PORT` in place of FILE gives the same fields. `saved_differs` is only for `-dry-run`: applying changes the policy for the next start. `live_only`: the change cannot be saved for the next start, because its owner has no saved definition of the VM. With `-dry-run` also `base` (for `-base`), and `only_removes` and `saved_only_removes`: true only when Scuro verified that `changes` or `saved_changes` add no access |
-| `scuro cp -json SOURCE... DEST` | `action`, `name` and `transport` (`agent` or `ssh`), when every file was copied. SSH asks no questions with `-json` |
-| `scuro exec -check -json NAME` | `name` and `ready` on success |
-| `scuro create -json LABEL` | `action`, `name` (the hostname), `label`, `policy_file`, `image`, with `-project` the `project` and its `project_check`, and with `-start`, `start` and `vm`. `forget_on_stop` is true with `-forget-on-stop`, and `reuse` is `vault` or `disk` with `-reuse-vault` or `-reuse-disk`. With `-dry-run`: also `dry_run`, `policy` and `plan`, and no `vm` |
-| `scuro try -json POLICY -- COMMAND` | `action`, `name`, `instance`, `policy_file`, `image`, `ran`, `exit_code` (null when the command did not run or its result is unconfirmed), `timed_out`, `interrupted`, `stdout`, `stderr`, `truncated`, `outputs`, `missing_outputs`, `unconfirmed` (the end of an SSH command could not be confirmed), `vm`, `vault`, `disk`, `removed`, and `error` when a step failed. Exit status 0 when the Scuro steps worked, whatever the command's status |
-| `scuro create -dry-run -json`, `scuro start -dry-run -json` | `plan` with image, kernel, driver, vault sizing, and capacity with any shortfall in `plan.capacity.problems`. Exit status 1 on a shortfall of a start (`create` without `-start` only warns). |
+| `scuro policy show -json @HOSTNAME` | `policy` (the whole document that is in force), `hash`, `name`, `running`, and `saved_differs` (the policy saved for the next start is different). |
+| `scuro policy save -json @HOSTNAME FILE` | `action`, `name`, `running`, `image` and `file`. |
+| `scuro vault restore -json -identity KEY NAME BACKUP` | `vault` with the restored vault identity. Omit `-image` when using `-json`. |
+| `scuro exec -json NAME -- COMMAND` | `name`, `exit_code`, `timed_out`, `stdout`, `stderr`, `truncated`. |
+| `scuro report -json` | Schema version 2. `summary` rows with `resource`, `count`, `scope`, `detail`, `complete` and, when a part could not be read, `problem`. `missing` lists the parts not read. Without `-summary`, one list per kind of resource, `[]` when empty. A blocked route has `fix`, the smallest change, and `fix_vm`, the VM whose policy needs it. A route whose other end this account cannot read has status `Unavailable` and `unavailable` set to `to` (destination) or `from` (caller). A host access request that a wider firewall range allows has `covered_by` with that range. A forward with `needs_key` true asks each request for its key, and `scuro forward ls -json` names the file. With `needs_key` false, any program on the host can use the forward. Without the field, Scuro could not read which one it is. A row with `complete` false has an unknown count, not zero. Exit status 0 when the machine, image, vault and disk lists were read. |
+| `scuro secret ls -json` | `secrets` (names, types, versions, never values) and `locked`: the store cannot be opened, so the list can lack secrets. |
+| `scuro attest -json NAME` | `name` and three objects that prove different things. `quote` is what the virtual TPM signed: `verified`, `problems`, `instance` (the boot), `pcr_index`, `pcr` and `events`. `image` compares it with the signed files: `result` (`matched`, `failed` or `skipped`), `problems`, `name`, `manifest`, `kernel` (`cpu` or `gpu` when the policy selects a kernel of the host, else empty) and `kernel_sha256`. `host` is what the policy router says now: `policy` and `key_exchange`. The comparison is made on its own, so `image.result` can be `matched` for a record that is not verified. Exit status 0 when `quote.verified` is true and `image.result` is not `failed`. |
+| `scuro limits show -json` | `vcpu_limit` and `memory_mib_limit` (0: no limit), `vcpus_allocated` and `memory_mib_allocated` (what the policies of all running and paused VMs give to their guests) and `vms`. `scuro report -json` has the same object in `limits`, or does not have it when it could not be read. |
+| `scuro control status -json` | `all` (the whole host), `network` and `vms` (what this scope asked for), `releasing` (a resume that is not complete), `host_network` and `host_vms` (what root asked for), `traffic_blocked` (the result for networking), `durable`, `problem`, `unknown` (VMs without a known owner) and `vm`, each with `name`, `state`, `gpu`, `managed`, `resumes` (it ran before the pause, so the end of the pause resumes it) and `problem`. Fields that are empty can be missing. |
+| `scuro vault backup -json NAME` | `action`, `name`, `vault_id`, `mib`, `file`, `recipient_fingerprint` (of the public recovery key), `boot` (`image`, `manifest_digest` and `cmdline` that the vault is sealed to, or null when not recorded) and, with `-with-image`, `image_file`. When only the image build was not saved, the exit status is 1 and the object has `"outcome": "partial"`, `completed` and `failed_step` (`image`) in place of `image_file`. When there is no backup: nothing on standard output, and the exit status is 1, or 130 after an interrupt. |
+| `scuro control network block -y -json`, and `restore`, `control vms pause` and `resume` | `action`, `complete`, `error` and `control`, the state after the change in the form of `control status -json`. When a change is not complete, the exit status is 1, `error` has the reason and `control` shows each VM. |
+| `scuro version -json` | The build: `version`, `revision`, `source_state`, `go_version`, `goos`, `goarch`, `sha256` and `agent_sha256`. `capabilities` lists the names of the optional features that this Scuro has, sorted. A program should look for the name it needs, not compare versions. Scuro v0.1.0-alpha.1 has no such list. |
+| `scuro policy apply -json VM FILE` | `name` (the VM), `live`, `changes`, `closed`, `hash`, `save_failed`, `saved_differs`, `saved_changes` (how the policy saved for the next start changes; empty when the save failed), `live_only`, `dry_run`. `-allow-read HOST:PORT` in place of FILE gives the same fields. `saved_differs` is only for `-dry-run`: applying changes the policy for the next start. `live_only`: the change cannot be saved for the next start, because its owner has no saved definition of the VM. With `-dry-run` also `base` (for `-base`), and `only_removes` and `saved_only_removes`: true only when Scuro verified that `changes` or `saved_changes` add no access. |
+| `scuro cp -json SOURCE... DEST` | `action`, `name` and `transport` (`agent` or `ssh`), when every file was copied. SSH asks no questions with `-json`. |
+| `scuro exec -check -json NAME` | `name` and `ready` on success. |
+| `scuro create -json LABEL` | `action`, `name` (the hostname), `label`, `definition` when saved, `policy_file`, `image`, with `-project` the `project` and its `project_check`, and with `-start`, `start` and `vm`. `forget_on_stop` is true with `-forget-on-stop`, and `reuse` is `vault` or `disk` with `-reuse-vault` or `-reuse-disk`. With `-dry-run`: also `dry_run`, `policy` and `plan`, and no `vm`. |
+| `scuro try -json POLICY -- COMMAND` | `action`, `name`, `instance`, `policy_file`, `image`, `ran`, `exit_code` (null when the command did not run or its result is unconfirmed), `timed_out`, `interrupted`, `stdout`, `stderr`, `truncated`, `outputs`, `missing_outputs`, `unconfirmed` (the end of an SSH command could not be confirmed), `vm`, `vault`, `disk`, `removed`, and `error` when a step failed. Exit status 0 when the Scuro steps worked, whatever the command's status. |
+| `scuro start -dry-run -json NAME` | `plan` includes image, kernel, driver, vault sizing and capacity. A shortfall appears in `plan.capacity.problems` and gives exit status 1. A create preview without `-start` only warns. |
 
-- The inventory and check commands print one object with `"schema_version"` (1, or 2 for `scuro report`). Fields
-  are only added within a version. Removing or changing a field increases the version number.
+- Inventory and check commands normally include `schema_version` (1, or 2 for `scuro report`).
+  `scuro version -json` omits it. Use `capabilities` to check for supported features.
+  Within a schema version, Scuro can add fields. Removing or changing a field increases the version.
 - A list with nothing in it is `[]`, never missing.
 - In a VM record, `name` is the hostname and `label` the label, or the hostname when the VM has none. A script
   should name a VM as `@HOSTNAME`, which never matches a label.
@@ -217,7 +222,7 @@ Lists and checks take `-json` (or `--json`):
   command succeeds but a copy or the removal of the VM failed. With `-json` it returns 0 when every Scuro step worked.
   `scuro ssh NAME COMMAND` and `scuro cp` return the status of ssh.
 
-Default exit status unless the command specifies other values
+These exit statuses apply unless the command specifies other values.
 
 | Status | Meaning |
 |---|---|
@@ -240,7 +245,7 @@ These variables change what the `scuro` command does. Settings of the installer 
 | `SCURO_KERNEL=FILE` | Uses this custom kernel for `scuro build` and `scuro import-oci`, in place of the installed kernel |
 | `SCURO_KERNEL_DIR=DIR` | Builds kernels in this directory, in place of `~/scuro-kernel` |
 | `SCURO_UNPINNED=1` | Builds images from the live package archive, the same as `scuro build -unpinned`. The image is not reproducible |
-| `SCURO_IMAGE_KEY=FILE` | Signs the image that `scuro gpu setup` makes with this key, in place of the local signing key |
+| `SCURO_IMAGE_KEY=FILE` | Use this key instead of the local signing key to sign the NVIDIA driver volume built by `scuro gpu setup` |
 
 ## Shell completion
 
@@ -280,11 +285,16 @@ Scuro so it stays current.
 
 ## The daemon
 
-`scuro daemon` is started by the `scuro` service, and `scuro daemon -h` lists its flags. The ones worth knowing are
-`-users-file` (the list of who may use the CLI, `/etc/scuro/users`, changed with `sudo scuro user add|rm NAME` and
-read again when it changes) and the labeled `-insecure-...` and `-no-inspect` switches
-([security](security.md#switches-that-turn-protection-off)). Change them through `packaging/install.sh`, not by editing
-the unit by hand.
+The `scuro` service runs `scuro daemon`. Use `scuro daemon -h` to list its flags.
+By default the daemon reads `/etc/scuro/users` again when it changes. Use
+`sudo scuro user add NAME` or `sudo scuro user rm NAME` to manage access.
+
+For service flags such as `-require-secret-seal`, `-no-inspect` and the `-insecure-`
+options, review the [security effects](security.md#switches-that-turn-protection-off) first.
+Check `systemctl cat scuro.service` for the installed path and arguments.
+Use `sudo systemctl edit scuro.service` to create a drop-in. To replace the command,
+clear `ExecStart=` in `[Service]` and then set it to the complete command with the
+required flags. Preserve any peer settings. Restart the service when it is safe to do so.
 
 ## Diagnose a running VM
 
@@ -302,7 +312,7 @@ The bounded wait follows one VM instance and never reads local input.
 The check never runs a guest command. If the guest agent rejects the probe,
 rebuild the image with the current guest agent before using `exec -check`.
 Use `scuro logs -n 20 demo` if its workload exits. Use `scuro ssh -check demo`
-for SSH and `scuro forward check -json demo 3389` for a host listener.
+for SSH and `scuro forward check -json demo 3389` to test whether the guest accepts TCP connections on port 3389.
 In the dashboard's forward picker, press `c` to check the selected guest
 service without opening a local forward.
 

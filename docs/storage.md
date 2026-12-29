@@ -62,10 +62,10 @@ the VM a **vault**:
 It appears in the guest at `/vault`, writable by the workload, and is still there the next
 time a VM of that name starts. It is stored on the host, not in the policy or the image.
 
-```
+```sh
 scuro storage ls           # your vaults and the disks of imported VMs, together
-scuro vault ls          # your vaults: size, protection, in use or not
-scuro vault show NAME   # details, usage and the boot it is sealed to
+scuro vault ls             # your vaults: size, protection, in use or not
+scuro vault show NAME      # details, usage and the boot it is sealed to
 scuro vault rm [-y] NAME   # remove the vault and its key permanently (VM must be stopped). Asks first
 ```
 
@@ -222,21 +222,18 @@ working vault to test a backup: restore on a prepared replacement host instead.
 recovery key (`identity.key`) and a public recovery key (`recipient.pub`). Keep the private key
 apart from your backups. The public key decides which private key can recover a backup.
 
-```
+```sh
 scuro vault keygen -dir vault-backup-keys
 ```
 
-In this example, `project` is the VM name. `project.json` holds its policy. The separate
-[project file](projects.md) named `scuro.json` cannot restore a vault.
+Stop the VM (`web` in this example), save its policy, back up its vault with the
+image build, then verify the archive.
 
-Then stop the VM, save its policy, back up the vault with its image build, and verify the
-archive:
-
-```
-scuro stop project &&
-scuro policy save project project.json &&
-scuro vault backup -with-image -recipient-file vault-backup-keys/recipient.pub -o project.scuro-vault project &&
-scuro vault verify -identity vault-backup-keys/identity.key project.scuro-vault
+```sh
+scuro stop web &&
+scuro policy save web web.json &&
+scuro vault backup -with-image -recipient-file vault-backup-keys/recipient.pub -o web.scuro-vault web &&
+scuro vault verify -identity vault-backup-keys/identity.key web.scuro-vault
 ```
 
 If the vault backup is saved but the image build is not, the command says so and exits with
@@ -248,23 +245,23 @@ backup when the vault of that name is another one, for example after a removal. 
 has the IDs.
 
 **On the replacement host.** Install Scuro and the image signing public key. Copy the backup, the
-`.image` file, `project.json` and the private recovery key. Then restore, and read the name of
+`.image` file, `web.json` and the private recovery key. Then restore, and read the name of
 the image that the vault is sealed to in the **Image** row:
 
-```
-scuro vault restore -identity vault-backup-keys/identity.key -image project.scuro-vault.image project project.scuro-vault &&
-scuro vault show project
+```sh
+scuro vault restore -identity vault-backup-keys/identity.key -image web.scuro-vault.image web web.scuro-vault &&
+scuro vault show web
 ```
 
 Start the VM with that image and the saved policy. Replace `IMAGE` with the name from the
 **Image** row, such as `debian`:
 
-```
-scuro create -start -reuse-vault -hostname project -from ./project.json -image IMAGE Project
+```sh
+scuro create -start -reuse-vault -hostname web -from ./web.json -image IMAGE Web
 ```
 
 If the host has already used a newer build of the image, the start says so. Then run
-`scuro vault upgrade -policy ./project.json project` first, and start the VM again.
+`scuro vault upgrade -policy ./web.json web` first, and start the VM again.
 
 Check a file that you know is in the vault.
 
@@ -296,8 +293,7 @@ action in the bottom row or use `g` to generate keys, `b` to back up, `v` to ver
 Scuro uses X-Wing, which combines X25519 with post-quantum ML-KEM-768,
 to protect the TPM recovery data. Key generation, backup, and verification
 show the public fingerprint of the recovery key. Compare the fingerprints
-if you have several recovery keys. See [Vault recovery](secrets.md#vault-recovery)
-for how Scuro keeps released backups readable across compiler upgrades.
+if you have several recovery keys. See [Vault recovery](secrets.md#vault-recovery).
 
 Backups contain the full logical disk size even if the original file is smaller on disk, and
 there is no compression or incremental mode. Backups hold no credentials, router identities,
@@ -348,13 +344,11 @@ helper drop-in, or systemd will still require it.
 )
 ```
 
-For a custom directory, `-mount` names the actual filesystem mount point.
-If omitted, the directory itself must be a mount point. Scuro checks for a
-different device from the mount point's parent and verifies that the vault
-directory is on that device. This applies at any path, including `/srv` and
-`/media`. A same-device bind mount alone does not qualify. Use `-mount /`
-only when you intend to store the vault on the root filesystem. The
-`default` destination takes no mount option.
+A custom vault directory must be a mount point unless you specify the
+filesystem's mount point with `-mount`. The directory must be on that device,
+which must differ from its parent mount's device. A same-device bind mount
+does not qualify. Use `-mount /` only to store vaults on the root filesystem.
+The `default` destination takes no mount option.
 
 Back up an existing encrypted vault before moving it. The VM must be
 **stopped**, with no pending upgrade. First preview the move:

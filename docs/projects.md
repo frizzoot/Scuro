@@ -146,6 +146,19 @@ each check reads the VM's policy as Scuro has it saved. Removing a member change
 policy and keeps the routes that another member still opens. A VM can be in several
 projects.
 
+Projects list VMs by hostname. `scuro rename` changes only a VM's label, so the project and
+its routes stay as they are. `scuro rm` removes the VM from its projects and checks them
+afterwards.
+
+`project add` takes a VM by its hostname, its exact label or `@HOSTNAME`, as every VM command
+does. `remove`, `connect` and `disconnect` look among the project's members, so
+`scuro project connect app "Fast Cache" @db 5432` names the member labelled Fast Cache. A name
+that is one member's label and another's hostname changes nothing, and the error lists both
+hostnames. `disconnect` also takes an end outside the project: `NAME.PEER` or `PEER/NAME` on a
+paired host, or a VM of this host, even one that was removed or that this account cannot see.
+Only the member's policy changes. The other endpoint stays as it is. Projects that contain only
+policy files have no labels and need no daemon.
+
 ### Review a change from a script
 
 With `-json`, these commands print the change as one object. `-dry-run -json` also gives a
@@ -166,7 +179,7 @@ question. [The fields](cli.md#using-scuro-in-scripts)
 `scuro project delete NAME` deletes a personal project. Before it asks, it shows what goes and
 what stays:
 
-```
+```text
 Deletion of the project NAME
     Deleted        The project file ~/.config/scuro/projects/NAME/scuro.json
     Folder         ~/.config/scuro/projects/NAME. Kept, with 1 other file: notes.txt
@@ -180,29 +193,17 @@ folder stays, policy files included: they are files, not the saved policies of V
 grants nothing: each VM's own saved policy is what the router enforces. So every member VM
 stays, with its policy, vault and disk, and every route and host command that the policies
 allow stays allowed. To close a route, disconnect it before the project is deleted. A project
-file that cannot be read can be deleted too: its members are then shown as not known, and no VM changes all the same. A later `project create` with the
+file that cannot be read can also be deleted. Its members appear as unknown. VMs stay unchanged either way. A later `project create` with the
 same name uses the folder again, with the files that stayed.
 
 `-dry-run` shows the review and deletes nothing, `-y` deletes without the question, and
-`-json` (with `-dry-run` or `-y`) gives the review as JSON: `deleted` (`file`, and `folder`
-when the folder goes too), `kept_files`, `more_files`, `policy_files`, `kept_vms`,
+`-json` (with `-dry-run` or `-y`) gives the review as JSON. The top-level `folder` holds
+the path. `deleted.file` names the project file and `deleted.folder` is a boolean.
+Other fields include `kept_files`, `more_files`, `policy_files`, `kept_vms`,
 `still_allowed`, `host_exec`, `problem` and `unknown`, and with `-dry-run` the `base`. The deletion goes ahead only when the
 review read again after the question is the same, the project file byte for byte included.
 Only a personal project with a project file can be deleted. To stop using another folder as a
 project, delete its `scuro.json` file: its policy files stay.
-
-Projects list VMs by hostname. `scuro rename` changes only a VM's label, so the project and
-its routes stay as they are. `scuro rm` removes the VM from its projects and checks them
-afterwards.
-
-`project add` takes a VM by its hostname, its exact label or `@HOSTNAME`, as every VM command
-does. `remove`, `connect` and `disconnect` look among the project's members, so
-`scuro project connect app "Fast Cache" @db 5432` names the member labelled Fast Cache. A text
-that is one member's label and another's hostname changes nothing, and the error lists both
-hostnames. `disconnect` also takes an end outside the project: `NAME.PEER` or `PEER/NAME` on a
-paired host, or a VM of this host, also one that was removed or that this account cannot see.
-Only the member's policy changes; the end outside the project stays as it is. A project of policy files alone has no labels, and its
-commands need no daemon.
 
 ## The project file
 

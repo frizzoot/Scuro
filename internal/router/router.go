@@ -153,7 +153,8 @@ type Router struct {
 	Log *slog.Logger
 	// NoInspect turns read_only egress off for the whole host: no CA is
 	// handed out and a read_only rule never matches (the connection is
-	// refused). Full rules are unaffected.
+	// refused). A destination that requires credential swap is also refused,
+	// even with a full egress rule.
 	NoInspect bool
 	// Secrets holds the values credential swap puts into requests. nil: no
 	// secret can be swapped, and a request that would need one is refused.

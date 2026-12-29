@@ -1,6 +1,6 @@
 # Security policy
 
-During alpha development, only the newest release gets security fixes. A fix goes to `main` and into a new release. To get it, [upgrade](docs/upgrade.md). The first public alpha is a CPU release for the Debian machine. See the [release notes](https://github.com/frizzoot/Scuro/releases) for qualified host versions.
+During alpha development, only the newest release gets security fixes. A fix goes to `main` and into a new release. To get it, [upgrade](docs/upgrade.md). The prebuilt alpha packages are CPU-only releases for the Debian machine. See the [release notes](https://github.com/frizzoot/Scuro/releases) for qualified host versions.
 
 CPU operation on WSL2 and on 64-bit ARM is experimental. GPU passthrough supports only [NVIDIA GPUs of the Turing generation or newer](docs/gpu.md#supported-gpus) and requires a separate guest kernel and driver. GPU memory wipe guarantees apply to specific single-GPU configurations.
 
@@ -30,7 +30,8 @@ Host root can inspect guest data, memory, and keys. The host provides the virtua
   restrictions and policy-mediated networking.
 - **The Debian machine** verifies the bootstrap image and the first-boot
   package list. Its installed system is writable, lives in an encrypted
-  vault and is administered as root inside the VM.
+  vault and is administered as root inside the VM. The VM and policy router
+  form the isolation boundary.
 - **Imported operating systems** boot their own kernel. The signature covers
   the starting disk template. An agentless guest runs offline. The optional
   service agent adds selected channels and lifecycle functions.

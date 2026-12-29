@@ -20,17 +20,17 @@ After an upgrade of Scuro, `scuro upgrade -check` lists the kernels, images and 
 | Change a running VM's network rules | `scuro policy apply NAME FILE` | None |
 | Turn host commands and copying on or off | Set `network.host_exec`, then `scuro policy apply NAME FILE` | None |
 | Change resources, volume attachments or boot settings | Cleanly stop the VM, apply the updated policy with `scuro policy apply NAME FILE`, then `scuro start NAME` | None |
-| Change credential references or local listen ports | `scuro policy apply NAME FILE` reports whether the VM must restart. | None |
-| Change a credential's value | `scuro secret set NAME -type general`, `api_key` or `login`, matching the stored type | None |
+| Change credential references or local listen ports | `scuro policy apply NAME FILE` reports whether the VM must restart | None |
+| Change a credential's value | `scuro secret set NAME -type TYPE` with the stored type (`general`, `api_key` or `login`) | None |
 | Change a model or dataset | Rebuild and sign the volume (`images/build-volume.sh`, which runs `scuro image sign -volume`) | Volume |
 | Add, remove or update tools and packages | New or rebuilt image on the same kernel (`scuro build`) | Image |
 | Change what the VM runs at start | New workload file in the spec | Image |
 | Take guest security updates | New `snapshot` date in the spec | Image |
 | Use a guest feature from a newer Scuro (the guest agent is part of the image) | `scuro upgrade` | Image |
 | Change the NVIDIA driver version | Build the modules for the kernel. For managed Debian GPUs, build a driver volume and upgrade the vault. For embedded drivers, rebuild the GPU image. | Modules and a volume or image |
-| Refresh a reviewed artifact’s signature and keep its release number | [Image signatures](images.md#signing-and-trust) and [kernel signatures](kernel.md#refresh-a-signature) | Signature only |
+| Refresh a reviewed artifact's signature and keep its release number | [Image signatures](images.md#signing-and-trust) and [kernel signatures](kernel.md#refresh-a-signature) | Signature only |
 | Take a kernel security fix or a new LTS release | `scuro upgrade`. Or install a trusted signed kernel release (`scuro kernel install`), then build replacement images for the workloads being updated | Kernel and images |
-| Need a kernel feature the hardened config lacks | Change the config fragment (see [kernels](https://github.com/frizzoot/Scuro/blob/main/docs/kernel.md)), rebuild | Kernel and images |
+| Need a kernel feature the hardened config lacks | Change the config fragment (see [kernels](kernel.md)), rebuild | Kernel and images |
 | Switch between the CPU and GPU kinds | Select `cpu` or `gpu` in the spec (install its signed release if missing) | Image |
 
 Never needed for: more VMs, deleting, pausing, cloning, peers, firewall changes.
@@ -50,7 +50,7 @@ which kernel features are available. Keep the hardened defaults unchanged.
 
 Install a qualified signed kernel release for a kernel security fix or new LTS release. Build a custom kernel only for an explicitly chosen feature or publisher qualification.
 Do not build a patched or custom kernel to fix a problem in a policy or an image: those layers are cheaper
-and safer. A kernel built outside the repo's config fragments is the person's decision, never an AI agent's.
+and safer. Only an operator can approve a kernel built outside the repository's config fragments.
 
 ## Side effects to know before rebuilding
 
@@ -59,7 +59,7 @@ and safer. A kernel built outside the repo's config fragments is the person's de
   `scuro upgrade` does these steps for all VMs. For one VM, stop it and back up the vault before you rebuild. `scuro vault backup -with-image` also includes the
   compatible image build. Retain the original until an explicitly approved `scuro vault upgrade NAME`
   opens the vault under the replacement. Backup verification does not prove guest unlock.
-  See [vaults](https://github.com/frizzoot/Scuro/blob/main/docs/storage.md#vaults).
+  See [vaults](storage.md#vaults).
 - A running VM keeps its old image until it is restarted.
 - A rebuilt kernel has a new hash. Newly built replacement images use that kernel. Installed images
   keep their embedded original kernel.

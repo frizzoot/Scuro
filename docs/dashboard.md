@@ -97,7 +97,7 @@ The VM list shows each VM with its state, health, uptime, processor and memory u
 
 Press `o` to log in to the selected VM over SSH in this terminal: **Open Terminal** on a running VM, **Start and Connect** on a stopped one. The session goes to the boot that the row shows; when the VM restarted or was replaced since, it stops with an error. When the session ends, the dashboard comes back, and the VM keeps running.
 
-Press `a` to see every action for the selected VM, with its key. Press `/` to filter the list by label, hostname, image, state or owner. Press `l` to see the console log, also of a stopped VM.
+Press `a` to see every action for the selected VM, with its key. Press `/` to filter the list by label, hostname, image, state or owner. Press `l` to see the console log, even for a stopped VM.
 
 <!-- keys: Machines -->
 | Where | Key | Action | What it does |
@@ -132,7 +132,7 @@ storage. [Projects](projects.md)
 Press Enter or `i` to open the details of the selected VM. The details have five sections:
 
 - **Overview**: four panels. STATUS shows the state, health, uptime, image and owner. SECURITY shows each protection now, next to what the policy asks for. RESOURCES and NETWORK show what the VM got and its network rules.
-- **Reach**: first an ACCESS summary, one row for each kind of access: Internet destinations, VM routes, incoming connections, host exec, storage and what a stop clears, credentials by name, what changes at the next start, and what is not known yet. An imported disk keeps changes after a stop unless its policy asks for a fresh copy each run. On Restart says No Change only when the saved and running policies are both known and the same. It names things and gives no overall verdict. A read-only web rule still sends data in request addresses and headers. Then the details: what the VM can reach (other VMs, internet destinations, host ports) and who can reach it, in plain words, with the connections that were recently blocked or failed.
+- **Reach**: first an ACCESS summary, one row for each kind of access: Internet destinations, VM routes, incoming connections, host exec, storage and what a stop clears, credentials by name, what changes at the next start, and what is not known yet. An imported disk keeps changes after a stop unless its policy asks for a fresh copy each run. On Restart says No Change only when the saved and running policies are both known and the same. The summary lists each category without an overall verdict. A read-only web rule still sends data in request addresses and headers. Then the details: what the VM can reach (other VMs, internet destinations, host ports) and who can reach it, in plain words, with the connections that were recently blocked or failed.
 - **Security**: each protection (secure channel, measured boot, end-to-end encryption, scratch encryption) as the VM reports it now, and why one is off.
 - **Resources**: vCPUs, memory, scratch disk, vault and GPU.
 - **Logs**: the console log.
@@ -185,7 +185,15 @@ Under the groups, the form says what stays after a stop. Then come the actions:
 
 When a capacity check (`p`) for the same settings found a shortfall, Create and Connect and Create and Start are refused, and the message names the shortfall. Check again with `p`, or choose Save Stopped. A check made before a setting changed neither blocks nor allows a start.
 
-The policy named after the image is read again when the form opens, and again at the action, so a file that changed is never used from an old copy. Choices made on the form (vCPUs, Memory, Internet, Image Sources, Host SSH) stay when the image changes or the files are read again. When a personal copy of the policy is used in place of the installed one and the VM it makes differs from the VM the installed policy would make with the same form choices, the actions first list each change, with what it was and what it becomes, and ask: **Cancel**, **Review Changes**, **Use Installed Policy** or **Use Personal Policy**. Differences in the files that the form's settings replace are listed apart as not used. Sizes are not compared. **Review Changes** shows the two policies line by line. A difference that the list cannot name is shown in full in the question. Every line must be shown before a choice other than **Cancel** counts. The choice holds only for that exact text of both files and the changes listed.
+The dashboard reads the policy named after the image when you open the form and again
+when you act. It keeps your choices for vCPUs, Memory, Internet, Image Sources and Host SSH.
+
+If a personal policy changes the VM you would get with the installed policy, the dashboard
+shows the differences before it acts. It lists settings replaced by the form separately.
+It skips the sizes (vCPUs, memory, vault and scratch). Choose **Cancel**, **Review Changes**,
+**Use Installed Policy** or **Use Personal Policy**. **Review Changes** compares the files
+line by line. The prompt shows unfamiliar differences in full. Review every line before
+choosing a policy. The choice applies only to those file contents and listed changes.
 
 Press `v` to review the complete policy. Press `p` to check memory, storage and boot inputs on this host. Esc leaves the form and saves nothing.
 
@@ -305,7 +313,7 @@ The Host screen shows the host and its resources.
 - **GPUs**: each graphics card and its state. VMs cannot use a card that is **Unsupported**. Press `t` to give a card to the VMs, and `g` to give it back to the host. See [GPUs](gpu.md).
 - **Drives**: the physical drives of the host.
 - **Trust**: each protection of each VM, green when it holds and yellow when it is off or not proven, with the last attestation (`t` on Machines).
-- **Doctor**: the checks of `scuro doctor`, in the groups Required, Image Builds and Optional.
+- **Doctor** shows the `scuro doctor` groups Required, Image builds and Optional features.
 - **Controls**: the incident controls. Press `!` on any screen to open them.
 
 Controls block the network of the workloads or pause the VMs. Choose a control and press Enter to see what it does, then press `y` to apply it. The default scope is your own workloads. The administrator can choose the whole host. The header shows each restriction while it is active. See [pause the workloads](running-vms.md#pause-the-workloads).
@@ -384,4 +392,5 @@ The dashboard asks before it changes something. Press `y` to confirm. Press any 
 - Text that a VM can change, such as names and console output, is shown in the dashboard with its control characters replaced by `?`. An SSH session that the dashboard opens, such as **Open Terminal**, is the guest's own output and is not cleaned.
 - The dashboard restores the terminal when you quit, when the SSH connection closes and on SIGTERM.
 
-`scuro ssh` and `scuro cp` need your terminal, so the dashboard does not start them.
+**Open Terminal** (`o`) and **Create and Connect** (`c`) start `scuro ssh` in your terminal.
+Run `scuro cp` from a shell to copy files.
