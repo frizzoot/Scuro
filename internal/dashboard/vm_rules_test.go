@@ -20,7 +20,7 @@ func TestVMRulesSection(t *testing.T) {
 	m.gotoSection(screenAccess, sectionIndex(screenAccess, "VM Rules"))
 	out := plainRender(m)
 	for _, want := range []string{"VM Rules", "Build Worker (worker)", "Stopped", "Saved for Next Start", "In Effect Now",
-		"Outgoing", "2 routes, 1 destination unavailable", "Host Access", "1 port or range", "Host Commands", "Not allowed", "Refusals"} {
+		"Outgoing", "2 routes, 1 destination unavailable", "Host Access", "1 port or range", "Host Commands", "Not allowed", "Network Activity"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("VM Rules lacks %q:\n%s", want, out)
 		}
@@ -61,23 +61,23 @@ func TestVMRulesSection(t *testing.T) {
 	}
 }
 
-// Enter on a refusal says what it means and leads to the VM's rules and
+// Enter on a row says what it means and leads to the VM's rules and
 // route; f and the detail narrow the list to one VM or one destination.
-func TestRefusalDetailAndFilter(t *testing.T) {
+func TestNetDetailAndFilter(t *testing.T) {
 	m := detailModel()
 	m.details = map[string]*helperipc.VMDetail{"web": m.info}
-	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Refusals"))
+	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
 	out := plainRender(m)
-	if !strings.Contains(out, "Recent observations · cleared on router restart") {
+	if !strings.Contains(out, "Counted since each VM or the Scuro service started") {
 		t.Errorf("header:\n%s", out)
 	}
-	for i, r := range m.refusals() {
-		if r.x.Dest == "db:5432" {
-			m.viewSel[viewRefusals] = i
+	for i, r := range m.netRows() {
+		if r.dest == "db:5432" {
+			m.viewSel[viewNetActivity] = i
 		}
 	}
 	press(m, "\r")
-	if m.mode != modeMenu || m.menu.title != "Refusal Details" || m.menu.items[0].label != "Back" {
+	if m.mode != modeMenu || m.menu.title != "Network Activity Details" || m.menu.items[0].label != "Back" {
 		t.Fatalf("Enter: %v %+v", m.mode, m.menu)
 	}
 	labels := []string{}
@@ -98,12 +98,12 @@ func TestRefusalDetailAndFilter(t *testing.T) {
 	if r, ok := m.selectedRoute(); !ok || r.To != "db" || r.Port != 5432 {
 		t.Errorf("selected %+v", r)
 	}
-	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Refusals"))
+	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
 	press(m, "f")
-	press(m, "\x1b[B\x1b[B\r") // Only This Destination
-	for _, r := range m.refusals() {
-		if r.x.Dest != m.refDest {
-			t.Errorf("filtered list shows %s", r.x.Dest)
+	press(m, "\x1b[B\x1b[B\x1b[B\r") // Only This Destination
+	for _, r := range m.netRows() {
+		if r.dest != m.actDest {
+			t.Errorf("filtered list shows %s", r.dest)
 		}
 	}
 	if out := plainRender(m); !strings.Contains(out, "Showing destination ") {
