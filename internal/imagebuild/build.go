@@ -589,11 +589,15 @@ func (b *Builder) Assemble(tree, name, kernel string) error {
 }
 
 func (b *Builder) assemble(tree, name, kernel string, inventory []byte) error {
+	return b.assembleInto(tree, name, kernel, inventory, "", "")
+}
+
+// A builder export already has an empty private output directory and a
+// verified guest agent. The existing source and OCI paths use the named output.
+func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out, agentID string) error {
 	if !ValidName(name) {
 		return fmt.Errorf("image name %q is not valid", name)
 	}
-	root := b.Root
-	out := filepath.Join(root, "build", "images", name)
 	instRoot := b.InstallDir
 	if instRoot == "" {
 		instRoot = "/var/lib/scuro/images"
@@ -608,11 +612,14 @@ func (b *Builder) assemble(tree, name, kernel string, inventory []byte) error {
 		}
 	}
 	b.Log.step("Making the dm-verity image")
-	if err := os.RemoveAll(out); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return err
+	if out == "" {
+		out = filepath.Join(b.Root, "build", "images", name)
+		if err := os.RemoveAll(out); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(out, 0o755); err != nil {
+			return err
+		}
 	}
 	raw := filepath.Join(out, "root.raw")
 	// Fixed timestamp and UUID so the same tree gives the same image.
@@ -672,8 +679,11 @@ func (b *Builder) assemble(tree, name, kernel string, inventory []byte) error {
 	if a := arch.Field(); a != "" {
 		fields = fmt.Sprintf("  \"architecture\": \"%s\",\n", a)
 	}
-	if id := b.agentIdentity(); id != "" {
-		fields += fmt.Sprintf("  \"agent_sha256\": \"%s\",\n", id)
+	if agentID == "" {
+		agentID = b.agentIdentity()
+	}
+	if agentID != "" {
+		fields += fmt.Sprintf("  \"agent_sha256\": \"%s\",\n", agentID)
 	}
 	if len(inventory) != 0 {
 		sum := sha256.Sum256(inventory)
