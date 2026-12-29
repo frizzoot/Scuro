@@ -1,5 +1,7 @@
 # Changelog
 
+## v0.1.0-alpha.4 (in development)
+
 ## v0.1.0-alpha.3
 
 - `scuro net activity VM` shows the sites that a running VM reached and the ones that were
