@@ -2,6 +2,10 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- Packages include both Base and Workbench recipes. `scuro build -list -json`
+  discovers recipes and `scuro build -dry-run -json` reports a structured build
+  preview, including policy, compression and signing readiness.
+
 - Source image builds can compress EROFS with LZ4 or Zstandard when the signed
   guest kernel and host tools support the chosen format. Older and custom
   kernels continue to get uncompressed images.

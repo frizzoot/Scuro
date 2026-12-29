@@ -3,12 +3,15 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/imagebuild"
 )
@@ -20,6 +23,59 @@ func srcTree(t *testing.T) (root, kernel string) {
 	kernel = filepath.Join(root, "vmlinuz")
 	os.WriteFile(kernel, []byte("k"), 0o644)
 	return
+}
+
+func TestBuildListEmptyJSON(t *testing.T) {
+	root, _ := srcTree(t)
+	var out, errs bytes.Buffer
+	rc := buildCmd([]string{"-root", root, "-list", "-json"}, strings.NewReader(""), &out, &errs)
+	var reply struct {
+		Schema  int           `json:"schema_version"`
+		Recipes []buildRecipe `json:"recipes"`
+	}
+	if rc != 0 || errs.Len() != 0 || json.Unmarshal(out.Bytes(), &reply) != nil ||
+		reply.Schema != 1 || reply.Recipes == nil || len(reply.Recipes) != 0 {
+		t.Fatalf("expected an empty recipe array: exit %d, %s%s", rc, &out, &errs)
+	}
+}
+
+func TestBuildPreviewCompressionWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		requested, codec string
+		warnings         []string
+	}{
+		{"lz4", "lz4", []string{}},
+		{"zstd", "zstd", []string{}},
+		{"none", "none", []string{}},
+		{"zstd", "none", []string{"Using uncompressed EROFS because the selected kernel has no verified zstd support"}},
+	} {
+		t.Run(tc.requested+"/"+tc.codec, func(t *testing.T) {
+			p := buildPreview{Requested: tc.requested, Compression: tc.codec, Warnings: []string{}}
+			var out, errs bytes.Buffer
+			var result struct {
+				Warnings []string `json:"warnings"`
+			}
+			if err := p.write(&out, &errs); err != nil || errs.Len() != 0 || json.Unmarshal(out.Bytes(), &result) != nil ||
+				result.Warnings == nil || !slices.Equal(result.Warnings, tc.warnings) {
+				t.Fatalf("want warnings %q, got %s%s: %v", tc.warnings, &out, &errs, err)
+			}
+		})
+	}
+}
+
+func TestPackagedDefaultWorkloadMatchesSource(t *testing.T) {
+	root := "../.."
+	packaged, err := agent.LoadWorkload(filepath.Join(root, "images/base/workload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := agent.LoadWorkload(filepath.Join(root, imagebuild.MkosiDir, "mkosi.extra/etc/scuro/workload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(packaged, source) {
+		t.Fatal("Base workload differs from the default source workload")
+	}
 }
 
 func TestBuildDryRunFromFlags(t *testing.T) {
@@ -309,13 +365,20 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 		t.Fatalf("without a package: %d %s", rc, errs)
 	}
 
-	os.MkdirAll(filepath.Join(packageDir, "images/workbench"), 0o755)
-	for _, name := range []string{"spec.json", "workload.json", "policy.json"} {
-		data, err := os.ReadFile(filepath.Join(repo, "images/workbench", name))
-		if err != nil {
+	for _, recipe := range []string{"base", "workbench"} {
+		dir := filepath.Join(packageDir, "images", recipe)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		os.WriteFile(filepath.Join(packageDir, "images/workbench", name), data, 0o644)
+		for _, name := range []string{"spec.json", "workload.json", "policy.json"} {
+			data, err := os.ReadFile(filepath.Join(repo, "images", recipe, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	defaults, err := imagebuild.PackageDefaults(filepath.Join(repo, "images/mkosi/mkosi.conf"))
 	if err != nil {
@@ -335,10 +398,93 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 			t.Errorf("%q: %d %s", args, rc, errs)
 		}
 	}
-	if rc, _, errs := build("debian", "-dry-run"); rc != 1 || !strings.Contains(errs, "It has these: workbench") {
+	if rc, _, errs := build("debian", "-dry-run"); rc != 1 || !strings.Contains(errs, "It has these: base, workbench") {
 		t.Errorf("%d %s", rc, errs)
 	}
-	if names := completionResources("build-spec", completionState{}); !slices.Equal(names, []string{"workbench"}) {
+	if names := completionResources("build-spec", completionState{}); !slices.Equal(names, []string{"base", "workbench"}) {
 		t.Errorf("completion: %q", names)
+	}
+	call := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		rc := buildCmd(args, strings.NewReader(""), &out, &errb)
+		return rc, out.String(), errb.String()
+	}
+	rc, list, errs := call("-list", "-json")
+	var listing struct {
+		Schema  int           `json:"schema_version"`
+		Recipes []buildRecipe `json:"recipes"`
+	}
+	if rc != 0 || errs != "" || json.Unmarshal([]byte(list), &listing) != nil ||
+		listing.Schema != 1 || len(listing.Recipes) != 2 || listing.Recipes[0].Name != "base" || listing.Recipes[1].Name != "workbench" {
+		t.Fatalf("recipe list: %d %s %s", rc, list, errs)
+	}
+	rc, rows, errs := call("-list")
+	lines := strings.Split(strings.TrimRight(rows, "\n"), "\n")
+	if rc != 0 || errs != "" || len(lines) != len(listing.Recipes) {
+		t.Fatalf("unexpected text list: exit %d, %s%s", rc, rows, errs)
+	}
+	column := strings.Index(lines[0], listing.Recipes[0].Description)
+	for i, line := range lines {
+		if column == -1 || strings.Index(line, listing.Recipes[i].Description) != column {
+			t.Errorf("recipe descriptions are misaligned:\n%s", rows)
+		}
+	}
+	for _, recipe := range listing.Recipes {
+		rc, raw, errs := call(recipe.Name, "-dry-run", "-json", "-kernel", kernel, "-compress", "zstd", "-package", "curl")
+		var p struct {
+			Schema                                        int `json:"schema_version"`
+			Name, Backend, Release, Snapshot, Compression string
+			Available                                     bool  `json:"backend_available"`
+			Epoch                                         int64 `json:"source_date_epoch"`
+			Packages, Warnings                            []string
+			Kernel                                        previewKernel
+			Signing                                       previewSigning
+			Workload                                      previewWorkload
+			Policy                                        previewPolicy `json:"policy_preview"`
+		}
+		if rc != 0 || errs != "" || json.Unmarshal([]byte(raw), &p) != nil {
+			t.Fatalf("preview: %d %s %s", rc, raw, errs)
+		}
+		if p.Schema != 1 || p.Name != recipe.Name || p.Backend != "builder" || p.Available || p.Release != "trixie" ||
+			p.Snapshot == "" || p.Epoch <= 0 || slices.Contains(p.Packages, "ripgrep") != (recipe.Name == "workbench") ||
+			!slices.Contains(p.Packages, "curl") || p.Compression != "none" || p.Kernel.Kind != "custom" ||
+			p.Signing.KeyPresent || p.Signing.TrustedForName || p.Signing.EnrollHint == "" ||
+			p.Workload.UID != 1000 || p.Workload.GID != 1000 || len(p.Workload.Argv) == 0 ||
+			p.Policy.Action != "template" || p.Policy.Policy == nil ||
+			!slices.Contains(p.Warnings, "Using uncompressed EROFS because the selected kernel has no verified zstd support") {
+			t.Fatalf("wrong plan: %s", raw)
+		}
+	}
+	rc, raw, errs := call("-name", "custom", "-dry-run", "-json", "-kernel", kernel, "-no-policy")
+	if rc != 0 || !strings.Contains(raw, `"action": "none"`) || !strings.Contains(raw, `"uid": 1000`) {
+		t.Fatalf("preview with the packaged default workload: %d %s %s", rc, raw, errs)
+	}
+
+	policies := t.TempDir()
+	policyText, err := os.ReadFile(filepath.Join(packageDir, "images/base/policy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reuse := filepath.Join(policies, "base.json")
+	if err := os.WriteFile(reuse, policyText, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SCURO_POLICY_PATH", policies)
+	rc, raw, errs = call("base", "-dry-run", "-json", "-kernel", kernel)
+	if rc != 0 || !strings.Contains(raw, `"action": "reuse"`) || !strings.Contains(raw, reuse) || !json.Valid([]byte(raw)) {
+		t.Fatalf("preview with an existing policy: %d %s %s", rc, raw, errs)
+	}
+	for _, args := range [][]string{
+		{"-list", "-json", "base"}, {"-list", "-save"}, {"base", "-json"},
+		{"base", "-json", "-dry-run", "-i"}, {"base", "-json", "-dry-run", "-save"},
+		{"base", "-json", "-dry-run", "-download-only"},
+	} {
+		if rc, raw, errs := call(args...); rc != 1 || raw != "" || errs == "" {
+			t.Errorf("allowed %q: %d %s %s", args, rc, raw, errs)
+		}
+	}
+	entries, err := os.ReadDir(os.Getenv("XDG_CONFIG_HOME"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("preview wrote user config: %v, %v", entries, err)
 	}
 }

@@ -10,6 +10,32 @@ import (
 	"scuro/internal/kernelstore"
 )
 
+// KernelInfo describes the verified managed kernel used by this build.
+func (r *Resolved) KernelInfo() *kernelstore.Info {
+	if r.kernelInfo == nil {
+		return nil
+	}
+	info := *r.kernelInfo
+	info.EROFSZip = slices.Clone(info.EROFSZip)
+	return &info
+}
+
+func kernelAllowsCompression(target *kernelstore.Info, codec string) bool {
+	return target != nil && slices.Contains(target.EROFSZip, codec)
+}
+
+// PreviewCompression applies the signed-kernel check without running the
+// host tools. Assembly also checks the actual tool before enabling compression.
+func (r *Resolved) PreviewCompression(codec string) string {
+	if codec == "" {
+		codec = "lz4"
+	}
+	if kernelAllowsCompression(r.kernelInfo, codec) {
+		return codec
+	}
+	return "none"
+}
+
 func (b *Builder) erofsFlags(target *kernelstore.Info) ([]string, error) {
 	codec := b.Compression
 	var compressor string
@@ -22,7 +48,7 @@ func (b *Builder) erofsFlags(target *kernelstore.Info) ([]string, error) {
 	default:
 		return nil, errors.New("compression must be none, lz4 or zstd")
 	}
-	if compressor != "" && (target == nil || !slices.Contains(target.EROFSZip, codec)) {
+	if compressor != "" && !kernelAllowsCompression(target, codec) {
 		b.Log.note("Using uncompressed EROFS. The selected kernel has no verified %s support", codec)
 		compressor = ""
 	}
@@ -41,7 +67,7 @@ func (b *Builder) erofsFlags(target *kernelstore.Info) ([]string, error) {
 	// versions default to the host page size, which can be 16 KiB on ARM.
 	// Older versions without -b used a fixed 4 KiB block.
 	for line := range strings.SplitSeq(help.String(), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "-b# ") {
+		if optionToken(strings.TrimSpace(line)) == "-b#" {
 			flags = append(flags, "-b4096")
 			break
 		}
@@ -77,9 +103,16 @@ func hasEROFSCompressor(help, name string) bool {
 		if strings.HasPrefix(trimmed, "-") || trimmed == "" {
 			inOptions = false
 		}
-		if inOptions && trimmed == name {
+		if inOptions && optionToken(trimmed) == name {
 			return true
 		}
 	}
 	return false
+}
+
+func optionToken(line string) string {
+	if i := strings.IndexAny(line, " \t"); i >= 0 {
+		return line[:i]
+	}
+	return line
 }

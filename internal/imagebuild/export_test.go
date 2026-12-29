@@ -218,6 +218,13 @@ func TestExportInRealEROFS(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	help, err := exec.CommandContext(ctx, dump, "--help").CombinedOutput()
+	if !bytes.Contains(help, []byte("--cat")) {
+		if !bytes.Contains(help, []byte("--path")) {
+			t.Fatalf("dump.erofs help: %v %.512s", err, help)
+		}
+		t.Skip("host dump.erofs does not support --cat")
+	}
 	src := exportFixture(t)
 	controls := roottar.Controls{Agent: bytes.Repeat([]byte("host agent\n"), 8192), Workload: []byte("host workload")}
 	a, err := roottar.Prepare(ctx, t.TempDir(), func(ctx context.Context, w io.Writer) (error, error) {
@@ -252,8 +259,11 @@ func TestExportInRealEROFS(t *testing.T) {
 			}
 			for path, want := range map[string][]byte{"usr/lib/scuro/agent": controls.Agent, "etc/scuro/workload.json": controls.Workload, packageinventory.Path: a.Inventory()} {
 				out, err := exec.CommandContext(ctx, dump, "--cat", "--path=/"+path, raw).CombinedOutput()
-				if err != nil || !bytes.Equal(out, want) {
-					t.Fatalf("read %s: %v (got %d bytes, want %d)", path, err, len(out), len(want))
+				if err != nil {
+					t.Fatalf("read %s: %v: %.512s", path, err, out)
+				}
+				if !bytes.Equal(out, want) {
+					t.Fatalf("read %s: content differs (got %d bytes, want %d)", path, len(out), len(want))
 				}
 			}
 		})
