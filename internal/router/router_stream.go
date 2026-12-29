@@ -15,30 +15,47 @@ type closeWriter interface{ CloseWrite() error }
 
 // spliceBuffers keeps the buffers of streams that ended for new ones. The next
 // stream can belong to another VM, so putSpliceBuffer empties them first.
-var spliceBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+var spliceBuffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
 
-func getSpliceBuffer() *[32 << 10]byte { return spliceBuffers.Get().(*[32 << 10]byte) }
+func getSpliceBuffer() *[64 << 10]byte { return spliceBuffers.Get().(*[64 << 10]byte) }
 
-func putSpliceBuffer(b *[32 << 10]byte) {
+func putSpliceBuffer(b *[64 << 10]byte) {
 	clear(b[:])
 	spliceBuffers.Put(b)
+}
+
+func deadlineRefresh(idle time.Duration) time.Duration {
+	if idle <= 0 {
+		return 0
+	}
+	return min(time.Second, idle/4)
 }
 
 // splice copies both ways until both directions finish or the stream is
 // idle for longer than idle. EOF in one direction half-closes the other.
 func splice(a, b net.Conn, idle time.Duration) {
 	var wg sync.WaitGroup
+	refresh := deadlineRefresh(idle)
 	wg.Add(2)
 	cp := func(dst, src net.Conn) {
 		defer wg.Done()
 		data := getSpliceBuffer()
 		defer putSpliceBuffer(data)
 		buf := data[:]
+		var lastRead, lastWrite time.Time
 		for {
-			src.SetReadDeadline(time.Now().Add(idle))
+			now := time.Now()
+			if lastRead.IsZero() || now.Sub(lastRead) >= refresh {
+				src.SetReadDeadline(now.Add(idle))
+				lastRead = now
+			}
 			n, err := src.Read(buf)
 			if n > 0 {
-				dst.SetWriteDeadline(time.Now().Add(idle))
+				now = time.Now()
+				if lastWrite.IsZero() || now.Sub(lastWrite) >= refresh {
+					dst.SetWriteDeadline(now.Add(idle))
+					lastWrite = now
+				}
 				if _, werr := dst.Write(buf[:n]); werr != nil {
 					a.Close()
 					b.Close()
@@ -199,6 +216,7 @@ func spliceExec(host, guest net.Conn, idle time.Duration) {
 		outDone bool
 		drain   *time.Timer
 	)
+	refresh := deadlineRefresh(idle)
 	wg.Add(2)
 	// Guest to caller: the output and the exit status.
 	go func() {
@@ -218,11 +236,20 @@ func spliceExec(host, guest net.Conn, idle time.Duration) {
 		data := getSpliceBuffer()
 		defer putSpliceBuffer(data)
 		buf := data[:]
+		var lastRead, lastWrite time.Time
 		for {
-			guest.SetReadDeadline(time.Now().Add(idle))
+			now := time.Now()
+			if lastRead.IsZero() || now.Sub(lastRead) >= refresh {
+				guest.SetReadDeadline(now.Add(idle))
+				lastRead = now
+			}
 			n, err := guest.Read(buf)
 			if n > 0 {
-				host.SetWriteDeadline(time.Now().Add(idle))
+				now = time.Now()
+				if lastWrite.IsZero() || now.Sub(lastWrite) >= refresh {
+					host.SetWriteDeadline(now.Add(idle))
+					lastWrite = now
+				}
 				if _, werr := host.Write(buf[:n]); werr != nil {
 					closeBoth()
 					return
@@ -246,22 +273,31 @@ func spliceExec(host, guest net.Conn, idle time.Duration) {
 		data := getSpliceBuffer()
 		defer putSpliceBuffer(data)
 		buf := data[:]
+		var lastRead, lastWrite time.Time
 		for {
+			now := time.Now()
 			mu.Lock()
 			if outDone {
 				mu.Unlock()
 				return
 			}
-			host.SetReadDeadline(time.Now().Add(idle))
+			if lastRead.IsZero() || now.Sub(lastRead) >= refresh {
+				host.SetReadDeadline(now.Add(idle))
+				lastRead = now
+			}
 			mu.Unlock()
 			n, err := host.Read(buf)
 			if n > 0 {
+				now = time.Now()
 				mu.Lock()
 				if outDone {
 					mu.Unlock()
 					return
 				}
-				guest.SetWriteDeadline(time.Now().Add(idle))
+				if lastWrite.IsZero() || now.Sub(lastWrite) >= refresh {
+					guest.SetWriteDeadline(now.Add(idle))
+					lastWrite = now
+				}
 				mu.Unlock()
 				if _, werr := guest.Write(buf[:n]); werr != nil {
 					// The guest takes no more input; let its output finish.

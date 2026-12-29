@@ -326,7 +326,7 @@ func execWaitReason(err error) string {
 func waitExec(name, expected string, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
 	fail := func(reason string, err error) error { return &execWaitError{reason: reason, err: err} }
-	list, err := daemon.CallTimeout(app.DaemonSocket, helperipc.Request{Op: helperipc.OpList}, wait)
+	list, err := daemon.CallTimeout(app.DaemonSocket, helperipc.Request{Op: helperipc.OpList, SkipHealth: true}, wait)
 	if err != nil {
 		return fail(execWaitTimeout, err)
 	}
@@ -342,6 +342,7 @@ func waitExec(name, expected string, wait time.Duration) error {
 	}
 	req := helperipc.Request{Op: helperipc.OpExec, Name: name, ExpectedInstance: v.Instance, Exec: &proto.ExecRequest{Kind: proto.ExecCheck}}
 	last := "no agent reply"
+	delay := 50 * time.Millisecond
 	for time.Until(deadline) > 0 {
 		resp, err := daemon.CallTimeout(app.DaemonSocket, req, time.Until(deadline))
 		if err != nil {
@@ -362,7 +363,8 @@ func waitExec(name, expected string, wait time.Duration) error {
 		case resp.ExecCode == proto.CodeBadRequest || resp.ExecCode == proto.CodeDenied || strings.Contains(last, proto.MsgHostExecOff):
 			return fail(execWaitOff, fmt.Errorf("%s. Inspect scuro logs -n 20 %s", last, name))
 		}
-		time.Sleep(min(time.Second, time.Until(deadline)))
+		time.Sleep(min(delay, time.Until(deadline)))
+		delay = min(delay*2, time.Second)
 	}
 	return fail(execWaitTimeout, fmt.Errorf("%s did not accept guest commands within %s (%s). Inspect scuro logs -n 20 %s", name, wait, last, name))
 }

@@ -237,7 +237,7 @@ func (t *tree) inject(name string, data []byte, mode int64) {
 	t.files[name] = &entry{kind: tar.TypeReg, mode: mode, data: io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data)))}
 }
 
-func (t *tree) write(ctx context.Context, w io.Writer) error {
+func (t *tree) sortedNames() []string {
 	// Sort by path component, as filepath.WalkDir does for the OCI tree.
 	names := make([]string, 1, len(t.files))
 	names[0] = "."
@@ -247,8 +247,59 @@ func (t *tree) write(ctx context.Context, w io.Writer) error {
 		}
 	}
 	slices.Sort(names[1:])
+	return names
+}
+
+type discardCounter int64
+
+func (d *discardCounter) Write(p []byte) (int, error) {
+	*d += discardCounter(len(p))
+	return len(p), nil
+}
+
+// checkOutputSize computes the exact PAX tar byte size without reading file
+// payloads back from disk.
+func (t *tree) checkOutputSize(ctx context.Context, names []string, maxOutput int64) error {
+	first := make(map[*io.SectionReader]string)
+	var total int64
+	for _, key := range names {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := strings.ReplaceAll(key, "\x00", "/")
+		e := t.files[name]
+		h := &tar.Header{Name: name, Typeflag: e.kind, Linkname: e.link, Mode: e.mode, Uid: e.uid, Gid: e.gid}
+		if e.data != nil {
+			if prev, ok := first[e.data]; ok {
+				h.Typeflag, h.Linkname = tar.TypeLink, prev
+			} else {
+				first[e.data] = name
+				h.Typeflag, h.Linkname, h.Size = tar.TypeReg, "", e.data.Size()
+			}
+		}
+		var hdrBytes discardCounter
+		tw := tar.NewWriter(&hdrBytes)
+		if err := WriteHeader(tw, h); err != nil {
+			return err
+		}
+		total += int64(hdrBytes)
+		if h.Typeflag == tar.TypeReg && h.Size > 0 {
+			total += (h.Size + 511) &^ 511
+		}
+		if total > maxOutput {
+			return errors.New("root output exceeds byte limit")
+		}
+	}
+	if total+1024 > maxOutput {
+		return errors.New("root output exceeds byte limit")
+	}
+	return nil
+}
+
+func (t *tree) write(ctx context.Context, names []string, w io.Writer) error {
 	first := make(map[*io.SectionReader]string)
 	tw := tar.NewWriter(w)
+	buf := make([]byte, 256<<10)
 	for _, key := range names {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -268,7 +319,7 @@ func (t *tree) write(ctx context.Context, w io.Writer) error {
 			return err
 		}
 		if h.Typeflag == tar.TypeReg {
-			if _, err := io.CopyN(tw, e.data, h.Size); err != nil {
+			if _, err := io.CopyBuffer(tw, io.NewSectionReader(e.data, 0, h.Size), buf); err != nil {
 				return err
 			}
 		}

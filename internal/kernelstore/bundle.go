@@ -256,11 +256,16 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 	if err := m.validate(kind); err != nil {
 		return nil, err
 	}
-	kernelHash, err := hashFile(filepath.Join(dir, "vmlinuz"), maxKernel)
+	f, err := regular(filepath.Join(dir, "vmlinuz"), maxKernel)
 	if err != nil {
 		return nil, err
 	}
-	if kernelHash != m.KernelSHA256 {
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != m.KernelSHA256 {
 		return nil, errors.New("kernel: vmlinuz differs from signed release")
 	}
 	config, err := readFile(filepath.Join(dir, "config"), sizes["config"])
@@ -273,12 +278,7 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 	if err := checkConfig(kind, config); err != nil {
 		return nil, err
 	}
-	f, err := regular(filepath.Join(dir, "vmlinuz"), maxKernel)
-	if err != nil {
-		return nil, err
-	}
 	version, arch, err := identify(f, false)
-	f.Close()
 	if err != nil {
 		return nil, err
 	}
@@ -354,6 +354,145 @@ func Unpack(input io.Reader, dir string) error {
 		return errors.New("kernel: unexpected bundle trailer")
 	}
 	return nil
+}
+
+// maxMemKernel caps in-memory kernel verification during read-only bundle
+// inspection; larger valid kernels spill to an unlinked temp file without fsync.
+const maxMemKernel = 64 << 20
+
+// verifyStream validates a signed kernel tar bundle directly from input without
+// writing or fsyncing staging files on disk for normal kernel sizes.
+func verifyStream(input io.Reader, kind string, keys []imagesig.PublicKey) (*Info, error) {
+	if !Kind(kind) {
+		return nil, errors.New("kernel: expected cpu or gpu")
+	}
+	limited := &io.LimitedReader{R: input, N: maxKernel + (4 << 20)}
+	tr := tar.NewReader(limited)
+	seen := map[string]bool{}
+	small := map[string][]byte{}
+	var (
+		kernelReader io.ReaderAt
+		kernelHash   string
+		spill        *os.File
+	)
+	defer func() {
+		if spill != nil {
+			spill.Close()
+		}
+	}()
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		limit, ok := sizes[header.Name]
+		if !ok || seen[header.Name] || header.Typeflag != tar.TypeReg || header.Size <= 0 || header.Size > limit {
+			return nil, errors.New("kernel: invalid bundle entry")
+		}
+		seen[header.Name] = true
+		if header.Name == "vmlinuz" {
+			if header.Size <= maxMemKernel {
+				buf := make([]byte, header.Size)
+				if _, err := io.ReadFull(tr, buf); err != nil {
+					return nil, err
+				}
+				kernelHash = sum(buf)
+				kernelReader = bytes.NewReader(buf)
+			} else {
+				f, err := os.CreateTemp("", "scuro-kernel-check.")
+				if err != nil {
+					return nil, err
+				}
+				_ = os.Remove(f.Name())
+				spill = f
+				h := sha256.New()
+				if _, err := io.Copy(io.MultiWriter(f, h), tr); err != nil {
+					return nil, err
+				}
+				kernelHash = hex.EncodeToString(h.Sum(nil))
+				kernelReader = f
+			}
+			continue
+		}
+		b, err := io.ReadAll(io.LimitReader(tr, limit+1))
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(b)) > limit {
+			return nil, errors.New("kernel: invalid bundle entry")
+		}
+		small[header.Name] = b
+	}
+	if limited.N == 0 {
+		return nil, errors.New("kernel: bundle exceeds size limit")
+	}
+	for _, name := range []string{"manifest.json", "manifest.sig", "vmlinuz", "config"} {
+		if !seen[name] {
+			return nil, fmt.Errorf("kernel: bundle lacks %s", name)
+		}
+	}
+	tail, err := io.ReadAll(io.LimitReader(limited, 65537))
+	if err != nil {
+		return nil, err
+	}
+	if len(tail) > 65536 || len(bytes.Trim(tail, "\x00")) != 0 {
+		return nil, errors.New("kernel: unexpected bundle trailer")
+	}
+	wantCount := 4
+	if kind == "gpu" {
+		wantCount = 5
+	}
+	if len(seen) != wantCount {
+		return nil, errors.New("kernel: unexpected bundle artifacts")
+	}
+	data, sig := small["manifest.json"], small["manifest.sig"]
+	id, err := imagesig.VerifyKernel(keys, kind, data, sig)
+	if err != nil {
+		return nil, fmt.Errorf("kernel signature: %w", err)
+	}
+	var m Manifest
+	if err := strictjson.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	if err := m.validate(kind); err != nil {
+		return nil, err
+	}
+	if kernelHash != m.KernelSHA256 {
+		return nil, errors.New("kernel: vmlinuz differs from signed release")
+	}
+	config := small["config"]
+	if sum(config) != m.ConfigSHA256 {
+		return nil, errors.New("kernel: config differs from signed release")
+	}
+	if err := checkConfig(kind, config); err != nil {
+		return nil, err
+	}
+	version, arch, err := identify(kernelReader, false)
+	if err != nil {
+		return nil, err
+	}
+	if version != m.Version {
+		return nil, errors.New("kernel: boot version differs from signed release")
+	}
+	if arch != m.Architecture {
+		return nil, errors.New("kernel: architecture differs from signed release")
+	}
+	if err := checkConfigVersion(config, version, arch); err != nil {
+		return nil, err
+	}
+	if kind == "gpu" {
+		cert := small["module-signing.x509"]
+		if _, err := x509.ParseCertificate(cert); err != nil {
+			return nil, errors.New("kernel: module certificate must contain only a DER public certificate")
+		}
+		if sum(cert) != m.ModuleCertSHA256 {
+			return nil, errors.New("kernel: module signing certificate differs")
+		}
+	}
+	return &Info{Manifest: m, Digest: sum(data), KeyID: id, EROFSZip: erofsZip(config)}, nil
 }
 
 // Pack snapshots a local build before signing. It neither creates a signing key

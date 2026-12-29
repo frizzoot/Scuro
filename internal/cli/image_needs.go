@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"scuro/internal/app"
-	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/term"
@@ -22,19 +21,17 @@ func hostLogin(p *policy.Policy) bool {
 // its sources later, can be right to leave them out. An unreadable image list
 // warns about nothing.
 func warnMissingSources(w io.Writer, image string, p *policy.Policy) {
-	resp, err := daemon.Call(app.DaemonSocket, helperipc.Request{Op: helperipc.OpImages})
-	if err != nil || resp.Error != "" {
+	im, ok := lookupImage(image)
+	if !ok {
 		return
 	}
-	for _, im := range resp.Images {
-		if im.Name != image {
-			continue
+	warnMissingSourcesFor(w, im, p)
+}
+
+func warnMissingSourcesFor(w io.Writer, im helperipc.ImageInfo, p *policy.Policy) {
+	for _, host := range im.NeedsSources {
+		if !app.CoversSource(p, host) {
+			term.UIWarn(w, "The policy does not reach %s on port 443. The %s image installs from it on its first start", host, im.Name)
 		}
-		for _, host := range im.NeedsSources {
-			if !app.CoversSource(p, host) {
-				term.UIWarn(w, "The policy does not reach %s on port 443. The %s image installs from it on its first start", host, image)
-			}
-		}
-		return
 	}
 }

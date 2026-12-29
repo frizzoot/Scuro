@@ -46,7 +46,7 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 	if boot != nil {
 		img, err = s.loadVaultBootImage(req.Image, boot.ManifestDigest, keys)
 	} else {
-		img, err = LoadImage(s.cfg.ImagesDir, req.Image, s.cfg.requireRoot(), keys)
+		img, err = s.loadImage(req.Image, keys)
 	}
 	if err != nil {
 		return plan, err
@@ -81,7 +81,7 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 	}
 	plan = helperipc.StartPlan{
 		Name: p.Name, Image: req.Image, Release: img.Release,
-		Kernel: kernelVersion(img.Kernel), KernelSHA256: img.KernelSHA256,
+		Kernel: s.kernelVersion(img.Kernel), KernelSHA256: img.KernelSHA256,
 		VaultMiB: p.Resources.VaultMiB, ExistingVaultMiB: existingVault,
 	}
 	if img.Disk != nil {

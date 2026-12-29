@@ -24,36 +24,37 @@ import (
 	"scuro/internal/vsock"
 )
 
+// lookupImage looks up one installed image from the daemon's image list.
+func lookupImage(name string) (helperipc.ImageInfo, bool) {
+	resp, err := daemon.Call(app.DaemonSocket, helperipc.Request{Op: helperipc.OpImages})
+	if err != nil || resp.Error != "" {
+		return helperipc.ImageInfo{}, false
+	}
+	for _, im := range resp.Images {
+		if im.Name == name {
+			return im, true
+		}
+	}
+	return helperipc.ImageInfo{}, false
+}
+
 // imageNeedsLogin reports whether an installed image makes a login account
 // from the starting user's SSH keys on its first start (the Debian machine).
 // An image the daemon cannot describe is left to the start itself.
 func imageNeedsLogin(name string) bool {
-	resp, err := daemon.Call(app.DaemonSocket, helperipc.Request{Op: helperipc.OpImages})
-	if err != nil || resp.Error != "" {
-		return false
-	}
-	for _, im := range resp.Images {
-		if im.Name == name {
-			return im.NeedsLogin
-		}
-	}
-	return false
+	im, ok := lookupImage(name)
+	return ok && im.NeedsLogin
 }
 
 // imageBootOf reads how the installed image name boots: "disk" for an
 // imported OS disk, "" for a Scuro image. known is false when the image list
 // cannot be read or does not hold the image.
 func imageBootOf(name string) (boot string, known bool) {
-	resp, err := daemon.Call(app.DaemonSocket, helperipc.Request{Op: helperipc.OpImages})
-	if err != nil || resp.Error != "" {
+	im, ok := lookupImage(name)
+	if !ok {
 		return "", false
 	}
-	for _, im := range resp.Images {
-		if im.Name == name {
-			return im.Boot, true
-		}
-	}
-	return "", false
+	return im.Boot, true
 }
 
 func callDaemon(req helperipc.Request, verbose bool, stdout, stderr io.Writer) int {

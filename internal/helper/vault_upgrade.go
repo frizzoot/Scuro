@@ -257,7 +257,7 @@ func (s *Server) recordMovedVaults() {
 // sealed to: the installed image when it still is that build, otherwise the
 // copy the helper kept when the VM last ran it.
 func (s *Server) loadVaultBootImage(image, digest string, keys []imagesig.PublicKey) (*Image, error) {
-	img, err := LoadImage(s.cfg.ImagesDir, image, s.cfg.requireRoot(), keys)
+	img, err := s.loadImage(image, keys)
 	if err == nil && img.ManifestDigest == digest {
 		return img, nil
 	}

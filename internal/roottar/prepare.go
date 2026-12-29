@@ -41,14 +41,39 @@ func DefaultLimits() Limits {
 
 // Archive is ready for mkfs.erofs. Close it after the last use.
 type Archive struct {
-	file      *os.File
-	inventory []byte
+	tree      tree
+	names     []string
+	maxOutput int64
 }
 
-func (a *Archive) Close() error      { return a.file.Close() }
-func (a *Archive) Inventory() []byte { return bytes.Clone(a.inventory) }
+func (a *Archive) Close() error      { return a.tree.data.Close() }
+func (a *Archive) Inventory() []byte { return bytes.Clone(a.tree.inventory) }
 func (a *Archive) WriteTo(w io.Writer) (int64, error) {
-	return io.Copy(w, io.NewSectionReader(a.file, 0, 1<<63-1))
+	cw := &countingWriter{w: w, left: a.maxOutput}
+	bw := bufio.NewWriterSize(cw, 256<<10)
+	if err := a.tree.write(context.Background(), a.names, bw); err != nil {
+		return cw.n, err
+	}
+	if err := bw.Flush(); err != nil {
+		return cw.n, err
+	}
+	return cw.n, nil
+}
+
+type countingWriter struct {
+	w    io.Writer
+	n    int64
+	left int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > c.left {
+		return 0, errors.New("root output exceeds byte limit")
+	}
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	c.left -= int64(n)
+	return n, err
 }
 
 func scratch(dir string) (*os.File, error) {
@@ -82,23 +107,21 @@ func Prepare(ctx context.Context, dir string, export Export, controls Controls, 
 	if err != nil {
 		return nil, err
 	}
-	defer data.Close()
 	t := tree{files: make(map[string]*entry), data: data, lim: lim}
 	if err := t.receive(ctx, export); err != nil {
+		data.Close()
 		return nil, err
 	}
 	if err := t.finish(controls); err != nil {
+		data.Close()
 		return nil, err
 	}
-	out, err := scratch(dir)
-	if err != nil {
+	names := t.sortedNames()
+	if err := t.checkOutputSize(ctx, names, lim.MaxOutputBytes); err != nil {
+		data.Close()
 		return nil, err
 	}
-	if err := t.write(ctx, &limitedWriter{ctx, out, lim.MaxOutputBytes}); err != nil {
-		out.Close()
-		return nil, err
-	}
-	return &Archive{out, t.inventory}, nil
+	return &Archive{tree: t, names: names, maxOutput: lim.MaxOutputBytes}, nil
 }
 
 func (t *tree) receive(ctx context.Context, export Export) error {
@@ -151,26 +174,8 @@ func (r *limitedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-type limitedWriter struct {
-	ctx  context.Context
-	w    io.Writer
-	left int64
-}
-
-func (w *limitedWriter) Write(p []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if int64(len(p)) > w.left {
-		return 0, errors.New("root output exceeds byte limit")
-	}
-	n, err := w.w.Write(p)
-	w.left -= int64(n)
-	return n, err
-}
-
 func (t *tree) decode(src io.Reader) error {
-	wire := bufio.NewReader(src)
+	wire := bufio.NewReaderSize(src, 256<<10)
 	magic, err := wire.Peek(2)
 	if err != nil {
 		return err

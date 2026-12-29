@@ -235,16 +235,31 @@ func (d *Daemon) cleanStop(name string, info helperipc.VMInfo, timeout time.Dura
 	if shutdownErr != nil {
 		return "could not ask the VM to stop: " + shutdownErr.Error()
 	}
+	if !d.waitHelperStop(name, timeout) {
+		return fmt.Sprintf("%s did not power off within %s", name, timeout)
+	}
+	return ""
+}
+
+// waitHelperStop polls the helper until name is no longer running or timeout
+// expires, starting fast and backing off up to stopPoll.
+func (d *Daemon) waitHelperStop(name string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
+	delay := min(25*time.Millisecond, stopPoll)
+	if delay <= 0 {
+		delay = stopPoll
+	}
 	for {
 		_, running, err := d.helperVM(name)
 		if err == nil && !running {
-			return ""
+			return true
 		}
-		if time.Now().After(deadline) {
-			return fmt.Sprintf("%s did not power off within %s", name, timeout)
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return false
 		}
-		time.Sleep(stopPoll)
+		time.Sleep(min(delay, rem))
+		delay = min(delay*2, stopPoll)
 	}
 }
 
@@ -274,17 +289,10 @@ func (d *Daemon) powerdownStop(name string, info helperipc.VMInfo, timeout time.
 	if err != nil {
 		return "could not press the power button: " + err.Error()
 	}
-	deadline := time.Now().Add(timeout)
-	for {
-		_, running, err := d.helperVM(name)
-		if err == nil && !running {
-			return ""
-		}
-		if time.Now().After(deadline) {
-			return fmt.Sprintf("%s did not power off within %s (it may ignore the power button)", name, timeout)
-		}
-		time.Sleep(stopPoll)
+	if !d.waitHelperStop(name, timeout) {
+		return fmt.Sprintf("%s did not power off within %s (it may ignore the power button)", name, timeout)
 	}
+	return ""
 }
 
 // dropForgotten forgets name if it was started with -rm. Call with d.mu held.
@@ -346,6 +354,12 @@ func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys [
 	if secure {
 		hreq.TrustKey = chansec.EncodePin(d.ID.Public)
 	}
+	d.startActive.Add(1)
+	d.startSeq.Add(1)
+	defer func() {
+		d.startSeq.Add(1)
+		d.startActive.Add(-1)
+	}()
 	resp, err := d.Helper.Do(hreq)
 	if err != nil {
 		return fail(err)

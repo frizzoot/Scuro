@@ -3,6 +3,7 @@ package chansec
 import (
 	"bytes"
 	"crypto"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -190,11 +191,14 @@ func (k *RouterKey) Sign(msg []byte) ([]byte, error) {
 	if err := CheckSignInput(msg); err != nil {
 		return nil, err
 	}
-	s, err := newBufSigner(k.key)
+	if k.key.Len() != channelkey.SeedSize {
+		return nil, errors.New("chansec: the key was destroyed")
+	}
+	priv, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), k.key.Bytes())
 	if err != nil {
 		return nil, err
 	}
-	return s.Sign(nil, msg, nil)
+	return priv.Sign(nil, msg, nil)
 }
 
 // remoteSigner is a crypto.Signer whose private key is somewhere else.

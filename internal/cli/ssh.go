@@ -438,16 +438,18 @@ func waitForSSH(name, instance string, port int, limit time.Duration, stderr io.
 	uiProgress(stderr, "Waiting up to %s for SSH on %s (port %d)", limit.Round(time.Second), name, port)
 	uiProgress(stderr, "%s", cancelHint)
 	deadline := time.Now().Add(limit)
+	delay := 200 * time.Millisecond
 	last := ""
 	for time.Now().Before(deadline) {
-		time.Sleep(3 * time.Second)
+		time.Sleep(min(delay, time.Until(deadline)))
+		delay = min(delay*2, 3*time.Second)
 		if _, err = sshBanner(name, instance, port); err == nil {
 			return true
 		} else if !sshIsStarting(err) {
 			sshWaitFailed(name, err, stderr)
 			return false
 		}
-		resp, cerr := daemon.Call(app.DaemonSocket, helperipc.Request{Op: helperipc.OpList})
+		resp, cerr := daemon.Call(app.DaemonSocket, helperipc.Request{Op: helperipc.OpList, SkipHealth: true})
 		if cerr != nil {
 			app.DaemonUnreachable(stderr, cerr)
 			return false

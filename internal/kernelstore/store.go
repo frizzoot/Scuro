@@ -480,7 +480,7 @@ type UpdatePlan struct {
 }
 
 // Preview verifies a bundle and its install eligibility without writing the
-// configured store. Only this call's private temporary extraction is created.
+// configured store.
 func (s *Store) Preview(kind string, input io.Reader) (*UpdatePlan, error) {
 	if !Kind(kind) {
 		return nil, errors.New("kernel: expected cpu or gpu")
@@ -489,24 +489,11 @@ func (s *Store) Preview(kind string, input io.Reader) (*UpdatePlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "scuro-kernel-preview.")
+	next, err := verifyStream(input, kind, keys)
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
-	if err := Unpack(input, tmp); err != nil {
-		return nil, err
-	}
-	next, err := Verify(tmp, kind, keys)
-	if err != nil {
-		return nil, err
-	}
-	plan, err := s.checkRelease(kind, next, keys)
-	if err != nil {
-		return nil, err
-	}
-	next.Path = "" // the temporary extraction is not an installed generation
-	return plan, nil
+	return s.checkRelease(kind, next, keys)
 }
 
 // ReadBundle verifies a signed kernel bundle against the trusted publishers of
@@ -520,20 +507,7 @@ func (s *Store) ReadBundle(kind string, input io.Reader) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "scuro-kernel-bundle.")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmp)
-	if err := Unpack(input, tmp); err != nil {
-		return nil, err
-	}
-	info, err := Verify(tmp, kind, keys)
-	if err != nil {
-		return nil, err
-	}
-	info.Path = ""
-	return info, nil
+	return verifyStream(input, kind, keys)
 }
 
 // CheckHost refuses a kernel for computers of another architecture than this

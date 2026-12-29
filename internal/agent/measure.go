@@ -44,6 +44,30 @@ type Measurer struct {
 	AKPub       []byte // the attestation key's public area, pinned by the router
 	events      []tpm.Event
 	vaultEvents []tpm.Event // what MeasureVault extended this boot
+	agentSum    string
+	workSum     string
+}
+
+// binaryDigests hashes the agent binary and workload file once per boot; both
+// live on the immutable dm-verity root filesystem.
+func (m *Measurer) binaryDigests() (string, string, error) {
+	m.mu.Lock()
+	a, w := m.agentSum, m.workSum
+	m.mu.Unlock()
+	if a != "" && w != "" {
+		return a, w, nil
+	}
+	var err error
+	if a, err = digest.FileHex("/proc/self/exe"); err != nil {
+		return "", "", err
+	}
+	if w, err = digest.FileHex(WorkloadPath); err != nil {
+		return "", "", err
+	}
+	m.mu.Lock()
+	m.agentSum, m.workSum = a, w
+	m.mu.Unlock()
+	return a, w, nil
 }
 
 // NewMeasurer makes the attestation key on t.
@@ -92,11 +116,7 @@ func (m *Measurer) MeasureBoot(cmdline string) error {
 	if m == nil {
 		return nil
 	}
-	agentSum, err := digest.FileHex("/proc/self/exe")
-	if err != nil {
-		return err
-	}
-	workSum, err := digest.FileHex(WorkloadPath)
+	agentSum, workSum, err := m.binaryDigests()
 	if err != nil {
 		return err
 	}

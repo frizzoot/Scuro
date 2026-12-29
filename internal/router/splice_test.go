@@ -12,7 +12,7 @@ func TestSpliceBuffersAreEmpty(t *testing.T) {
 	b := getSpliceBuffer()
 	copy(b[100:], "secret")
 	putSpliceBuffer(b)
-	if *b != [32 << 10]byte{} {
+	if *b != [64 << 10]byte{} {
 		t.Fatal("a buffer went back with data in it")
 	}
 }

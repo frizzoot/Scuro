@@ -214,13 +214,20 @@ func serveSome(l net.Listener, limit int, h func(net.Conn)) error {
 
 type closeWriter interface{ CloseWrite() error }
 
+var pipeBuffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
+
 // pipe copies both ways with half-close; it returns when both sides finish.
 func pipe(a, b net.Conn) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 	cp := func(dst, src net.Conn) {
 		defer wg.Done()
-		io.Copy(dst, src)
+		buf := pipeBuffers.Get().(*[64 << 10]byte)
+		defer func() {
+			clear(buf[:])
+			pipeBuffers.Put(buf)
+		}()
+		io.CopyBuffer(dst, src, buf[:])
 		if cw, ok := dst.(closeWriter); ok {
 			cw.CloseWrite()
 		} else {

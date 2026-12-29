@@ -358,6 +358,9 @@ type Request struct {
 	Label string `json:"label,omitempty"`
 	// List: include saved VMs that are stopped.
 	All bool `json:"all,omitempty"`
+	// List: skip per-VM guest agent health probes for internal callers that
+	// only inspect inventory/state metadata.
+	SkipHealth bool `json:"skip_health,omitempty"`
 	// Start: forget the VM when it stops instead of saving it
 	// (scuro create -start -forget-on-stop).
 	Forget bool `json:"forget,omitempty"`

@@ -202,7 +202,11 @@ type Server struct {
 
 	// diskOK remembers imported disks already checked against their signed
 	// hash (see verifyDisk). Guarded by mu.
-	diskOK        map[string]verifiedDisk
+	diskOK map[string]verifiedDisk
+	// kernelOK remembers SHA-256 and version of immutable root-owned kernel
+	// files keyed by file identity (dev, ino, size, mtime, ctime).
+	kernelOKMu    sync.Mutex
+	kernelOK      map[string]verifiedKernel
 	offlineVaults map[string]bool // immutable after startup ownership scan
 	vaultBusy     map[string]bool // stopped vault operations, guarded by mu
 	vaultRestorer map[string]int  // owner of each restore in vaultBusy, guarded by mu

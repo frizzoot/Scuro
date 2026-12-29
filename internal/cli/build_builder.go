@@ -95,26 +95,11 @@ chmod 0755 "$root" "$root/etc" "$root/usr" "$root/usr/lib"
 
 const builderExportScript = `set -u
 root=/var/tmp/scuro-build/rootfs
-status_dir=/var/tmp/scuro-build/status
-rm -rf "$status_dir"
-mkdir -m 0700 -p "$status_dir"
-(
-	tar --format=pax --numeric-owner --one-file-system \
-		--no-xattrs --no-acls --no-selinux \
-		-C "$root" -cf - .
-	printf '%d\n' "$?" > "$status_dir/tar"
-) | (
-	gzip -1
-	printf '%d\n' "$?" > "$status_dir/gzip"
-)
-p=$(cat "$status_dir/tar" 2>/dev/null || echo 1)
-c=$(cat "$status_dir/gzip" 2>/dev/null || echo 1)
-if [ "$p" -ne 0 ] && [ "$c" -ne 0 ]; then
-	exit 43
-elif [ "$p" -ne 0 ]; then
+tar --format=pax --numeric-owner --one-file-system \
+	--no-xattrs --no-acls --no-selinux \
+	-C "$root" -cf - .
+if [ "$?" -ne 0 ]; then
 	exit 41
-elif [ "$c" -ne 0 ]; then
-	exit 42
 fi
 exit 0
 `

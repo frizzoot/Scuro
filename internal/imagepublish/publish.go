@@ -255,6 +255,7 @@ func copyBundle(input io.Reader, dir string) error {
 	limits := map[string]int64{"manifest.json": 64 << 10, "manifest.sig": imagesig.MaxSignatureFile, "vmlinuz": 512 << 20, "root.raw": 64 << 30}
 	seen := map[string]bool{}
 	tr := tar.NewReader(input)
+	buf := make([]byte, 256<<10)
 	for {
 		h, e := tr.Next()
 		if e == io.EOF {
@@ -272,7 +273,10 @@ func copyBundle(input io.Reader, dir string) error {
 		if e != nil {
 			return e
 		}
-		_, e = io.CopyN(f, tr, h.Size)
+		n, e := io.CopyBuffer(f, io.LimitReader(tr, h.Size), buf)
+		if e == nil && n != h.Size {
+			e = io.ErrUnexpectedEOF
+		}
 		if e == nil {
 			e = f.Chmod(0o644)
 		}

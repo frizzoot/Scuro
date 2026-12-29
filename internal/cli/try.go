@@ -212,8 +212,8 @@ func tryCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// the copy goes when the VM stops and nothing stays under the random
 	// name. When the image list cannot be read, it asks too: the field is
 	// harmless for a Scuro image.
-	boot, bootKnown := imageBootOf(t.image)
-	imported := boot == "disk"
+	imgInfo, bootKnown := lookupImage(t.image)
+	imported := bootKnown && imgInfo.Boot == "disk"
 	if (imported || !bootKnown) && p.Boot.Kernel == "" && p.Boot.Disk != policy.DiskEphemeral {
 		if text, err = policy.SetBootDisk(text, policy.DiskEphemeral); err == nil {
 			p, err = policy.Parse(text)
@@ -238,12 +238,14 @@ func tryCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	keys := app.LoginKeys()
-	if len(keys) == 0 && ssh && imageNeedsLogin(t.image) {
+	if len(keys) == 0 && ssh && bootKnown && imgInfo.NeedsLogin {
 		term.UIErr(stderr, "The "+t.image+" image takes an SSH key for login, and there is none in ~/.ssh",
 			"Make one, then run the same command again: ssh-keygen -t ed25519")
 		return 1
 	}
-	warnMissingSources(stderr, t.image, p)
+	if bootKnown {
+		warnMissingSourcesFor(stderr, imgInfo, p)
+	}
 
 	interrupts, stopSignals := tryInterrupts()
 	defer stopSignals()
@@ -871,7 +873,7 @@ func (j *tryJob) stop() error {
 // nothing. A stopped saved VM is listed without an instance, so stopped
 // reports a stopped definition under the name.
 func (j *tryJob) listed() (stopped, ours bool, err error) {
-	r, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpList, All: true})
+	r, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpList, All: true, SkipHealth: true})
 	if err != nil {
 		return false, false, fmt.Errorf("cannot read the VM list: %w", err)
 	}

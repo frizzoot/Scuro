@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"scuro/internal/buildinfo"
@@ -147,24 +148,42 @@ func ReadReport(d ReportDeps) (*ReportData, error) {
 		}
 		return resp
 	}
+	// Overlap host-local reads (forwards, firewall, policy files) with the
+	// remaining daemon RPCs while keeping d.Be single-threaded for test fakes.
+	var (
+		wg        sync.WaitGroup
+		fwds      []ForwardRow
+		fwdsErr   error
+		fw        *firewall.Settings
+		fwErr     error
+		pols      []PolFile
+		polIssues []string
+	)
+	wg.Add(3)
+	go func() { defer wg.Done(); fwds, fwdsErr = d.Forwards() }()
+	go func() { defer wg.Done(); fw, fwErr = d.Firewall() }()
+	go func() { defer wg.Done(); pols, polIssues = d.Policies() }()
+
 	r.Net = get("Routes and host access", helperipc.Request{Op: helperipc.OpNetwork}, "Routes", "Host Access").Net
 	r.Secrets = get("Secrets", helperipc.Request{Op: helperipc.OpSecretListTyped}, "Secrets").TypedSecrets
 	r.Limits = get("Limits", helperipc.Request{Op: helperipc.OpLimits}).Limits
-	if r.Forwards, err = d.Forwards(); OnlyAddressesMissing(err) {
-		r.Missing = append(r.Missing, "Forward addresses not included: "+term.ErrText(errors.Unwrap(err)))
-	} else if err != nil {
-		r.Missing = append(r.Missing, "Forwards not included: "+term.ErrText(err))
-		r.unread(term.ErrText(err), "Forwards")
+	wg.Wait()
+	r.Forwards = fwds
+	if OnlyAddressesMissing(fwdsErr) {
+		r.Missing = append(r.Missing, "Forward addresses not included: "+term.ErrText(errors.Unwrap(fwdsErr)))
+	} else if fwdsErr != nil {
+		r.Missing = append(r.Missing, "Forwards not included: "+term.ErrText(fwdsErr))
+		r.unread(term.ErrText(fwdsErr), "Forwards")
 	}
-	if r.Firewall, err = d.Firewall(); err != nil && !FwUnset(err) {
-		r.Missing = append(r.Missing, "Firewall settings not included: "+term.ErrText(err))
-		r.unread(term.ErrText(err), "Host Access")
+	r.Firewall = fw
+	if fwErr != nil && !FwUnset(fwErr) {
+		r.Missing = append(r.Missing, "Firewall settings not included: "+term.ErrText(fwErr))
+		r.unread(term.ErrText(fwErr), "Host Access")
 	}
-	var issues []string
-	r.Policies, issues = d.Policies()
-	if len(issues) > 0 {
-		r.Missing = append(r.Missing, "Policies not all included: "+strings.Join(issues, ". "))
-		r.unread(strings.Join(issues, ". "), "Policies")
+	r.Policies = pols
+	if len(polIssues) > 0 {
+		r.Missing = append(r.Missing, "Policies not all included: "+strings.Join(polIssues, ". "))
+		r.unread(strings.Join(polIssues, ". "), "Policies")
 	}
 	ReadBuilds(r, d)
 	return r, nil

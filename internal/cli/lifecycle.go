@@ -545,9 +545,11 @@ var settleStart = func(v helperipc.VMInfo) helperipc.VMInfo {
 		return v.Channel == "waiting" || v.TPM == helperipc.TPMWaiting
 	}
 	deadline := time.Now().Add(3 * time.Second)
+	delay := 50 * time.Millisecond
 	for pending(v) && time.Now().Before(deadline) {
-		time.Sleep(300 * time.Millisecond)
-		resp, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpList})
+		time.Sleep(min(delay, time.Until(deadline)))
+		delay = min(delay*2, 300*time.Millisecond)
+		resp, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpList, SkipHealth: true})
 		if err != nil || resp.Error != "" {
 			break
 		}
