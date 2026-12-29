@@ -113,7 +113,13 @@ func distribution(root *os.Root, inv *Inventory) error {
 	if err != nil || !st.Mode().IsRegular() {
 		return errors.New("inventory: invalid os-release file")
 	}
-	data, err := io.ReadAll(io.LimitReader(file, 65537))
+	return ParseOSRelease(file, inv)
+}
+
+// ParseOSRelease populates distribution, release, and codename on inv from a
+// bounded os-release stream without opening host paths or executing code.
+func ParseOSRelease(r io.Reader, inv *Inventory) error {
+	data, err := io.ReadAll(io.LimitReader(r, 65537))
 	if err != nil {
 		return err
 	}

@@ -15,15 +15,19 @@ mount list and write the same PAX metadata for Scuro's files.
 - Use relative UTF-8 names. One leading `./` and a directory's trailing
   slash are allowed. Supply each directory once. Entry order does not
   matter. The host adds missing mount points and control directories.
-- Use regular files, directories, relative symlinks and hardlinks to
-  regular files with identical ownership and mode. A relative symlink may
-  start with parent steps that stay inside the guest. No entry can have
-  a symlink as its parent. The host never follows these links.
+- Use regular files, directories, symlinks and hardlinks to regular files
+  with identical ownership and mode. Absolute and relative symlink targets
+  are stored as guest-only data and must be non-empty valid UTF-8 without
+  control characters. No entry can have a symlink as its parent. The host
+  never follows these links.
 - Before export, remove device nodes, FIFOs, set-ID bits, sparse files
   and the host control files. The host rejects the entire export if these
   remain. It discards extended attributes and normalizes timestamps.
-- Supply `var/lib/dpkg/status` as a regular file. Native assembly requires
-  a valid inventory. The inventory records what the builder reported.
+- Supply `var/lib/dpkg/status` as a regular file (and `usr/lib/os-release`
+  or `etc/os-release` for distribution metadata). Native assembly requires
+  a valid inventory. After capturing `usr/lib/scuro/inventory.json`, the
+  host removes `var/lib/dpkg`, `var/lib/apt` and `var/cache/apt` from the
+  output archive. The inventory records what the builder reported.
   Its digest does not establish the origin or contents of package files.
 
 ## Assembly

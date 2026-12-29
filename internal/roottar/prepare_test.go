@@ -76,31 +76,33 @@ func TestRejectInvalidTree(t *testing.T) {
 		return tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target}
 	}
 	for name, headers := range map[string][]tar.Header{
-		"absolute":                {reg("/app")},
-		"escape":                  {reg("app/../file")},
-		"alias":                   {reg("./a"), reg("a")},
-		"control character":       {reg("a\nb")},
-		"empty path":              {reg(".")},
-		"symlink parent":          {sym("link", "etc"), reg("link/data")},
-		"late symlink parent":     {reg("link/data"), sym("link", "etc")},
-		"symlink escape":          {sym("etc/link", "../../file")},
-		"link followed by parent": {sym("etc/link", "other/../file")},
-		"absolute symlink":        {sym("link", "/etc")},
-		"control parent":          {sym("usr", "other")},
-		"writable parent":         {{Name: "etc", Typeflag: tar.TypeDir, Mode: 0o777}},
-		"mount point":             {reg("vault")},
-		"agent":                   {reg(agentPath)},
-		"workload":                {reg("./" + workloadPath)},
-		"inventory":               {reg(packageinventory.Path)},
-		"hardlink to agent":       {{Name: "a", Typeflag: tar.TypeLink, Linkname: agentPath}},
-		"hardlink to symlink":     {sym("link", "tmp"), {Name: "a", Typeflag: tar.TypeLink, Linkname: "link"}},
-		"hardlink mode":           {reg("b"), {Name: "a", Typeflag: tar.TypeLink, Linkname: "b", Mode: 0o777}},
-		"bad owner":               {{Name: "a", Uid: -1}},
-		"setuid":                  {{Name: "a", Mode: 0o4755}},
-		"setgid":                  {{Name: "a", Mode: 0o2755}},
-		"device":                  {{Name: "dev/x", Typeflag: tar.TypeChar}},
-		"fifo":                    {{Name: "fifo", Typeflag: tar.TypeFifo}},
-		"missing parent":          {reg("no/such/path")},
+		"absolute":             {reg("/app")},
+		"escape":               {reg("app/../file")},
+		"alias":                {reg("./a"), reg("a")},
+		"control character":    {reg("a\nb")},
+		"invalid utf8 name":    {reg("bad\xffname")},
+		"empty path":           {reg(".")},
+		"symlink parent":       {sym("link", "etc"), reg("link/data")},
+		"late symlink parent":  {reg("link/data"), sym("link", "etc")},
+		"empty symlink":        {sym("etc/link", "")},
+		"control char symlink": {sym("etc/link", "bad\ntarget")},
+		"invalid utf8 symlink": {sym("etc/link", "bad\xfftarget")},
+		"control parent":       {sym("usr", "other")},
+		"writable parent":      {{Name: "etc", Typeflag: tar.TypeDir, Mode: 0o777}},
+		"mount point":          {reg("vault")},
+		"agent":                {reg(agentPath)},
+		"workload":             {reg("./" + workloadPath)},
+		"inventory":            {reg(packageinventory.Path)},
+		"hardlink to agent":    {{Name: "a", Typeflag: tar.TypeLink, Linkname: agentPath}},
+		"hardlink to symlink":  {sym("link", "tmp"), {Name: "a", Typeflag: tar.TypeLink, Linkname: "link"}},
+		"hardlink cycle":       {{Name: "a", Typeflag: tar.TypeLink, Linkname: "b"}, {Name: "b", Typeflag: tar.TypeLink, Linkname: "a"}},
+		"hardlink mode":        {reg("b"), {Name: "a", Typeflag: tar.TypeLink, Linkname: "b", Mode: 0o777}},
+		"bad owner":            {{Name: "a", Uid: -1}},
+		"setuid":               {{Name: "a", Mode: 0o4755}},
+		"setgid":               {{Name: "a", Mode: 0o2755}},
+		"device":               {{Name: "dev/x", Typeflag: tar.TypeChar}},
+		"fifo":                 {{Name: "fifo", Typeflag: tar.TypeFifo}},
+		"missing parent":       {reg("no/such/path")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if a, err := prepare(t, send(compressed(t, pack(t, headers...))), DefaultLimits()); err == nil || a != nil {
@@ -199,28 +201,71 @@ func TestCancellationJoinsProducer(t *testing.T) {
 
 func TestInventoryAndHardlinks(t *testing.T) {
 	const status = "Package: demo\nStatus: install ok installed\nVersion: 1.0\nArchitecture: amd64\n"
-	raw := pack(t, tar.Header{Name: "var", Typeflag: tar.TypeDir}, tar.Header{Name: "var/lib", Typeflag: tar.TypeDir},
-		tar.Header{Name: "var/lib/dpkg", Typeflag: tar.TypeDir}, tar.Header{Name: statusPath, Size: int64(len(status))},
-		tar.Header{Name: "other", Typeflag: tar.TypeLink, Linkname: "z"}, tar.Header{Name: "z", Size: 1},
-		tar.Header{Name: "etc/l", Typeflag: tar.TypeSymlink, Linkname: "../tmp"})
-	if a, err := prepare(t, send(raw), DefaultLimits()); a != nil || err == nil {
+	const osRelease = "ID=debian\nVERSION_ID=\"12\"\nVERSION_CODENAME=bookworm\n"
+	packWithBodies := func(entries []struct {
+		h    tar.Header
+		body string
+	}) []byte {
+		var b bytes.Buffer
+		w := tar.NewWriter(&b)
+		for _, e := range entries {
+			e.h.Size = int64(len(e.body))
+			if err := w.WriteHeader(&e.h); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(w, e.body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	bad := pack(t, tar.Header{Name: "var", Typeflag: tar.TypeDir}, tar.Header{Name: "var/lib", Typeflag: tar.TypeDir},
+		tar.Header{Name: "var/lib/dpkg", Typeflag: tar.TypeDir}, tar.Header{Name: statusPath, Size: int64(len(status))})
+	if a, err := prepare(t, send(bad), DefaultLimits()); a != nil || err == nil {
 		t.Fatal("accepted invalid inventory")
 	}
-	copy(raw[4*512:], status)
+	raw := packWithBodies([]struct {
+		h    tar.Header
+		body string
+	}{
+		{h: tar.Header{Name: "var", Typeflag: tar.TypeDir}},
+		{h: tar.Header{Name: "var/lib", Typeflag: tar.TypeDir}},
+		{h: tar.Header{Name: "var/lib/dpkg", Typeflag: tar.TypeDir}},
+		{h: tar.Header{Name: statusPath, Typeflag: tar.TypeReg}, body: status},
+		{h: tar.Header{Name: "var/lib/apt", Typeflag: tar.TypeDir}},
+		{h: tar.Header{Name: "var/lib/apt/lists", Typeflag: tar.TypeDir}},
+		{h: tar.Header{Name: "var/cache", Typeflag: tar.TypeDir}},
+		{h: tar.Header{Name: "var/cache/apt", Typeflag: tar.TypeDir}},
+		{h: tar.Header{Name: "usr", Typeflag: tar.TypeDir, Mode: 0o755}},
+		{h: tar.Header{Name: "usr/lib", Typeflag: tar.TypeDir, Mode: 0o755}},
+		{h: tar.Header{Name: "usr/lib/os-release", Typeflag: tar.TypeReg, Mode: 0o644}, body: osRelease},
+		{h: tar.Header{Name: "etc", Typeflag: tar.TypeDir, Mode: 0o755}},
+		{h: tar.Header{Name: "etc/os-release", Typeflag: tar.TypeSymlink, Linkname: "../usr/lib/os-release"}},
+		{h: tar.Header{Name: "etc/mtab", Typeflag: tar.TypeSymlink, Linkname: "/proc/self/mounts"}},
+		{h: tar.Header{Name: "var/run", Typeflag: tar.TypeSymlink, Linkname: "/run"}},
+		{h: tar.Header{Name: "chained", Typeflag: tar.TypeLink, Linkname: "other"}},
+		{h: tar.Header{Name: "other", Typeflag: tar.TypeLink, Linkname: "z"}},
+		{h: tar.Header{Name: "z", Typeflag: tar.TypeReg}, body: "x"},
+		{h: tar.Header{Name: "etc/l", Typeflag: tar.TypeSymlink, Linkname: "../tmp"}},
+	})
 	a, err := prepare(t, send(raw), DefaultLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
 	inv, err := packageinventory.Decode(a.Inventory())
-	if err != nil || len(inv.Packages) != 1 || inv.Packages[0].Name != "demo" {
-		t.Fatalf("bad inventory: %v %v", inv, err)
+	if err != nil || len(inv.Packages) != 1 || inv.Packages[0].Name != "demo" ||
+		inv.Distribution != "debian" || inv.Release != "12" || inv.Codename != "bookworm" {
+		t.Fatalf("bad inventory: %+v %v", inv, err)
 	}
 	var buf bytes.Buffer
 	if _, err = a.WriteTo(&buf); err != nil {
 		t.Fatal(err)
 	}
 	tr := tar.NewReader(&buf)
-	found := false
+	foundInv, foundMtab, foundVarRun := false, false, false
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -229,16 +274,25 @@ func TestInventoryAndHardlinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if h.Name == "z" && (h.Typeflag != tar.TypeLink || h.Linkname != "other") {
-			t.Fatal("forward hardlink not canonicalized")
+		if strings.HasPrefix(h.Name, "var/lib/dpkg") || strings.HasPrefix(h.Name, "var/lib/apt") || strings.HasPrefix(h.Name, "var/cache/apt") {
+			t.Fatalf("package metadata was not pruned: %s", h.Name)
+		}
+		if (h.Name == "other" || h.Name == "z") && (h.Typeflag != tar.TypeLink || h.Linkname != "chained") {
+			t.Fatalf("hardlink %s not canonicalized: type=%c link=%q", h.Name, h.Typeflag, h.Linkname)
+		}
+		if h.Name == "etc/mtab" && h.Typeflag == tar.TypeSymlink && h.Linkname == "/proc/self/mounts" {
+			foundMtab = true
+		}
+		if h.Name == "var/run" && h.Typeflag == tar.TypeSymlink && h.Linkname == "/run" {
+			foundVarRun = true
 		}
 		if h.Name == packageinventory.Path {
 			body, err := io.ReadAll(tr)
-			found = err == nil && bytes.Equal(body, a.Inventory()) && h.Mode == 0o644 && h.Uid == 0
+			foundInv = err == nil && bytes.Equal(body, a.Inventory()) && h.Mode == 0o644 && h.Uid == 0
 		}
 	}
-	if !found {
-		t.Fatal("missing canonical inventory")
+	if !foundInv || !foundMtab || !foundVarRun {
+		t.Fatalf("missing canonical entries: inv=%v mtab=%v varrun=%v", foundInv, foundMtab, foundVarRun)
 	}
 }
 
