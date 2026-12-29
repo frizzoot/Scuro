@@ -414,7 +414,8 @@ paths, and paths with `..`. It removes set-id bits. If the destination folder
 already holds a link, a pipe or a device under a name that arrives, the copy
 stops instead of writing through it. Name the link itself as the destination
 to write to the file behind it. A file that is larger than the free space is
-refused before it is written.
+refused before it is written. With `-max-mib N`, a copy from a VM stops before its files are
+larger than N MiB together. Files that were already copied stay. This limit works only through the guest agent.
 
 A guest agent copy replaces an existing file without a question. The new file
 takes its place when it is complete, with the same owner and permissions. If

@@ -49,8 +49,13 @@ func agentCopy(ctx context.Context, a cpArgs, vm string, stderr io.Writer) (hand
 			return true, 2
 		}
 	}
+	var room *int64 // for all sources together
+	if a.maxMiB != 0 {
+		n := int64(a.maxMiB) << 20
+		room = &n
+	}
 	for i, src := range sources {
-		handled, err := agentGet(ctx, a, vm, remotePart(src), last)
+		handled, err := agentGet(ctx, a, vm, remotePart(src), last, room)
 		if !handled && i == 0 {
 			return false, 0
 		}
@@ -126,7 +131,7 @@ func agentPut(ctx context.Context, a cpArgs, vm string, sources []string, remote
 }
 
 // agentGet copies one file or folder of the VM to dest on this machine.
-func agentGet(ctx context.Context, a cpArgs, vm, remote, dest string) (handled bool, err error) {
+func agentGet(ctx context.Context, a cpArgs, vm, remote, dest string, room *int64) (handled bool, err error) {
 	conn, err := dialExecInstance(app.DaemonSocket, vm, &proto.ExecRequest{Kind: proto.ExecGet, Path: remote, Recursive: a.recursive}, a.instance)
 	if err != nil {
 		return !noAgentCopy(err), err
@@ -137,7 +142,7 @@ func agentGet(ctx context.Context, a cpArgs, vm, remote, dest string) (handled b
 	var ended, refused atomic.Bool
 	unpacked := make(chan error, 1)
 	go func() {
-		err := filecopy.Unpack(pr, dest, &filecopy.Want{Name: path.Base(path.Clean(remote)), Recursive: a.recursive})
+		err := filecopy.Unpack(pr, dest, &filecopy.Want{Name: path.Base(path.Clean(remote)), Recursive: a.recursive, Room: room})
 		if err != nil && !ended.Load() {
 			refused.Store(true) // this side stops the copy, so the rest need not arrive
 			conn.Close()

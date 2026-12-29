@@ -13,6 +13,17 @@ import (
 
 type closeWriter interface{ CloseWrite() error }
 
+// spliceBuffers keeps the buffers of streams that ended for new ones. The next
+// stream can belong to another VM, so putSpliceBuffer empties them first.
+var spliceBuffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
+func getSpliceBuffer() *[32 << 10]byte { return spliceBuffers.Get().(*[32 << 10]byte) }
+
+func putSpliceBuffer(b *[32 << 10]byte) {
+	clear(b[:])
+	spliceBuffers.Put(b)
+}
+
 // splice copies both ways until both directions finish or the stream is
 // idle for longer than idle. EOF in one direction half-closes the other.
 func splice(a, b net.Conn, idle time.Duration) {
@@ -20,7 +31,9 @@ func splice(a, b net.Conn, idle time.Duration) {
 	wg.Add(2)
 	cp := func(dst, src net.Conn) {
 		defer wg.Done()
-		buf := make([]byte, 32<<10)
+		data := getSpliceBuffer()
+		defer putSpliceBuffer(data)
+		buf := data[:]
 		for {
 			src.SetReadDeadline(time.Now().Add(idle))
 			n, err := src.Read(buf)
@@ -202,7 +215,9 @@ func spliceExec(host, guest net.Conn, idle time.Duration) {
 			host.SetReadDeadline(time.Now())
 			guest.SetWriteDeadline(time.Now())
 		}()
-		buf := make([]byte, 32<<10)
+		data := getSpliceBuffer()
+		defer putSpliceBuffer(data)
+		buf := data[:]
 		for {
 			guest.SetReadDeadline(time.Now().Add(idle))
 			n, err := guest.Read(buf)
@@ -228,7 +243,9 @@ func spliceExec(host, guest net.Conn, idle time.Duration) {
 	// Caller to guest: the command's input.
 	go func() {
 		defer wg.Done()
-		buf := make([]byte, 32<<10)
+		data := getSpliceBuffer()
+		defer putSpliceBuffer(data)
+		buf := data[:]
 		for {
 			mu.Lock()
 			if outDone {
