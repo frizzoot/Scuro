@@ -42,15 +42,16 @@ sees only this:
 | Path inside | What it is | Access |
 |---|---|---|
 | `/usr`, `/bin`, `/lib*` | The host's `/usr`: QEMU, libraries, firmware | Read-only |
-| `/dev` | null, zero, random, kvm, and this VM's `/dev/vfio` group | Device access |
-| `/proc` | Its own PID namespace, process entries only | |
+| `/etc/ld.so.cache` | Host library cache, when present | Read-only |
+| `/dev` | null, zero, full, random, urandom, kvm and this VM's `/dev/vfio` group | Device access |
+| `/proc` | QEMU's own PID namespace | Process entries only |
 | `/sys` | Only for GPU VMs, because VFIO reads it | Read-only |
 | `/vm/kernel`, `/vm/root.img`, `/vm/vol0.img` | This VM's signed files | Read-only |
 | `/vm/scratch.raw`, `/vm/console.log` | This VM's scratch disk and console | Read-write |
 | `/run/vm` | This VM's run directory (control socket) | Read-write |
 
-Everything else, such as `/etc`, `/home`, `/var`, other VMs' files and other processes, does not exist inside. The host
-root is detached with `pivot_root`, not just hidden. QEMU keeps no capabilities and cannot gain any. If any step of the
+The rest of `/etc`, `/home`, `/var`, other VMs' files and other host processes are
+absent. Scuro detaches the host root with `pivot_root`. QEMU keeps no capabilities and cannot gain any. If any step of the
 setup fails, the VM does not start, and the reason is in `/var/log/scuro/NAME.qemu.log`.
 
 Speed is unchanged: the disks are bind-mounted files, so `cache=none` and native AIO still reach the device directly,
@@ -75,16 +76,18 @@ Two services run on the host, and each is confined by its systemd unit on top of
 | Service | Runs as | Confinement |
 |---|---|---|
 | `scuro-helper` | root | `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, no kernel module, log, clock or hostname changes, only Unix sockets |
-| `scuro` (daemon and router) | the `scuro` user | The same, plus no capabilities at all, only Unix, IP and vsock sockets, no namespaces, no writable-and-executable memory, and a system-call allowlist |
+| `scuro` (daemon and router) | the `scuro` user | The same, plus no capabilities, only Unix, IP, vsock and Netlink sockets, no namespaces, no writable-and-executable memory, and a system-call allowlist |
+
+The daemon uses Netlink (`AF_NETLINK`) to read host interface addresses.
 
 If the filter blocks a system call, the call returns an error. The process continues to run.
 The filter limits which system calls a compromised daemon can use.
 
-An `ExecStart` setting in `/etc/systemd/system/scuro.service.d/` overrides the unit’s start command.
+An `ExecStart` setting in `/etc/systemd/system/scuro.service.d/` overrides the unit's start command.
 It can hide later changes, including installation options such as `SCURO_PEERS`.
 Run `systemctl cat scuro` to see the files in effect.
 
-If a bug panics while handling one guest's stream, only that stream closes. The daemon logs the panic and carries on, so
+If the router panics while handling one guest's stream, only that stream closes. The daemon logs the panic and carries on, so
 one bad stream does not stop every VM's network (look for "panic while handling a guest stream" in `journalctl -u
 scuro`). If the daemon or helper dies, egress stops and nothing is let through.
 

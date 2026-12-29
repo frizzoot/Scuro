@@ -15,7 +15,7 @@ The guest profile determines which protections a VM can use.
 
 | Feature | What it provides |
 |---|---|
-| Prebuilt CPU distribution | Debian, RPM and Arch package builders bundle the Scuro programs, signed CPU kernel, signed Debian bootstrap image and Debian policy. The standalone CPU archive includes an installer and uninstaller. The uninstaller keeps saved data by default. [Packages][packages] |
+| Prebuilt CPU distribution | Debian, RPM and Arch packages bundle the Scuro programs, signed CPU kernel, signed Debian bootstrap image and Debian policy. The standalone CPU archive includes an installer and uninstaller. The uninstaller keeps saved data by default. [Packages][packages] |
 | Source installation | Clone Scuro and run the installer as the intended user. On a fresh host it builds the programs, compiles and signs the CPU guest kernel, builds the Debian image and installs host services. An independently trusted signed kernel bundle can be supplied. The separate optional image named `base` is built explicitly. [Getting started][start] |
 | Host integration | KVM on x86-64 Linux, and on [64-bit ARM](getting-started.md#arm-computers) for CPU VMs, systemd services, cgroup v2 and nftables. Installer preflight, `scuro doctor`, kernel verification and package/source upgrade guards help identify host and upgrade problems. WSL2 CPU operation needs a suitable Windows/WSL kernel and nested KVM. [Host compatibility][distros] |
 | Native workload image | A Scuro kernel and PID 1 guest agent start the configured program as a restricted user over a dm-verity-verified read-only root. The workload may receive scratch, a persistent vault or signed data volumes. [Guest profiles][arch] |
@@ -24,16 +24,16 @@ The guest profile determines which protections a VM can use.
 
 ### VM operation and containment
 
-- **Process and device isolation.** Each VM you start uses KVM, a sandboxed QEMU process, a dedicated host user ID, cgroup resource controls, and a minimal device model. Namespaces, seccomp and host firewall rules constrain the host-side processes. The default guest has no USB or shared host folders. [Architecture][arch] · [Hardening][hardening]
-- **Lifecycle and recovery.** Run once or save a VM, start, stop cleanly or force power-off, pause, resume, restart, clone a saved configuration, rename and remove it. Saved starts reuse the recorded policy. Dirty device and UID guards preserve uncertain cleanup for administrative recovery. [Running VMs][run] · [GPU recovery][gpu]
+- **Process and device isolation.** Each VM you start uses KVM, a sandboxed QEMU process, a dedicated host user ID, cgroup resource controls, and a minimal device model. Namespaces, seccomp and host firewall rules constrain the host-side processes. The default guest has no USB or shared host folders. [Architecture](architecture.md) · [Hardening][hardening]
+- **Lifecycle and recovery.** Run once or save a VM, start, stop cleanly or force power-off, pause, resume, restart, clone a saved configuration, rename and remove it. Saved starts reuse the recorded policy. Dirty device and UID guards preserve uncertain cleanup for administrative recovery. [Running VMs][run] · [GPU recovery](gpu.md#when-something-goes-wrong)
 - **Inventory and diagnosis.** List running and stopped machines, inspect policy and recent refusals, read console logs, attach to a supported guest console and inspect resource fit. Health, secure-channel enrollment, application readiness and verified attestation are distinct observations. [CLI][cli] · [Boot trust][boot]
-- **Owner and administrator controls.** The daemon checks the host socket caller's identity. Administrators manage the host access list. Owners can block network access or pause execution for their VMs. Host root can apply a hold to all VMs. Independent holds must be released before affected work resumes. Shared inventory is visible to authorized host users. [Operations][run] · [Security][security]
+- **Owner and administrator controls.** The daemon checks the host socket caller's identity. Administrators manage the host access list. Owners can block network access or pause execution for their VMs. Host root can apply a hold to all VMs. Independent holds must be released before affected work resumes. Authorized host users can see the shared VM list. [Operations][run] · [Security][security]
 - **Daemon recovery.** After a daemon-only restart, Scuro can reconnect to proven live instances and restore their policy context. Existing streams drop. A helper or host restart has a different recovery path. [Operations][run]
 
 ### Connectivity and workload access
 
 - **Declarative policies.** Strict JSON specifies resources, guest/image requirements, disks, GPU, communications and allowed destinations. Presets include no network, public web read, full Internet and Debian sources. Policies can pin image digests and require protections. A live update checks the applicable network rules again. Stop the VM before changing other settings. [Policy][policy]
-- **[Projects](projects.md).** Create a project, create its VMs in it and connect them: one command changes both policies and lists the route. Each change checks that the policies allow exactly what the project lists, in the CLI or the dashboard, before a VM starts.
+- **Projects.** Create a project, create its VMs in it and connect them: one command changes both policies and lists the route. Each change checks that the policies allow exactly what the project lists, in the CLI or the dashboard, before a VM starts. [Projects](projects.md)
 - **Controlled egress.** The policy router enforces host, CIDR and port rules, destination address checks, optional HTTP method restrictions, connection rate, bandwidth and byte budgets. Read-only HTTP limits methods and bodies. A permitted GET request can still send data. Opaque TCP grants cover destinations, rather than application-level identity. [Policy][policy] · [Security][security]
 - **Guest channels and local services.** Native agents reach the policy router over vsock with an authenticated TLS channel with hybrid key exchange and ML-DSA-65 authentication. A route between VMs needs a caller-side route and a listener grant from the receiver. End-to-end channels can protect VM-to-VM streams. Host services and private networks require the corresponding host firewall and VM grants. [Channels][channels] · [Host access][host]
 - **Interactive and scripted access.** Use host-to-guest forwarding and SSH for a permitted guest listener. With `network.host_exec`, run commands through the guest agent and copy files to or from a guest. The guest profile determines the account. On the Debian machine, `scuro exec` gives guest administrator access. [Running VMs][run]
@@ -58,18 +58,18 @@ The guest profile determines which protections a VM can use.
 ### GPU, operator tools and automation
 
 - **GPU assignment, experimental.** Supported Linux hosts can hand a whole NVIDIA card (Turing generation or newer) to a VM through VFIO/IOMMU. Scuro refuses other cards, and CPU VMs do not need one. Scuro provides preflight, handoff/return controls, driver volumes and device quarantine. Scuro can return a temporary display GPU to the host after a timeout. Administrators can reserve a GPU across reboots. The qualified unit is a specific card, driver and kernel combination. [GPU guide][gpu]
-- **GPU memory handling.** On supported single-card configurations the guest wipes allocatable CUDA memory before the workload starts and attempts a wipe on exit. Verification samples memory. Forced exit and unsuccessful reset have explicit cleanup paths. [GPU guide][gpu]
+- **GPU memory handling.** On supported single-card configurations the guest wipes allocatable CUDA memory before the workload starts and attempts a wipe on exit. Verification samples memory. Forced exit and unsuccessful reset have explicit cleanup paths. [Memory wipe](gpu.md#memory-wipe)
 - **Terminal dashboard.** Keyboard and mouse workflows cover machines, network policy, host state, credentials, vaults and devices. Operators can inspect refusals, take scoped actions, and use display settings, read-only mode and an idle lock. Authorization is enforced by the backend. [Dashboard][dashboard]
-- **[Scuro Desktop](desktop.md).** This optional graphical app uses an existing Scuro installation. Create VMs, copy files, connect project members, and review policy changes before you apply them. [Download and setup instructions](https://github.com/frizzoot/Scuro-Desktop#install)
+- **Scuro Desktop.** This optional graphical app uses an existing Scuro installation. Create VMs, copy files, connect project members, and review policy changes before you apply them. [Desktop guide](desktop.md) · [Download and setup instructions](https://github.com/frizzoot/Scuro-Desktop#install)
 - **CLI and machine-readable output.** JSON inventory and lifecycle results, guest command output and status, shell completion, version reporting and diagnostics support operator scripts. Build reports distinguish installed from running components. [CLI][cli] · [Supply chain][supply]
 - **AI agent integrations.** A portable skill documents CLI workflows. A local stdio MCP server defaults to read-only tools. Explicit flags grant scoped lifecycle and exec access, limit startable policies and confine file exchange. Optional Pi and local model workflows have separate prerequisites. [AI agent guide][agents]
-- **Release and component inspection.** Deterministic Go build settings, build identities, checksums and release signatures support artifact verification. SBOM tooling can read authenticated native package inventories. Coverage of imported software, application dependencies and files copied into images varies by build. Use `scuro release verify` to verify a downloaded asset. [Kernels][kernel] · [Supply chain][supply] · [Release verification][release]
+- **Release and component inspection.** Deterministic Go build settings, build identities, checksums and release signatures support artifact verification. The software bill of materials (SBOM) records host tool versions and verified native image packages. Coverage of imported software, application dependencies and files copied into images varies by build. Use `scuro release verify` to verify a downloaded asset. [Kernels][kernel] · [Supply chain][supply] · [Release verification][release]
 
 ## Potential use cases
 
 | Use case | How the features fit | Condition to make explicit |
 |---|---|---|
-| Give a coding assistant a disposable workspace | Start Workbench through a saved MCP policy, copy in a project, run its tests and export selected results. | Limit the exchange folder and allowed policies. Treat generated files and command output as untrusted. |
+| Give a coding assistant a disposable workspace | Start Workbench through MCP using a saved policy, copy in a project, run its tests and export selected results. | Limit the exchange folder and allowed policies. Treat generated files and command output as untrusted. |
 | Analyze unfamiliar files locally | Copy samples into a native VM with offline policy and encrypted scratch. Export only the analysis report. | The operator selects which outputs cross back to the host. |
 | Run an existing containerized tool with VM isolation | Import a supported OCI archive, seed its writable directories and grant the network destinations its entrypoint needs. | Confirm entrypoint, platform, readiness and storage needs. A base image alone may exit immediately. |
 | Develop against a persistent Debian environment | Install packages over the Debian-source policy, SSH in, keep project state on the vault and restart between sessions. | Plan for first-boot downloads and check a restore before relying on the vault. |
@@ -89,7 +89,7 @@ The guest profile determines which protections a VM can use.
 [images]: images.md
 [hardening]: hardening.md
 [run]: running-vms.md
-[gpu]: gpu.md#memory-wipe
+[gpu]: gpu.md
 [cli]: cli.md
 [boot]: boot-trust.md
 [security]: security.md

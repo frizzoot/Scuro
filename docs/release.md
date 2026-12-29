@@ -26,9 +26,14 @@ Continue only if it is the fingerprint on Scuro.io.
 
 ## Check the download
 
-The release holds `SHA256SUMS`, the list of checksums, and `SHA256SUMS.sshsig`, its signature.
-Download both into the directory of your package or archive. Keep the file names, because the list
-uses them. Run this in that directory:
+Keep your package or archive and `SHA256SUMS` in the same directory with their
+original file names. Download the signature for the check you plan to run.
+
+- For the OpenSSH check below, download `SHA256SUMS.sshsig`.
+- For the [verifier built from the signed tag](#verify-the-release-tag), download
+  `SHA256SUMS.sig`.
+
+Run the OpenSSH check in the download directory.
 
 ```sh
 printf 'frizzoot %s\n' "$(cat scuro-tag-signing.pub)" > scuro-signers &&

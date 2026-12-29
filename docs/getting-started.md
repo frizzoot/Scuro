@@ -23,7 +23,7 @@ After installation, [try one isolated task](recipes.md#try-one-isolated-task) wi
 - Allow at least 8 GiB of free disk space for a package install and first Debian boot.
   The first VM alone needs 6144 MiB for its vault and 128 MiB for scratch. Both are under
   `/var/lib/scuro` by default. If those directories are on separate filesystems, check each
-  with `df -h`. For a source build, also allow about 20 GB on the build filesystem.
+  with `df -h`. For a source build, also allow about 20 GiB on the build filesystem.
 
 Use Ubuntu 26.04 for the documented NVIDIA setup. The Scuro engine needs a Linux host.
 On Windows 11, install the engine in [WSL2](#windows-with-wsl2). macOS is not supported.
@@ -79,7 +79,8 @@ Then [start your first VM](#start-your-first-vm).
   check before replacing files. On Arch, a pacman hook does the same check.
 - Removing the package stops the services. Settings, keys, images and vaults
   stay in `/etc/scuro` and `/var/lib/scuro`. The package leaves the selected
-  kernel and existing Debian image in place. On a running system the installer checks the
+  kernel and existing Debian image in place.
+- On a running system the installer checks the
   Debian image manifest, kernel digest and rollback floor before releasing the upgrade guard.
   The guest verifies root filesystem blocks as it reads them. If the check fails, inspect the error
   from `sudo scuro image check debian`, restore the trusted release or its publisher key
@@ -342,13 +343,13 @@ scuro policy apply Debian "$work/debian.json"
 ```
 
 To go back, apply `"$work/original.json"` the same way. The change is for this VM only. New VMs made
-from `debian`, also by `scuro try debian`, still start from the template in `/etc/scuro/policies`.
+from `debian`, including those created by `scuro try debian`, still start from the template in `/etc/scuro/policies`.
 To make your file the template for your new VMs, copy it to `~/.config/scuro/policies/debian.json`
 as a separate step: a file there wins over the system template for every later `create` and `try`
 by that name.
 
 Network rules can change while the VM is running. For CPU, memory or other boot settings,
-stop the VM, apply the policy to its saved definition, then run `scuro start debian`.
+stop the VM, apply the policy to its saved definition, then run `scuro start Debian`.
 For a new launch by name, Scuro looks in `SCURO_POLICY_PATH` first, then your personal
 policy directory, then `/etc/scuro/policies`.
 
@@ -376,8 +377,14 @@ give each one only when you change it:
 | `SCURO_ALLOW_INTERNAL=10.1.2.0/24` | Let VMs reach this private network (later: `scuro firewall`) |
 | `SCURO_ALLOW_HOST_PORTS=8080` | Let VMs reach this port on the host (later: `scuro firewall`) |
 | `SCURO_PEERS=1` | Enable [peering](peers.md), or disable it with `SCURO_PEERS=0` (later: `sudo scuro peer enable` or `sudo scuro peer disable`) |
-| `SCURO_PROBE_HOST=NAME` | The host the router tries to reach when the installer checks the firewall (default `deb.debian.org`, port 443) |
-| `SCURO_PROBES=none` | Skip the installer's connection checks to outside addresses. They try 1.1.1.1:443 as a VM user, which must be blocked, `SCURO_PROBE_HOST` as the router and Cloudflare's IPv6 resolver (2606:4700:4700::1111:443) as the host. They only open a TCP connection. A separate check that the router cannot reach this host's port 22 stays on the host and always runs. The installer checks both settings before it changes anything, and `--check` checks them too |
+| `SCURO_PROBE_HOST=NAME` | Choose the host the router checks on port 443. Defaults to `deb.debian.org` (used once) |
+| `SCURO_PROBES=none` | Skip external connection checks (used once) |
+
+The installer tests TCP connections to `1.1.1.1:443` as a VM user (which must
+be blocked), to `SCURO_PROBE_HOST` as the router and to Cloudflare's IPv6
+resolver (`[2606:4700:4700::1111]:443`) as the host. It always checks that the
+router cannot reach port 22 on this host. The installer validates both settings
+before making changes, including when you run it with `--check`.
 
 To authorize another host user, run `sudo scuro user add NAME`.
 `sudo scuro user rm NAME` denies that user new connections to Scuro. It does not stop the
@@ -396,13 +403,13 @@ command again from the same directory. `scuro doctor` lists every check with a r
 | --- | --- |
 | Host checks | Install the tools named in the output. If `/dev/kvm` is missing, enable CPU virtualization in the firmware, or nested virtualization on the outer host. |
 | Build | Read `build/install.log` in the checkout. |
-| Guest kernel | Read `build/kernel.log`. The build needs about 15 GB free and a working internet connection to kernel.org. |
+| Guest kernel | Read `build/kernel.log`. The build needs about 15 GiB free and a working internet connection to kernel.org. |
 | Kernel or release verification | Check the download checksum and the publisher keys. `scuro kernel ls -details` shows the selected kernel. [Publisher keys](kernel.md#install-a-signed-release) |
 | Services | Read the service messages the installer prints, or `sudo journalctl -u scuro -u scuro-helper -u scuro-firewall -n 50 --no-pager`. |
 | Debian image | Read `build/image.log`. The build downloads from `deb.debian.org`. |
 | Verify | Run `scuro doctor` as the user who will run VMs. |
 
-If the Debian machine stops during its first start, `scuro logs debian` shows the last
+If the Debian machine stops during its first start, `scuro logs Debian` shows the last
 message. [Debian first boot and recovery](debian.md)
 
 ## Uninstall
@@ -424,10 +431,14 @@ release archive does the same. The uninstaller refuses if a VM
 is running, a GPU is assigned or reserved for VMs, or Scuro is installed
 through a package manager. Your VMs, images, vaults,
 policies and signing keys stay, so running the installer again brings them
-back. To delete them too, add `-purge`. Run it in a terminal and type `delete` to confirm removal of
+back.
+
+**To delete saved data**, preview the list with `scuro uninstall -check -purge`.
+Run `scuro uninstall -purge` in a terminal and type `delete` to confirm removal of
 the Scuro data, your configuration and build folders (`~/.config/scuro`,
-`~/.local/state/scuro` and `~/scuro-kernel`), and the service user. Use `-check -purge`
-to see the full list. [Back up personal projects](projects.md#move-or-back-up-a-project) outside `~/.config/scuro` before a purge. The same folders of other users stay. The purge lists them.
+`~/.local/state/scuro` and `~/scuro-kernel`), and the service user.
+[Back up personal projects](projects.md#move-or-back-up-a-project) outside
+`~/.config/scuro` before a purge. The purge lists other users' folders but leaves them in place.
 A removal that keeps the data leaves the uninstaller in `/usr/local/libexec/scuro/packaging`.
 Run `sh /usr/local/libexec/scuro/packaging/uninstall.sh --purge` later to delete the data.
 A custom kernel build directory set by `SCURO_KERNEL_DIR` stays. Back up the
@@ -582,7 +593,7 @@ and sleep. Before installing, set up WSL once:
    systemd=true
    ```
 
-4. **No automatic stop.** By default, WSL stops a distribution 15 seconds after its last terminal or command ends, also
+4. **No automatic stop.** By default, WSL stops a distribution 15 seconds after its last terminal or command ends, even
    when Scuro runs in it. Your VMs then stop like computers that lose their power. To keep them running, add this to
    `%UserProfile%\.wslconfig`. It applies to all distributions, and WSL then uses memory until you run
    `wsl --shutdown`:
@@ -602,7 +613,7 @@ does not start and its log says `address already in use`, close Scuro Desktop an
 PowerShell with `wsl --list --running`. Stop the other one with `wsl --terminate NAME`, then run
 `sudo systemctl restart scuro`. If an install stopped with this error, run the installer again instead.
 
-Stop your VMs with `scuro stop` before you run `wsl --shutdown`, restart Windows or update WSL. If you forget it, the
+Stop your VMs with `scuro stop NAME` before you run `wsl --shutdown`, restart Windows or update WSL. If you skip this, the
 saved VMs and their vaults stay, but a program can lose what it did not write to the disk yet.
 
 What does not work in WSL2: GPU passthrough (WSL2 has no IOMMU, and its GPU cannot be

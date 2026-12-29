@@ -7,7 +7,7 @@ VM or container you already have, see [importing](import.md).
 
 ## Build an image
 
-```
+```sh
 scuro build                      # asks for what is missing
 scuro build NAME                 # builds images/NAME/spec.json
 scuro build -y NAME              # asks nothing; uses the spec and defaults
@@ -57,6 +57,8 @@ into its own vault on its first start, for a machine you log in to and change:
 | The root file system | Read-only, the same at each start | The machine's own, kept in its vault |
 | Updates | Build and sign the image again | `apt` in the machine. Rebuild for a new agent or kernel |
 
+The table maps each build field to its command-line option.
+
 | Field | Flag | Meaning |
 |---|---|---|
 | `name` | `-name` | Image name |
@@ -71,13 +73,15 @@ into its own vault on its first start, for a machine you log in to and change:
 | `trees` | `-tree` | A folder copied over the image root. A file in it takes the place of a file or link in the image. A folder where the image has a link, such as `bin`, stops the build: use `usr/bin` |
 | `login_home` | `-login` | Give the workload user this home and a login shell |
 | `system` | (spec only) | A Debian system the machine installs into its vault on its first start (`packages`, `tree`). See [The Debian machine](debian.md). |
-| `needs` | (spec only) | What the workload cannot run without: `{"vault": true}` and/or `{"scratch": true}`. A `system` image always needs its vault, its software sources and (with `openssh-server`) ssh from the host, and a workload with `writable_paths` needs scratch. The build adds those itself |
+| `needs` | (spec only) | Required resources. For both disks use `{"vault": true, "scratch": true}`. Scuro adds the vault and software sources for a `system` image, host SSH access if it includes `openssh-server`, and scratch for `writable_paths`. |
 
-Default builds use the verified signed CPU release (GPU with `-nvidia`). An explicit
-`SCURO_KERNEL` overrides defaults in the image specification. The `-kernel` option takes precedence. A missing
-signed selection fails without falling back to a home-directory build. Adding
-`-nvidia` to a CPU template selects the managed GPU kernel, unless a kernel was
-explicitly chosen.
+Scuro selects the build kernel in this order.
+
+1. Use `-kernel` if given. Otherwise keep a custom kernel path in the spec.
+2. For managed kernels, `SCURO_KERNEL` overrides the spec if set.
+3. Use the spec's managed kernel, or `cpu` by default. With `-nvidia`, an implicit CPU selection changes to `gpu`.
+
+A missing signed selection stops the build. Scuro does not fall back to a build in your home directory.
 
 Paths may use `~/`, `${VAR}` and `${VAR:-default}`. Other switches: `-no-install` (build
 without installing), `-unpinned` or `SCURO_UNPINNED=1` (use the live package archive, which is not
@@ -103,17 +107,17 @@ Any of these flags makes a policy without questions:
 
 | Flag | Meaning |
 |---|---|
-| `-policy-from X` | Start from policy X (an installed name or a file) |
-| `-vcpus N`, `-memory MIB`, `-scratch MIB` | Resources |
-| `-insecure-plain-scratch` | Do not encrypt the scratch disk (insecure) |
+| `-policy-from X` | Start from policy X (an installed name or a file). |
+| `-vcpus N`, `-memory MIB`, `-scratch MIB` | Resources. |
+| `-insecure-plain-scratch` | Do not encrypt the scratch disk (insecure). |
 | `-gpu-card CARD` | Select one GPU by PCI address or use `auto`. |
 | `-gpu-device ADDR` | Specify one PCI function. Repeat for each function. |
-| `-allow-read HOST:PORT[,PORT]` | An internet host it may read from: GET, HEAD and OPTIONS only (repeat) |
-| `-allow-full HOST:PORT[,PORT]` | An internet host or address range it may fully connect to (repeat) |
-| `-route NAME:PORT` | Another VM it may call (repeat) |
+| `-allow-read HOST:PORT[,PORT]` | An internet host it may read from: GET, HEAD and OPTIONS only (repeat). |
+| `-allow-full HOST:PORT[,PORT]` | An internet host or address range it may fully connect to (repeat). |
+| `-route NAME:PORT` | Another VM it may call (repeat). |
 | `-listen PORT:WHO[,WHO]` | A port that the VM serves. Use `host` for this host. Repeat as necessary. |
-| `-volume NAME[:MOUNT]` | A read-only data volume (repeat) |
-| `-no-policy` | Neither ask about nor write a policy |
+| `-volume NAME[:MOUNT]` | A read-only data volume (repeat). |
+| `-no-policy` | Neither ask about nor write a policy. |
 
 Use one GPU selection flag type. The card or device list you specify replaces the GPU selection in a policy template. With `-nvidia` and a detected NVIDIA GPU, the default for a new policy is `-gpu-card auto`. See [GPUs](gpu.md).
 
@@ -167,11 +171,12 @@ an upgrade does not put it back.
 
 ### Limit a key to some image names
 
-A key may sign any image name by default, which is right for your own key and too broad for
-a key you trust for someone else's images. Add `scope` lines to its `.pub` file:
+A key without a scope can sign any image name. To restrict a publisher, keep the
+first line of the verified public key file intact and add a `scope` line below it.
+The two values in angle brackets stand for the original Base64 public keys.
 
-```
-scuro-image-pub BASE64...
+```text
+scuro-image-pubkey-v2 <Ed25519-base64> <ML-DSA-65-base64>
 scope acme-* tools
 ```
 
@@ -187,7 +192,7 @@ Add `usage volume` to trust the key for signed data volumes. GPU setup combines 
 
 `scuro build` signs every image it makes. To sign an image again on purpose:
 
-```
+```sh
 scuro image sign NAME...        # or: scuro image sign -all
 ```
 
@@ -209,7 +214,7 @@ A manifest cannot be edited, or copied under another image's name.
 A policy can name the exact manifest it expects: `image.digests` holds `sha256:` followed by
 the SHA-256 of the manifest bytes (`sha256sum /var/lib/scuro/images/NAME/manifest.json`).
 Any change to the manifest, including a new release number, changes the pin. For an imported
-disk, the pin is the hash of the original disk file.
+disk, use the SHA-256 of the initial raw disk template after conversion.
 
 ### Rollback protection
 
@@ -273,7 +278,7 @@ created under, so rebuilding an image can lock it: back up first and approve the
 A host that can run images but cannot build them (for example a fresh WSL2 distribution) can
 fetch one from a host that can:
 
-```
+```sh
 scuro image pull USER@HOST IMAGE
 ```
 
@@ -285,7 +290,7 @@ cannot be pulled.
 Before you pull:
 
 - Both hosts need a current Scuro install, and SSH must already work with a key or agent.
-  Add the source’s host key to your known hosts. Scuro rejects unknown or changed keys
+  Add the source's host key to your known hosts. Scuro rejects unknown or changed keys
   and password prompts are off.
 - The destination must **already trust the image's signer**. Install the builder's public key
   as described under [Keys](#keys). `scuro image pull` leaves trusted keys unchanged.
@@ -300,7 +305,7 @@ To check that the image boots, start it with a policy. Examine its logs.
 
 ## See and clean up images
 
-```
+```sh
 scuro image check NAME       # verify one image; exit nonzero on refusal or absence
 scuro image ls               # every image, its release, size and whether it can start
 scuro image rm NAME...       # delete images (asks first; -y skips the question)

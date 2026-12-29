@@ -1,10 +1,10 @@
 # How Scuro works
 
-Each Scuro VM runs in its own QEMU process. The daemon manages VM state and policy. When the CLI, terminal dashboard, or MCP server sends a request, the daemon checks the caller’s permissions. The policy router shares the daemon’s unprivileged host process and applies each VM’s network rules.
+Each Scuro VM runs in its own QEMU process. The daemon manages VM state and policy. When the CLI, terminal dashboard, or MCP server sends a request, the daemon checks the caller's permissions. The policy router shares the daemon's unprivileged host process and applies each VM's network rules.
 
 The root helper handles operations that require host root. It validates the startup request independently of the daemon, checks signed boot files, and prepares storage and devices. It launches each VM in its own QEMU sandbox.
 
-In the native workload profile, the guest agent mounts the verified root filesystem and prepares storage. It restricts the workload’s privileges before startup. The guest agent sends connection requests to the policy router over vsock, a socket between the VM and host. Compatible imported Linux guests can use the guest agent for networking, health checks, and clean shutdown.
+In the native workload profile, the guest agent mounts the verified root filesystem and prepares storage. It restricts the workload's privileges before startup. The guest agent sends connection requests to the policy router over vsock, a socket between the VM and host. Compatible imported Linux guests can use the guest agent for networking, health checks, and clean shutdown.
 
 See [Security](security.md) for what you trust.
 
@@ -14,26 +14,26 @@ See [Security](security.md) for what you trust.
 |---|---|
 | CLI and terminal dashboard | Show VM status and send requests to the daemon. The daemon authorizes the requests. |
 | Policy | Defines VM resources, access, and security requirements. Scuro rejects the complete policy if it finds unknown fields, duplicate keys, invalid values, or input above the size limit. |
-| Daemon | Manages VM state, ownership, saved VMs, and active policies. The kernel supplies the caller’s identity. |
+| Daemon | Manages VM state, ownership, saved VMs, and active policies. The kernel supplies the caller's identity. |
 | Root helper | Runs as root. It verifies signatures, selects paths and user IDs, manages devices and cgroups, and starts QEMU. It validates requests independently of the daemon. |
 | VM builder and QEMU sandbox | The VM builder configures QEMU without a virtual network card or shared folders. The QEMU sandbox restricts that process. See [Hardening](hardening.md). |
 | Policy router | Uses the vsock context ID to identify the VM. It resolves destination names, checks addresses, and applies network rules. It shares a process with the daemon. |
 | Guest agent | Runs as PID 1 in a native guest. It mounts disks, manages channel keys, and starts the native workload or the Debian system. |
 | Channels | TLS 1.3 with hybrid key exchange and ML-DSA-65 authentication on Scuro links ([channels](channels.md)) |
-| Image trust | Hybrid signatures, publisher permissions, kernel and root filesystem hashes, and rollback checks ([images](images.md)) |
+| Image trust | Hybrid signatures, publisher permissions, kernel and root filesystem hashes, and rollback checks ([images](images.md)). |
 | Network rules and firewall | The policy router checks destination addresses. The kernel applies separate nftables rules. |
 | Agent tools (MCP and the portable skill) | MCP provides read-only tools by default. If you enable run tools, they use saved policies. Copy tools use the specified directory. The daemon checks ownership. See [AI agents](agents.md). |
 
-By default, the root helper holds the policy router’s private key. The daemon can request TLS handshakes, change policies, and use credentials. It cannot read the private key from the root helper.
+When secure channels are on, the root helper holds the policy router's private key. The daemon can request TLS handshakes, change policies, and use credentials. It cannot read the private key from the root helper.
 
 ## What happens when you start a VM
 
-1. **Authorize.** The daemon gets the caller’s identity from the kernel. It validates the policy, checks ownership and access to secrets, and identifies the required channels.
+1. **Authorize.** The daemon gets the caller's identity from the kernel. It validates the policy, checks ownership and access to secrets, and identifies the required channels.
 2. **Verify boot files.** The root helper validates the policy independently. It checks the image signature, required image digest, rollback record, and volumes.
-3. **Prepare the host.** The root helper reserves a user ID and vsock context ID. It checks GPU requirements and prepares storage, the TPM, and the peer identity. It starts QEMU in its cgroup and sandbox.
+3. **Prepare the host.** The root helper reserves a per-VM host user ID and vsock context ID. It checks GPU requirements and prepares storage, the TPM, and the peer identity. It starts QEMU in its cgroup and sandbox.
 4. **Boot the guest.** The daemon records the VM owner and policy for that vsock context ID. In a native guest, the guest agent mounts the verified root and loads permitted modules. It locks module loading, enrolls its key and prepares storage. A native workload runs on the verified root. For Debian, the guest agent switches to the vault before starting `sshd`.
 5. **Check connections.** Guests with the guest agent use local proxies for network access. The policy router identifies the VM and applies its network policy. Both policies must allow a VM-to-VM route. `scuro policy apply` checks open streams against the new policy.
-6. **Stop.** Scuro removes the VM from routing and ends its processes. It returns files to their owner and releases the VM’s resources. If GPU cleanup is incomplete, Scuro records that the GPU needs cleanup before reuse.
+6. **Stop.** Scuro removes the VM from routing and ends its processes. It returns files to their owner and releases the VM's resources. If GPU cleanup is incomplete, Scuro records that the GPU needs cleanup before reuse.
 
 A successful start means that QEMU started. Check guest health, channel enrollment, and attestation separately.
 

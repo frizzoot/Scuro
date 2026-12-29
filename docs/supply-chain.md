@@ -84,14 +84,17 @@ To add an inventory to an image that has none, rebuild it.
 | `mkfs.ext4` (e2fsprogs) | Scratch disks | |
 | A nameserver in `/etc/resolv.conf` | The policy router's DNS | |
 | `ssh` and `scp` | `scuro ssh`, `scuro cp` over SSH | Optional |
-| `swtpm` | A virtual TPM per VM | Optional. Without it, VMs start without boot measurements when the policy allows this. |
+| `swtpm` | A virtual TPM per VM | Required for sealed vaults, including the default Debian machine. Other VMs can boot unmeasured if policy allows it. |
 | `mkfs.erofs` (erofs-utils 1.7 or newer) | `scuro import-oci`, building images | Optional. The packages install it |
 | `qemu-img` | Importing qcow2, vmdk, vhdx and vdi disks | Optional |
 | OVMF firmware | Importing UEFI VMs | Optional. `scuro doctor` reports whether the host has it. |
 
-Files go to `/usr/local/bin`, `/usr/local/libexec/scuro`, `/etc/scuro`, `/var/lib/scuro`,
-`/var/log/scuro` and `/run/scuro*`, plus a `scuro` system user.
+Packages install programs in `/usr/bin` and `/usr/libexec/scuro`. Source installs
+use `/usr/local/bin` and `/usr/local/libexec/scuro`. Both use a `scuro` system user,
+`/etc/scuro`, `/var/lib/scuro`, `/var/lib/scuro-daemon`, `/var/log/scuro` and `/run/scuro*`.
 
-To build images you also need `go`, `make`, `mkosi` (version 25 or newer), `mkfs.erofs`,
-`veritysetup` and `sudo`, plus a guest kernel (see [kernels](kernel.md)). Python 3 is used
-only by development tools, never to build, install or run Scuro.
+Building native images from source requires `go`, `make`, `mkfs.erofs`,
+`veritysetup`, `sudo` and a [guest kernel](kernel.md). For the Debian bootstrap
+image you also need `debootstrap` and the Debian archive keyring. For native
+workload images you need `mkosi` 25 or newer. Python 3 is used only by
+development tools.

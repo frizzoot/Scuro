@@ -10,7 +10,7 @@ scuro create -connect Debian
 
 Scuro waits while the machine starts and shows its latest console line, then logs in. First
 boot installs Debian and takes several minutes. Later starts use the system in the vault.
-`scuro logs debian` shows the whole console. To create and start the VM without logging in,
+`scuro logs Debian` shows the whole console. To create and start the VM without logging in,
 use `scuro create -start Debian`, then `scuro ssh Debian` when you want a session.
 
 What stays and what goes:
@@ -32,7 +32,7 @@ To rebuild the image from a checkout, run `scuro build -y debian`. It keeps the 
 
 ## How it works
 
-The image contains the tools to install Debian. On first start, the guest agent downloads the packages in the image’s signed list.
+The image contains the tools to install Debian. On first start, the guest agent downloads the packages in the image's signed list.
 It checks the size and checksum of each package against that list. It installs the packages into the [vault](storage.md#vaults).
 The vault keeps the Debian system and packages that you install with `apt` across restarts.
 
@@ -61,8 +61,8 @@ printf 'Host * !localhost !127.0.0.1 !::1\n  ProxyCommand nc -X connect -x 127.0
 ## The account
 
 The machine has an account with your user name on the host. It has no password and uses `sudo` without one. You log in
-with `scuro ssh NAME` and your own ssh key: Scuro sends the public keys in `~/.ssh` (the default key names, and the
-key `scuro ssh -setup` names) when you start the machine. The ssh server accepts only keys and only connections that
+with `scuro ssh NAME` and your own SSH key: Scuro sends the public keys in `~/.ssh` (the default key names, and the
+key `scuro ssh -setup` names) when you start the machine. The SSH server accepts only keys and only connections that
 come from the host through Scuro. Nothing else can reach it.
 
 Hostname, `/etc/hosts` and the account are made on the first start. Later changes to your keys apply when you start a
@@ -77,7 +77,7 @@ public key. You can turn host exec off again afterward. It grants root administr
 The placeholder of a [stored secret](secrets.md#let-a-vm-use-a-secret) is in its variable in the sessions of
 `scuro ssh` too, so a program can use the secret without a setting. `sudo` leaves the variable out, unless you use
 `sudo -E`. The real value of a `verify` rule is not in the sessions, because each program there could read it. Only the
-first program of the machine and `scuro exec` have it.
+initial process (`sshd`) and `scuro exec` have it.
 
 ## Updating and restarting
 
@@ -88,7 +88,7 @@ The Scuro guest agent remains PID 1. The Debian machine starts without systemd. 
 systemd need to be started and supervised explicitly. The machine runs sshd as its initial foreground program.
 
 `sudo reboot` restarts the machine: Scuro starts the VM again from its saved policy, as `scuro restart` does. `sudo
-poweroff` stops it. A machine asks for one restart per boot.
+poweroff` stops it. A machine can request at most one restart per boot.
 
 ## A GPU
 

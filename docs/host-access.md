@@ -2,8 +2,8 @@
 
 A VM has no virtual network card. By default, the host firewall blocks VM access to host services, host loopback, the local network, and cloud metadata. This guide shows how to allow specific access and how to transfer files between a VM and the host.
 
-Access to a host service requires permission from the VM policy and the host firewall. A bug in the policy router or a compromised QEMU process still cannot reach what the
-firewall keeps closed.
+Both the VM policy and the host firewall must allow access. The firewall still blocks
+other ports if the policy router fails or a QEMU process is compromised.
 
 ## The host firewall
 
@@ -23,14 +23,14 @@ services, ufw and SSH are not affected:
 Guests have no network card at all. They reach the policy router over vsock, which the firewall
 does not see. To look at or reload the rules:
 
-```
+```sh
 scuro firewall ls
 sudo nft list table inet scuro
 sudo systemctl reload scuro-firewall
 ```
 
-If the host's DNS resolvers change (for example a DHCP lease that no longer uses
-systemd-resolved's `127.0.0.53`), run the installer again so the policy router may reach the new ones.
+If the host's DNS resolvers change, run `sudo scuro firewall refresh`. It reads the
+current `/etc/resolv.conf` and reloads the firewall rules.
 
 ## Reaching the local network
 
@@ -47,7 +47,7 @@ To let a VM reach a service on your LAN, two things must say yes:
    `{ "cidr": "10.1.2.0/24", "ports": [8080], "access": "full", "internal": true }`.
 2. The host firewall lists that range:
 
-   ```
+   ```sh
    scuro firewall allow-internal 10.1.2.0/24
    scuro firewall deny-internal 10.1.2.0/24      # closes it again
    ```
@@ -58,10 +58,10 @@ Only IP ranges are opened this way, never host names, so DNS cannot point a name
 
 ## Reaching a service on the host
 
-A `host_services` entry opens one port, by name, for one VM. Use it for a model server, a
+A `host_services` entry opens one TCP port for one VM. Use it for a model server, a
 database or a dev server you run on the machine that runs Scuro.
 
-```
+```sh
 scuro firewall allow-host-port 8080       # asks for sudo; checks and loads the new rules
 scuro firewall deny-host-port 8080
 scuro firewall ls
@@ -82,29 +82,16 @@ No reinstall is needed and running VMs are not touched. Then in the policy:
 - `address` (optional) is where it listens: `127.0.0.1` by default, or another address of this
   machine, such as `192.168.1.20` when the server is bound to the LAN address. Anything that
   is not loopback or one of this machine's addresses is refused.
-- Inside the VM the service is `host.scuro:8080` for programs that use the VM's proxy.
-  Programs that ignore proxy settings, or speak plain `http://`, need a local port instead.
-  Add a rule to the policy and use the existing image.
+- For a program that uses the VM's HTTP proxy, use `http://host.scuro:8080/` for a plain HTTP service.
+  For a program that ignores the proxy or needs a direct TCP connection, add a local port under `network`.
 
   ```json
   "local_ports": [ { "local": 8081, "to": "host", "port": 8080 } ]
   ```
 
-  `http://127.0.0.1:8081/` in the VM then reaches the service. `to` can also name another VM
-  (that needs a `routes` entry). Local ports are fixed when the VM starts, so `scuro policy apply` cannot change them while the VM runs. A stop and start alone keeps the saved policy. Check the edited file, stop the VM, and preview the change. `-dry-run` changes nothing:
-
-  ```
-  scuro policy check FILE &&
-  scuro stop NAME &&
-  scuro policy apply -dry-run NAME FILE
-  ```
-
-  Check the changes in the preview. The VM stays stopped. When the changes are right, apply the file and start the VM:
-
-  ```
-  scuro policy apply NAME FILE &&
-  scuro start NAME
-  ```
+  The VM can then reach the service at `http://127.0.0.1:8081/`. The `to` field can also
+  name another VM if you add a matching route. Local ports are fixed at startup.
+  [Apply the edited policy while the VM is stopped](policy.md#change-a-stopped-vms-settings).
 - Nothing else on the host is reachable. A read-only rule for `*` does not cover
   `host.scuro`, and a bare `127.0.0.1` still fails.
 
@@ -112,7 +99,7 @@ No reinstall is needed and running VMs are not touched. Then in the policy:
 
 Store the key on the host once, then name it in `secrets` as above:
 
-```
+```sh
 scuro secret set host-llm
 ```
 
@@ -127,10 +114,10 @@ whatever key the workload sends.
 - It is TCP to a port you named, not access to the host. The service is trusted code on your
   machine, and a VM that can talk to it can attack it. Expose only services you would expose
   to a stranger on that port.
-- No TLS to the service: the guest speaks plain HTTP to the policy router, and a swapped host
-  cannot use TLS.
+- Without credential swap, the router passes TCP traffic through, including TLS.
+  Credential swap for a host service requires plain HTTP.
 - Speed limits and byte budgets count this traffic like any outside host.
-- A swapped response is held back by the length of the key, so the last bytes of a streamed
+- A swapped response is held back by the length of the secret, so the last bytes of a streamed
   answer can arrive a moment after the rest.
 
 `scuro policy show` lists the entry in the **This Host** row, and `scuro ps -v` shows

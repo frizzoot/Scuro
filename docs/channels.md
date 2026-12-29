@@ -10,10 +10,10 @@ algorithm. Scuro uses ML-DSA-65 signatures to authenticate the handshakes.
 The key exchange protects session keys. Authentication proves which endpoints
 hold the expected identities.
 
-Use images with the current guest agent. If an update changes a host’s
+Use images with the current guest agent. If an update changes a host's
 peer identity, pair it again. Keep compatible boot files for sealed vaults
 until you confirm that they unlock with the new boot.
-[When to rebuild](when-to-rebuild.md)
+See [When to rebuild](when-to-rebuild.md).
 
 
 ## The secure channel
@@ -26,7 +26,7 @@ router while it was not running and read or change a guest's traffic.
 
 **How it works.**
 
-1. The host helper (which runs as root) holds the policy router's private key in memory and signs the policy router's TLS handshakes.
+1. The root helper holds the policy router's private key in memory and signs the policy router's TLS handshakes.
    The daemon only ever holds the public half.
 2. The root helper puts the policy router's public key on each guest's kernel command line. Only root on the host can set that, and
    the guest reads it before anything else runs.
@@ -56,7 +56,8 @@ Disk I/O, GPU device access, and guest memory use separate paths from the secure
 |---|---|
 | `Secure` (`secure`) | The guest agent enrolled. The secure channel authenticates and encrypts every stream. |
 | `Pending` (`waiting`) | Started but not enrolled yet. This is normal for the first second. If it stays, check the console and the guest agent version. |
-| `Plaintext` (`plaintext`) | Opted out |
+| `Plaintext` (`plaintext`) | The secure channel is disabled. |
+| `N/A` (`none`) | An imported VM without a guest agent has no channel to enroll. |
 
 To see the negotiated group for an enrolled VM, run `scuro attest NAME`.
 Read the `Key exchange` row. The `required_secure_channel_key_exchange`
@@ -76,7 +77,7 @@ A VM without it prints `WARNING: secure channel is OFF` on its console.
 
 ## End-to-end encryption between VMs
 
-When one VM calls another, for example `http://model-server.scuro:8000/`, the two agents encrypt the stream to each
+When one VM calls another, for example `http://model-server.scuro:8000/`, the two guest agents encrypt the stream to each
 other. The policy router still decides whether the route is allowed and can close it when a policy changes, but everything it
 forwards is ciphertext. `scuro ps -v` shows it as `E2E` on the line under each running VM.
 
@@ -125,7 +126,8 @@ run of a VM it is. Both VMs need end-to-end on, or both `off_insecure`.
 | One VM | `"network": { "end_to_end": "off_insecure" }` | That VM's VM-to-VM streams are readable by the policy router |
 | One VM | `"network": { "end_to_end": "required" }` | Same as the default, written down so a later default cannot turn it off |
 
-A route only works between two VMs that agree: if one has it on and the other off, the policy router refuses the route and
-logs why. It is set when a VM starts, so `scuro policy apply` cannot change it, and it is independent of the secure
-channel. Images built before this feature fail on routes until rebuilt (the log says `rebuild its image`). Set
-`end_to_end` to `off_insecure` in both policies in the meantime.
+Both VMs must agree on `end_to_end` or the policy router refuses the route and
+logs the mismatch. This setting is independent of the secure channel and takes
+effect at startup. Rebuild images that predate end-to-end encryption with a
+current guest agent. Setting `end_to_end` to `off_insecure` on both sides lets
+the policy router read the stream.

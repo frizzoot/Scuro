@@ -24,8 +24,17 @@ There are two ways to do the exercise:
     scuro ssh debian
     ```
 
-2.  In the VM, do the task and ask the proxy for a destination that the policy does not allow. See
-    [the commands in the VM](#the-commands-in-the-vm) below. Then run `exit`.
+2.  In the VM, count the sample items and ask the proxy to connect to example.com.
+
+    ```sh
+    printf '%s\n' pear apple pear | sort | uniq -c > /tmp/result.txt
+    bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128 || exit 1
+    printf "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n" >&3
+    IFS= read -r -t 10 reply <&3 && printf "%s\n" "$reply"'
+    ```
+
+    The default Debian policy blocks this destination. Expect `403 Forbidden`
+    from the proxy. Run `exit` to return to the host.
 
 3.  On the host, copy the result to a new directory:
 
@@ -84,20 +93,6 @@ There are two ways to do the exercise:
 To look around in a trial VM before you remove it, run `scuro try debian` with no command. It
 opens an SSH session, and it removes the VM and its vault when you type `exit`.
 
-### The commands in the VM
-
-Count the sample items, then ask the VM's network proxy to connect to example.com. The default
-Debian policy does not allow this destination.
-
-```sh
-printf '%s\n' pear apple pear | sort | uniq -c > /tmp/result.txt
-bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128 || exit 1
-printf "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n" >&3
-IFS= read -r -t 10 reply <&3 && printf "%s\n" "$reply"'
-```
-
-Expect `403 Forbidden` from the proxy.
-
 ## 1. A VM for a coding agent to work in
 
 This procedure uses the optional `workbench` image. Use mkosi 25 or later to build it. See [Optional images](images.md#optional-images).
@@ -116,7 +111,7 @@ cd Scuro
 
 From the checkout root, with the [image build tools](images.md#build-an-image) installed, build Workbench once:
 
-```
+```sh
 scuro build -policy-from images/workbench/policy.json workbench
 ```
 
@@ -169,7 +164,7 @@ scuro cp workbench:/scratch/result.txt "$work/result.txt" &&
 cat "$work/result.txt"
 ```
 
-Expect `5`. Then remove the VM, also when a step failed. The block acts only on the instance that
+Expect `5`. Then remove the VM, even if a step failed. The block acts only on the instance that
 this job started, and does nothing when the start was refused:
 
 ```sh
@@ -186,7 +181,7 @@ status in `exit_code`, so a script that uses `-json` must check that field.
 
 To give the AI agent these as tools with limits you set, add the MCP server. For Claude Code:
 
-```
+```sh
 mkdir -p "$HOME/scuro-exchange" &&
 claude mcp add scuro -- scuro mcp -allow-run -policy workbench -dir ~/scuro-exchange
 ```
@@ -208,7 +203,7 @@ Before you build the container, check the [import requirements](import.md#import
 the administrator trusts for the image name `demo-web`
 ([prepare a signing key](import.md#prepare-a-signing-key-on-a-package-install)).
 
-```
+```sh
 work=$(mktemp -d) &&
 printf '%s\n' 'FROM python:3.12-slim' 'USER 1000:1000' 'WORKDIR /tmp' \
   'CMD ["python3", "-m", "http.server", "8080", "--bind", "127.0.0.1"]' > "$work/Dockerfile" &&
@@ -246,7 +241,7 @@ More in [importing](import.md).
 A QEMU or libvirt VM keeps its own operating system and runs under Scuro's containment: no network card, a sandboxed
 QEMU and an owner. Your disk file is only read, and the VM works on its own copy.
 
-```
+```sh
 scuro import ~/vms/old-server.qcow2
 scuro create -start -hostname old-server -from old-server "Old Server"
 scuro console old-server     # the guest's login prompt
@@ -255,7 +250,7 @@ scuro stop old-server
 
 From a libvirt machine, export its description first:
 
-```
+```sh
 virsh dumpxml web > web.xml
 scuro import -libvirt web.xml
 ```
@@ -267,7 +262,7 @@ signing says the disk is yours. To check it: `scuro console old-server` reaches 
 An imported VM boots its own kernel, so it is offline and has no verified root or measured boot. To give it policy
 networking, health and a clean stop, add the guest agent:
 
-```
+```sh
 scuro agent install old-server
 ```
 

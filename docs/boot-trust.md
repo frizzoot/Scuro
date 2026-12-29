@@ -15,7 +15,7 @@ It prints the measurements, then confirms two things:
   runs is compared with the earlier build. When the policy sets `boot.kernel`, the kernel must be a signed
   `cpu` or `gpu` kernel of the host.
 
-`scuro attest -json NAME` gives the same result to a program, with the quote, the image and the state of the host [apart](cli.md#using-scuro-in-scripts).
+[`scuro attest -json NAME`](cli.md#using-scuro-in-scripts) reports the result in separate `quote`, `image` and `host` fields.
 
 The `policy` row is the hash of the policy the policy router holds for the VM right now. It names the rules, so you
 can compare two VMs or check that a policy file is the one in force. The TPM did not sign it, and `policy apply` changes
@@ -23,14 +23,15 @@ it.
 
 ## What is measured
 
-Everything goes into one TPM register, in this order, before the workload starts:
+Scuro records boot measurements in TPM register **PCR 15**, in the order below.
+[Vault sealing](storage.md#vaults) uses a separate register, **PCR 14**.
 
 | Entry | Covers |
 |---|---|
 | `kernel-cmdline` | The whole kernel command line: root hashes of the image and every volume, the policy router's key, the kernel's hash, scratch and TPM settings |
 | `agent-sha256` | The guest agent (PID 1) |
 | `workload-sha256` | `/etc/scuro/workload.json`, what the VM runs |
-| `workload-start` | The guest agent started the workload. Later events occurred after it started. |
+| `workload-start` | The point at which the guest agent started the workload |
 
 A TPM register can only be extended, never set or reset without a reboot, and the TPM's signing key only signs data the
 TPM produced itself. So even root inside the guest cannot make the TPM vouch for a different boot after the fact. It can
@@ -52,9 +53,10 @@ TPM's key is reported to the policy router with the channel key and pinned the s
 
 ## What it needs
 
-- The `swtpm` package, in every major distribution (`scuro doctor` checks). On Ubuntu and Debian, `packaging/install.sh`
-  adds Scuro's run directories to swtpm's AppArmor profile through its local file
-  (`/etc/apparmor.d/local/usr.bin.swtpm`, between `# BEGIN scuro` and `# END scuro`) and changes nothing else.
+- Install `swtpm` on the host. Run `scuro doctor` to check for it. On Ubuntu and
+  Debian, both the distribution packages and `packaging/install.sh` add Scuro's
+  run directories to the local AppArmor rules in `/etc/apparmor.d/local/usr.bin.swtpm`
+  between `# BEGIN scuro` and `# END scuro`.
 - Guest kernel options `CONFIG_TCG_TPM` and `CONFIG_TCG_TIS`, already in Scuro's kernels.
 - Scuro starts one `swtpm` process per VM in its cgroup and sandbox. Usually, each boot starts with a new TPM.
   For a sealed vault, Scuro keeps the TPM state with the vault because that TPM controls the key.
@@ -64,10 +66,10 @@ TPM's key is reported to the policy router with the channel key and pinned the s
 ## Cryptographic scope
 
 The image and kernel signatures verify the publisher and the boot
-artifacts. The TPM quote reports boot measurements. Scuro’s hybrid
+artifacts. The TPM quote reports boot measurements. Scuro's hybrid
 artifact signatures and ML-DSA-65 channel authentication are separate
-from the TPM’s quote signature.
-[Post-quantum protections](security.md#post-quantum-protections)
+from the TPM's quote signature.
+See [Post-quantum protections](security.md#post-quantum-protections).
 
 ## Limits
 

@@ -4,7 +4,7 @@ Use the CLI to manage VM state, inspect logs, run commands, copy files, and conn
 
 ## Start, stop and manage
 
-Scuro saves a VM’s label, hostname, policy, image, and owner so you can start it again
+Scuro saves a VM's label, hostname, policy, image, and owner so you can start it again
 by name after it stops. Each start makes new channel keys and a new scratch disk
 when the policy requests one. A vault or a persistent imported disk keeps its data
 across starts.
@@ -24,7 +24,7 @@ across starts.
 | `scuro pause VM`, `scuro resume VM` | Pause the VM's CPUs, and resume them |
 | `scuro clone [-image I] [-hostname HOSTNAME] [-project PROJECT] [-start] VM LABEL` | Save a copy of the VM's policy and image with the label LABEL and a new hostname, with new, empty storage |
 | `scuro rename [-definition ID] VM LABEL` | Change the label of a VM. Its hostname stays |
-| `scuro rm [-y] [-dry-run] [-instance ID] [-definition ID] VM` | Remove a stopped VM’s saved definition. It shows what goes and what stays, then asks; `-y` answers for a script, and `-dry-run` shows the same and removes nothing |
+| `scuro rm [-y] [-dry-run] [-instance ID] [-definition ID] VM` | Remove a stopped VM's saved definition. It shows what goes and what stays, then asks; `-y` answers for a script, and `-dry-run` shows the same and removes nothing |
 | `scuro ps -a` | List saved VMs too, including stopped ones |
 
 `scuro create -from NAME` looks for `NAME.json` in `$SCURO_POLICY_PATH`,
@@ -39,13 +39,15 @@ Both `scuro rm` and `-forget-on-stop` keep persistent storage. Before it asks, `
 hostname, the state and image, the projects the VM leaves, the vault or imported disk that stays with its size, and
 **Rules That Stay**: the rules in the policies of other VMs that still name it (outgoing routes to it and listen
 entries that let it call). Removing the VM leaves those rules in place; remove them in the dashboard's Network ›
-Routes or with `scuro project disconnect`. A
-list that cannot be read shows as **Unknown**, never **None**, and a warning names each project file that cannot be read. A
-dry run changes nothing, projects included. The policy goes with the definition: to use the kept
-storage again later, save it first with `scuro policy save @HOSTNAME FILE`. A policy file alone does not bring a vault
-back; the vault also needs the image build it is sealed to. The removal goes ahead only when the review read again
-after the question is the same. `scuro rm -dry-run -json VM` gives the review with `state`, `image`, `definition`, `instance` (the running boot, or
-the last boot of a stopped VM), `projects`, `vault`
+Routes or with `scuro project disconnect`. Unreadable lists appear as **Unknown**.
+A warning names each project file that Scuro could not read.
+
+Save the policy with `scuro policy save @HOSTNAME FILE` before removing the definition.
+To reopen a sealed vault you also need its original image build. After confirmation,
+Scuro checks the review again and refuses removal if it changed.
+
+For scripts, `scuro rm -dry-run -json VM` changes nothing. It reports `state`, `image`,
+`definition`, `instance` (the current or last boot), `projects`, `vault`
 (`mib`), `disk` (`bytes`), `rules_that_stay`, `unknown`, the lists that could not be read (`network` when the rules
 of the other VMs could not be read), and `issues`, why a project could not be read. `verdict` is `eligible` (the
 removal would go ahead), `refused` or `unknown` (the VM list could not be read), with the `reason`. The exit status
@@ -88,10 +90,10 @@ was created. `scuro clone -dry-run VM LABEL` shows the copy, its access, the num
 saves nothing. A clone of a GPU VM uses the same GPU, so only one can run at a time.
 Use `scuro clone -project PROJECT VM LABEL` to add the copy to a [project](projects.md).
 Omit `-project` to leave it out of projects. `scuro rename` changes only the label: the VM
-keeps its hostname, address, policy, storage and projects, also while it runs and with a vault
+keeps its hostname, address, policy, storage and projects, even while it runs and with a vault
 or imported disk. In a script, add `-definition ID` with the `definition` from
 `scuro ps -a -json`. Scuro then refuses the change if the VM was removed and created again
-under the same hostname. `scuro start` takes `-definition ID` too, also for a VM that never ran. `scuro rm` removes a VM from its projects.
+under the same hostname. `scuro start` takes `-definition ID` even for a VM that never ran. `scuro rm` removes a VM from its projects.
 
 To save exactly the copy that a preview showed, take three values from `scuro clone -dry-run -json web "Web copy"`:
 
@@ -186,8 +188,8 @@ scuro start work
 
 - The hostname must be free. No saved VM, running VM, retained vault or imported disk can use
   it. A hostname made from the label skips the taken ones.
-- The image is the image called POLICY. A saved VM never decides it. Use `-image IMAGE` to
-  choose another.
+- `-image IMAGE` overrides the policy's `image.name`. If neither is set, Scuro uses the
+  policy name. A saved VM does not select the image.
 - A VM that takes a login from SSH keys, such as a Debian machine, gets the keys in `~/.ssh`
   when it is created.
 - `-dry-run` shows the policy of the new VM and its start plan, and saves nothing.
@@ -244,7 +246,7 @@ run `scuro report` as root to see what each user still has, then stop or remove 
 
 ## See how it is doing
 
-```
+```sh
 scuro ps               # a table: name, state, health, uptime, CPU, memory, disk, image, security
 scuro ps -v            # adds CID, PID, owner, GPU and each security check
 scuro logs NAME        # what the VM printed (-n LINES for the last lines, -f to go on with new text)
@@ -334,7 +336,7 @@ In a script, use `-json`, and `-instance ID` to read one boot only. Each event a
 
 To allow a refused site, add read-only access for it. The program can then use GET, HEAD and OPTIONS:
 
-```
+```sh
 scuro policy apply -allow-read files.example.org:443 NAME
 ```
 
@@ -342,8 +344,8 @@ scuro policy apply -allow-read files.example.org:443 NAME
 
 ### Check the host inventory
 
-`scuro report` lists the Scuro resources this account can see in one go: machines, routes,
-host access, forwards, images, policies, secrets (names and types, never values), vaults,
+`scuro report` lists guest kernels, machines, routes, host access, full internet access,
+forwards, images, policies, secrets (names and types only), vaults,
 disks and graphics cards. It changes nothing. The VISIBILITY column says whether a list is the
 user's own (Own) or the whole host's (Host): the machine list shows every user's VMs, and DETAIL
 counts the user's own. Routes are Host when the account sees the rules of every VM, as root does,
@@ -362,7 +364,7 @@ card, and this grants no guest network access: the host starts the session.
 "network": { "host_exec": true }
 ```
 
-```
+```sh
 scuro exec workbench -- python3 -c 'print(sum(map(int, open("/scratch/data.csv"))))'
 scuro exec -dir /scratch -t 60 workbench -- sh -c 'ls | wc -l'
 scuro cp data.csv workbench:/scratch/
@@ -386,7 +388,7 @@ VM, and turning it off ends open sessions.
 - If the connection closes before the exit status arrives, `scuro exec` fails and says that the command may have finished. Check its effects before running it again. Scuro never runs a command again by itself.
 - On a terminal, the output passes the same filter as `scuro console`: text, colors and cursor movement stay, and
   sequences that could write the clipboard, change the title or make the terminal type a reply are removed. A file, a
-  pipe and `scuro exec -json` get every byte unchanged. Treat the output as untrusted, also after decoding the JSON.
+  pipe and `scuro exec -json` get every byte unchanged. Treat the output as untrusted, even after decoding the JSON.
 - Commands get no terminal, so full-screen programs and password prompts do not work.
 - The policy router relays input and output without logging them. It logs the program name, without
   arguments, with `audit=true`. A session ends after ten minutes without data.
@@ -455,10 +457,10 @@ scuro try debian
 
 - Before it starts the VM, `try` makes sure that no file in DIR has the name of an `-out` copy.
   Each copy arrives in a new folder in DIR first and is then moved into place in one step that
-  fails if the name exists by then, so a copy never replaces a file, also when two trials use
+  fails if the name exists by then, so a copy never replaces a file, even when two trials use
   the same DIR. A copy that brings back other names is refused. A copy that cannot be moved into
   place stays in its folder in DIR, and the summary names that folder.
-- Every `-out` path is tried, also after the command failed: a log can explain the failure.
+- Every `-out` path is tried, even after the command failed: a log can explain the failure.
 - If a `-out` copy fails, the VM stays running, so the files in it can be copied by hand. The
   summary lists each path that was not copied. `-keep` keeps the VM in every case. Stop it with
   `scuro stop NAME`, and delete its vault with `scuro vault rm NAME`.
@@ -479,17 +481,17 @@ scuro try debian
   may not have started, may have run, or may still run. Unless the time limit expired, `try` exits with 1 and shows
   `Status Unknown`. Do not run a command again only because its result is unconfirmed.
 - `-t SECONDS` over SSH ends the connection, not the command for certain. `try` still reads the
-  record: a record is the command's own status, also 124. Without one the timeout is
+  record: a record is the command's own status, including 124. Without one the timeout is
   unconfirmed: `timed_out` and `unconfirmed` are true, `ran` is false, `exit_code` is null, and
   `try` exits with 124 (1 with `-json`).
 - Press Ctrl-C during startup to cancel the trial. Scuro tries to remove the temporary VM
   and its storage. It can force the VM off if shutdown fails. With `-keep`, Scuro leaves
   the VM running. If a command was already sent over SSH, it may continue in the VM.
   Check the VM and storage summary before retrying.
-- `try` exits with the status of the command when the command fails, or 124 after `-t SECONDS`,
-  also when a `-out` copy or the removal failed too. The summary and the `Status` row still show
-  each failed step. When the command succeeds, `try` exits with 1 if Scuro could not start the
-  VM, copy a file or confirm the removal of the VM and its vault. It exits with 130 after Ctrl-C.
+- If the command fails, `try` returns its exit status, or 124 on timeout, even if a copy
+  or cleanup also fails. `Status` describes the command. Check the error message and
+  the `Not Copied`, `VM`, `Vault` and `Disk` rows for other failures.
+  If the command succeeds, a failed Scuro step gives exit status 1. Ctrl-C gives 130.
 - `-wait SECONDS` limits the wait for the VM to take commands. The default is 15 minutes,
   because a Debian machine installs its system at its first start. A trial with `debian` takes
   several minutes and needs access to the Debian package sources.
@@ -507,7 +509,7 @@ scuro try debian
 
 ## ssh and forwarded ports
 
-```
+```sh
 scuro ssh debian
 scuro ssh debian uname -a
 scuro ssh -user USER -i ~/.ssh/KEY box uname -a     # another login and key
@@ -527,7 +529,7 @@ A service that does not answer can fail at three different points. Check them in
 
 | Question | Check | Success means |
 |---|---|---|
-| May the host reach the port? | `network.listen` in `scuro policy show NAME`, or the VM's Reach section in the dashboard | The policy has `{"port": PORT, "from": ["host"]}` |
+| May the host reach the port? | `network.listen` in `scuro policy show @HOSTNAME`, or the VM's Reach section in the dashboard | The policy has `{"port": PORT, "from": ["host"]}` |
 | Does a program listen on the port? | `scuro forward check NAME PORT` | The guest accepted a TCP connection |
 | Does the application answer? | A request through `scuro forward -stdio NAME PORT` | The response has the expected status and content |
 
@@ -551,7 +553,7 @@ output, can send terminal control sequences, and Scuro does not clean them.
   **Open Terminal** use this.
 
 The connection goes over vsock through the daemon, so the VM needs no network. The policy
-must let the host reach sshd (`"listen": [{"port": 2222, "from": ["host"]}]`). The port is
+must let the host reach sshd (`"listen": [{"port": 22, "from": ["host"]}]`). The port is
 taken from the policy (22, then 2222, then the only one), or use `-port N`. A forward is
 protected with a per-run key (read the key file again after a restart). `-raw` disables the key.
 
@@ -595,7 +597,7 @@ In the terminal dashboard, press `!` to open **Host › Controls**. From the CLI
 | Workload networking | Scuro closes existing connections and rejects new connections. Virtual CPUs continue to run. | Restore networking |
 | VM execution | Scuro blocks networking and pauses the virtual CPUs. The VM keeps its memory, scratch, vault, and GPU. | Resume VMs |
 
-```
+```sh
 scuro control status
 scuro control network block        # and: scuro control network restore
 scuro control vms pause            # and: scuro control vms resume
@@ -604,7 +606,7 @@ sudo scuro control vms pause -all  # whole host (root only)
 
 Both directions ask for confirmation (`-y` confirms in a script). The default scope is **My
 workloads**, based on your user. Root can choose the whole host. Pausing adds a traffic block.
-resuming removes it only once the resume succeeds, and a network block you asked for separately
+Resuming removes that block only after the VM resumes. A separate network block
 stays. A personal control cannot override a host-wide one. After the last pause is released,
 only VMs that were running when first paused resume. VMs that were already paused stay
 paused, and nothing is restarted. A pause also refuses starts, resumes and restarts for that

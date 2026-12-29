@@ -36,9 +36,6 @@ Peering uses a reachable SSH service on the destination and requires no separate
 
    Once setup begins, Ctrl+C, terminal hangup and normal termination signals
    allow the change or rollback to finish before VM starts resume.
-   A forced kill during setup can leave `/run/scuro-peer-setup`, which
-   blocks VM starts. Check that the command is no longer running and inspect
-   the service and firewall settings before clearing that marker and retrying.
 
 2. Pair them. On the host that will be called (host B):
 
@@ -46,16 +43,17 @@ Peering uses a reachable SSH service on the destination and requires no separate
    scuro peer pair
    ```
 
-   It prints a one-time code and waits five minutes for a login over ssh from the same user. Three wrong codes close the
+   It prints a one-time code and waits five minutes for a login over SSH from the same user. Three wrong codes close the
    window. On the calling host (host A):
 
    ```
    scuro peer add ssh://USER@HOST
    ```
 
-   `USER` is the account that ran `scuro peer pair` on host B, and `HOST` is its name or address. ssh asks for your
-   password or key as usual. Enter the code when asked. Both screens then show the same six check digits: answer `y` on
-   both hosts only if they match.
+   `USER` is the account that ran `scuro peer pair` on host B. `HOST` is its name or address.
+   Pairing uses your normal SSH client and `known_hosts` settings. Verify the host key and
+   sign in as usual. Enter the code when asked. Answer `y` on both hosts only if both
+   screens show the same six check digits.
 
    Each side saves the other's key in `/var/lib/scuro/peers.json` and asks for sudo to do it, so run pairing as your
    normal user. If one of the two saves fails, pairing can end up saved on only one host. Check `scuro peer ls` on both
@@ -63,7 +61,7 @@ Peering uses a reachable SSH service on the destination and requires no separate
 
 3. Check the link: `scuro peer ping NAME`.
 
-Pairing also lets host B's ssh accept host A's key for the peer link and nothing else (one restricted line in
+Pairing also lets host B's SSH server accept host A's key for the peer link and nothing else (one restricted line in
 `~/.ssh/authorized_keys`: no shell, terminal or forwarding), so there is no further setup. Share the code privately and
 never log it. It has 50 bits and is stretched with 600,000 rounds, which slows guessing, but only the short window and
 the matching check digits make it safe.
@@ -75,32 +73,34 @@ the matching check digits make it safe.
 | `sudo scuro peer enable` or `disable` | Set up or stop peering on an idle host |
 | `scuro peer id` | Show this host's fingerprint |
 | `scuro peer ls [-json]` | List paired peers |
-| `scuro peer pair [-as NAME]` | Wait for a host to pair, through ssh |
+| `scuro peer pair [-as NAME]` | Wait for a host to pair, through SSH |
 | `scuro peer add [-name NAME] [-code CODE] ssh://USER@HOST` | Pair with a host that is waiting |
-| `scuro peer rm NAME` | Remove a peer (needs administrator permission) and close its live links |
+| `scuro peer rm NAME` | Remove a peer and close its live links. Scuro requests sudo to update the trusted list. |
 | `scuro peer ping NAME` | Check the pinned link to a peer |
 | `scuro peer via NAME ADDRESS` | Change its address: `ssh://USER@HOST[:PORT]` |
-| `scuro peer ssh-key` | Show this host's ssh key for peers, and the command to run on the host it will call |
-| `scuro peer ssh-allow KEY` | Allow a peer's ssh key to open the peer link as you, and nothing else (no sudo needed) |
+| `scuro peer ssh-key` | Show this host's SSH key for peers, and the command to run on the host it will call |
+| `scuro peer ssh-allow KEY` | Allow a peer's SSH key to open the peer link as you, and nothing else (no sudo needed) |
 
 Only the administrator's CLI writes the trusted list. The daemon reads it, and its helper interface has no way to change
 trust. Being allowed to run VMs (`scuro user ls`) does not let you change host trust.
 
-### Doing the ssh part by hand
+### Doing the SSH part by hand
 
 Pairing sets this up for you. To do it yourself, on host A run `scuro peer ssh-key`, which prints a key line. On host B,
 as the user host A logs in as (who must be allowed to use scuro), run `scuro peer ssh-allow 'ssh-ed25519 AAAA...'`. That
-adds `restrict,command="/usr/local/bin/scuro peer bridge"` to that user's `authorized_keys`. Then on host A:
+adds a restricted command to that user's `authorized_keys`. The command is
+`/usr/bin/scuro peer bridge` for a package or `/usr/local/bin/scuro peer bridge`
+for a standalone installation. Then on host A run the following command.
 
 ```
 scuro peer via NAME ssh://USER@HOST
 scuro peer ping NAME
 ```
 
-The ssh host key is not checked and no `known_hosts` is kept. What authenticates the other host is its pinned key inside
-the TLS session, which runs inside the ssh channel. A network observer sees an ordinary ssh connection. The caller needs
-`openssh-client`. A host without an ssh service cannot be a peer, and a host that only calls out (a laptop, WSL) needs
-nothing open. WSL in its default NAT mode can call other hosts but cannot receive calls.
+After pairing, the daemon's SSH tunnel does not check or save SSH host keys in `known_hosts`.
+Scuro authenticates the peer with the pinned key inside the TLS session. The calling host
+needs an SSH client. Only a host that receives calls needs a reachable SSH service.
+WSL in its default NAT mode can call other hosts but cannot receive calls.
 
 ## Reach a VM on another host
 
@@ -126,15 +126,16 @@ once when either host's policy stops allowing it.
   key you pinned. A router only carries these statements and cannot make or change one. A statement counts only for the
   host it was made for, and for an hour, and so does the certificate that the VM gets for it. Keep the clocks of both
   hosts and of the VMs right. Both VMs need it on, or both `off_insecure`. A route where they differ is refused. Both
-  images need a current agent. A vault tied to its boot can refuse a changed image, so keep the original image and back
+  images need a current guest agent. A vault tied to its boot can refuse a changed image, so keep the original image and back
   up first ([storage](storage.md#back-up-a-vault)).
-- **The firewall** opens only the address and ssh port of each paired host, shortly after you pair or change one. A peer
-  requires an IP address for the firewall rule. Use the peer's IP address. If a firewall load fails, read the service log
-  and run `sudo scuro firewall refresh`. Do pairing, address changes and firewall edits one at a time.
+- **The firewall.** For a private peer, use a literal IP address so Scuro can open only that
+  address and SSH port. Public addresses already have access. If a firewall load fails,
+  check the service log and run `sudo scuro firewall refresh`. Pair hosts, change addresses
+  and edit firewall rules one operation at a time.
 - **Logs.** The policy router logs each remote stream with `audit=true`. The log names the peer, calling VM, receiving VM, and port.
   The policy router also logs refusals (once per caller and target every 10 seconds). It sends "not allowed" to the other host.
-- **Limits.** Incoming streams are capped at 64 per peer, plus each target VM's own cap. The listener and the ssh bridge
-  each admit at most 32 links at once. These are resource bounds, not fairness: one peer can use up shared capacity.
+- **Limits.** The SSH bridge accepts up to 32 simultaneous links. Each peer can open up to
+  64 incoming streams, subject to the target VM's limit. One peer can use all shared capacity.
 
 ## Ending trust
 
@@ -142,7 +143,7 @@ Remove a peer on both hosts: `scuro peer rm NAME`. The CLI asks the daemon to re
 watcher as a fallback. New handshakes recheck the file, and existing links close on removal, replacement or unreadable
 metadata. This is enforced by the daemon, not by revoking certificates already issued to guests.
 
-Removal does not edit anyone's `authorized_keys`. When you retire ssh access, also remove that peer's restricted line on
+Removal does not edit anyone's `authorized_keys`. When you retire SSH access, also remove that peer's restricted line on
 the receiving account. It cannot pass the TLS check once the peer is removed.
 
 ## What peering does not do
@@ -165,6 +166,9 @@ control.
 
 ## Diagnose peer connections
 
+If setup stops abruptly, `/run/scuro-peer-setup` can block VM starts. Confirm that setup
+has exited and check the service and firewall settings before you clear the marker and retry.
+
 `scuro doctor -peers` checks the running daemon and the configured start
 command separately. It also checks the published identity and watcher,
 then attempts authenticated pings to configured outgoing peers with a shared
@@ -172,9 +176,9 @@ ten-second budget. The dashboard performs passive checks only. With sudo
 the command also checks the live nftables sets for expected private peer
 addresses and ports. Use `scuro peer ping NAME` to retry one connection.
 
-For an SSH permission error, verify the destination account and restricted
-bridge key. Check changed SSH host fingerprints directly on that host before
-changing your known hosts. Scuro's own pinned identity is separate. If the
+For an SSH permission error, check the destination account and restricted bridge key.
+If `scuro peer add` reports a changed SSH fingerprint, verify it on the destination host
+before updating `known_hosts`. Scuro's pinned identity is separate. If the
 helper cannot read it, preserve the private key, public record and peer list,
 check the helper journal and restore a known good backup. Generating a new
 identity changes the fingerprint and requires re-pairing on every host.

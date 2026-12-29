@@ -33,7 +33,7 @@ Run `scuro policy check FILE` to see the errors.
 
 ## Start from a preset
 
-```
+```sh
 scuro policy new NAME -o NAME.json                       # no internet access
 scuro policy new NAME -network web-read -o NAME.json     # any public site, read only
 scuro policy new NAME -network web-full -o NAME.json     # full Internet: any public site, uploads too
@@ -50,7 +50,7 @@ scuro policy save NAME NAME.json                         # the policy in force f
 Every Internet rule states its access. `-allow-read` gives a named host read-only access, and
 `-allow-full` gives full access (uploads too) to a host or address range and its ports. Both can be
 added to `web-read`, `web-full` or `debian`, and both can be repeated. `-network none` takes no rules. Read only means the router inspects
-HTTPS and allows downloads (GET, HEAD); a GET request can still carry data, and some clients that
+HTTPS and permits GET, HEAD and OPTIONS. A GET request can still carry data, and some clients that
 pin certificates fail. See [read-only egress](#read-only-egress).
 
 `policy show` lists what the VM can reach, what it can call and serve, its secrets, and any
@@ -134,8 +134,8 @@ address, which `local_ports` leads to the other VM:
 
 The first block is in `web.json`, the second in `db.json`. Set the client in `web` to
 `127.0.0.1:15432`. Both VMs also need the same end-to-end setting. The policies give no database
-and no storage: plan the data on a [vault](storage.md#vaults). `-allow` takes Internet host
-names only, not VM names.
+and no storage. Plan the data on a [vault](storage.md#vaults). Use `-allow-read` or
+`-allow-full` for internet hosts. Only `-allow-full` also accepts CIDR ranges. Use routes for VM names.
 
 ### Check the routes before a VM starts
 
@@ -144,7 +144,7 @@ renamed to `web-2`, or a VM that `scuro try` names `web-try-XXXXXX`, passes that
 still refused by `db`. `scuro policy routes` reads several files together and compares both ends
 of each route. No VM needs to exist, and no connection is made:
 
-```
+```sh
 scuro policy routes web.json db.json
 ```
 
@@ -241,16 +241,16 @@ tier describes digest-pinned OCI manifests.
 | `image.digests` | Exact `sha256:<hex>` pins. For native images, use the hash of the signed manifest bytes. For imported disks, use the hash of the initial raw template. Required unless `min_tier` is `native`. |
 | `image.rollback_protection` | Optional. Leave out for the default (on). `required`: refuse to start if the host has it off, or if the image has no release number. `off_insecure`: this VM may start older builds of its image. See [rollback protection](images.md#rollback-protection). |
 | `image.disk_verify` | Optional, for imported disk images. Leave out for the default (on): the disk is checked against its signed hash when the VM's own copy is made. `off_insecure`: skip that check for this VM (the signature and size are still checked). See [importing](import.md). |
-| `boot.disk` | Optional, for imported disk images. Leave out to keep the VM's disk between runs. `ephemeral`: a fresh copy every run, deleted when the VM stops. See [importing](import.md). |
 | `resources.vcpus` | 1-64. |
 | `resources.memory_mib` | 32 MiB to 1 TiB. A VM with a GPU requires at least 512 MiB. |
 | `resources.scratch_mib` | Optional scratch disk size. |
 | `resources.scratch_encryption` | Optional. Leave out for the default (on): the guest encrypts its scratch disk with a per-run key that never leaves guest memory. `required`: encrypted even if the host has it off. `off_insecure`: this VM's scratch disk is plain text on the host disk. See [storage](storage.md#scratch-disk). |
 | `resources.vault_mib` | Optional size of a persistent disk (the vault), mounted at `/vault`, that outlives the VM. 16 or more. See [vaults](storage.md#vaults). |
 | `resources.vault_seal` | Optional, with `vault_mib`. Leave out for the default: encrypted, the key sealed in the VM's virtual TPM to what it booted, so a changed kernel command line, agent or workload cannot unlock it. The VM then needs a vTPM, or it does not start. `off_insecure`: no encryption, no TPM needed. See [vaults](storage.md#vaults). |
+| `resources.max_pids` | Reserved. Scuro rejects nonzero values. Guest process limits are unavailable. Host cgroups cap QEMU threads separately. |
 | `boot.tpm` | Optional. Leave out for the default: a virtual TPM with measured boot when the host has swtpm and the VM has a secure channel, otherwise none (the host says so). `required`: refuse to start without it. `off_insecure`: no TPM. See [boot trust](boot-trust.md). |
 | `boot.kernel` | Optional. Leave out to boot the kernel the image was built with. `cpu` or `gpu`: the host's selected signed kernel of that kind (`scuro kernel ls`), so one image runs on either. |
-| `resources.max_pids` | Reserved. Scuro rejects nonzero values. Guest process limits are unavailable. Host cgroups cap QEMU threads separately. |
+| `boot.disk` | Optional, for imported disk images. Leave out to keep the VM's disk between runs. `ephemeral`: a fresh copy every run, deleted when the VM stops. See [importing](import.md). |
 | `volumes` | Optional. Signed read-only data volumes, as `{ "name": ..., "mount": ... }`. `mount` is `/models` or `/data`, each used once. |
 | `gpu.mode` | `none` or `vfio`. |
 | `gpu.card` | `auto` or a card's PCI address (`0000:01:00.0`). Scuro assigns the card and its functions in the same IOMMU group. It rejects a group with a non-bridge device from another PCI slot. `auto` selects the only [supported GPU](gpu.md#supported-gpus) with an IOMMU group, or the only one bound to VFIO when there are several. Scuro refuses a card that is not supported. Use `card` or `devices`. |
@@ -277,13 +277,13 @@ tier describes digest-pinned OCI manifests.
 Edit the policy file, then preview the change. `-dry-run` prints what would change and applies
 nothing:
 
-```
+```sh
 scuro policy apply -dry-run VM FILE
 ```
 
 When the preview shows the change you want, apply it and answer the question:
 
-```
+```sh
 scuro policy apply VM FILE
 ```
 
@@ -303,7 +303,7 @@ daemon refuses it and nothing changes. Run the command again to see the new chan
 A program that shows the review itself runs two commands. The first reports `base`, which names the
 state of the VM and the exact policy it compared. The second applies only that:
 
-```
+```sh
 scuro policy apply -dry-run -json @HOSTNAME FILE
 scuro policy apply -y -base BASE -json @HOSTNAME FILE
 ```
@@ -324,25 +324,8 @@ its vault, such as the [Debian machine](debian.md), turning `host_exec` on lets 
 as root in the VM. If anything else differs (image, resources, boot, GPU, volumes), apply refuses
 and names the field.
 
-To change a setting that is fixed at start, stop the VM, apply the edited file while it is
-stopped, then start it. A stop and start without the apply keeps the saved policy. First
-stop the VM and preview the change:
-
-```
-scuro stop VM &&
-scuro policy apply -dry-run VM FILE
-```
-
-Check the changes in the preview. The VM stays stopped. When the changes are right, apply
-the file and start the VM:
-
-```
-scuro policy apply VM FILE &&
-scuro start VM
-```
-
-The daemon applies live network changes in the policy router. Device, memory, disk and kernel settings
-take effect when the VM starts.
+To change a setting fixed at startup, [apply the policy while the VM is stopped](#change-a-stopped-vms-settings).
+Restarting the VM alone keeps the saved policy.
 
 If Scuro warns that it could not save the rules, the running VM uses the new rules and the next start
 uses the old rules. The command then exits with status 1 and prints the command to run again, with the
@@ -356,7 +339,7 @@ remove it after the VM stops.
 
 Saving can change what the VM may do after its next restart even when the running VM does not
 change. The preview lists those changes under **At the next start**. Unless Scuro verifies that
-they only remove access, it asks before saving, also when the live part of the change only removes
+they only remove access, it asks before saving, even when the live part of the change only removes
 access (`-y` answers for a script). A change to the saved policy after the preview refuses the apply.
 
 ## Add one site
@@ -365,7 +348,7 @@ access (`-y` answers for a script). A change to the saved policy after the previ
 file. HOST is one full name, without `*`. It works like any other apply: it shows the change, asks, and takes
 `-dry-run`, `-y`, `-base` and `-json`.
 
-```
+```sh
 scuro policy apply -allow-read files.example.org:443 VM
 ```
 
@@ -392,6 +375,20 @@ first, because the next start uses the new policy (`-y` answers for a script). U
 new resources, volumes, GPU or boot settings for the next start. `-dry-run` lists every change,
 such as `resources.memory_mib 8192, was 4096`, with the network changes, and runs the same vault
 checks as the apply.
+
+Stop the VM and preview the edited file. If the VM is already stopped, skip the first command.
+
+```sh
+scuro stop VM &&
+scuro policy apply -dry-run VM FILE
+```
+
+Check the preview. If the changes are correct, apply the file and start the VM.
+
+```sh
+scuro policy apply VM FILE &&
+scuro start VM
+```
 
 If the new settings change a boot measurement for a sealed vault, Scuro refuses to start and
 keeps the data encrypted. Run `scuro vault upgrade NAME` to review the change and upgrade the vault,
@@ -459,10 +456,10 @@ rate caps and the log limit and reveal that, but do not remove it. Use named hos
 `*` if the workload does not need to browse.
 
 **The cost.** For read-only hosts the policy router sees the plain text of requests and responses.
-That applies only to those rules: full rules, VM-to-VM routes and the secure channel are
-unchanged. If you do not trust the host, do not use read-only rules. Programs that pin
+A `full` rule also requires inspection if the destination uses credential swap.
+Read-only rules do not change VM-to-VM routes or the secure channel. If you do not trust the host, do not use read-only rules. Programs that pin
 certificates or bring their own CA list (some Java, Go and Rust programs) fail on inspected
-hosts, and the policy router blocks the requests. Give such a host a `full` rule.
+hosts, and the policy router blocks the requests. A `full` rule avoids inspection only if the host does not require credential swap.
 
 **How the guest trusts the policy router.** Each VM gets its own certificate authority when it
 starts. Its key exists only in router memory and is discarded when the VM stops. The guest agent
@@ -472,10 +469,11 @@ in `/run/scuro-ca` (the image stays read-only) and sets `SSL_CERT_FILE`, `CURL_C
 authority signs only for the host the guest was allowed to reach, and only that VM trusts it.
 The image needs the `ca-certificates` package, which Scuro's images have.
 
-To turn read-only egress off for every VM, start the daemon with `-no-inspect`: no
-authority is handed out, and read-only rules refuse the connection (full rules keep
-working). `scuro ps -v` has an INSPECT column showing `read-only`, `swap` or both when the
-router reads a VM's traffic, and `off` when rules exist but inspection is off.
+With `scuro daemon -no-inspect`, the router supplies no inspection CA. It refuses
+read-only connections and connections that require credential swap, even if the
+egress rule permits full access. Other full-access connections still work.
+The INSPECT column in `scuro ps -v` shows `read-only`, `swap` or both when the router
+reads a VM's traffic. It shows `off` when rules exist but inspection is off.
 
 From inside a VM with such a rule, a quick check:
 

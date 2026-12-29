@@ -2,7 +2,7 @@
 
 Scuro can assign a complete GPU to one VM through VFIO passthrough. A compatible driver runs inside the guest. On supported NVIDIA configurations with wiping enabled, the guest agent wipes GPU memory before the workload starts. It attempts another wipe at clean shutdown.
 
-GPU passthrough is experimental. The first public alpha targets CPU guests.
+GPU passthrough is experimental. The prebuilt alpha packages supply a CPU kernel.
 
 ## Supported GPUs
 
@@ -52,15 +52,20 @@ NVIDIA **driver volume**, so it needs no GPU image of its own. Images with the d
    On Arch:
 
    ```sh
-   sudo pacman -S base-devel bc cryptsetup curl dpkg erofs-utils gnupg kmod libelf openssl \
+   sudo pacman -S base-devel bc cryptsetup curl erofs-utils gnupg kmod libelf openssl \
      perl xz zstd
    ```
+
+   Check that `dpkg-deb` is on your path. If it is missing, use `pacman -F dpkg-deb` to
+   find a provider in your configured repositories, or install it from a source you trust.
 
    On another distribution, install the packages that give these programs: `make`, `cc`, `gcc`,
    `strip`, `flex`, `bison`, `bc`, `perl`, `pkg-config`, `openssl`, `zstd`, `xz`, `modinfo`, `curl`,
    `gpg`, `gpgv`, `dpkg-deb`, `mkfs.erofs` and `veritysetup`, and the development files for libelf
-   and OpenSSL. With `-keep-kernel`, GPU setup builds no kernel and needs only `make`, `cc`, `strip`,
-   `modinfo`, `curl`, `gpg`, `gpgv`, `dpkg-deb`, `mkfs.erofs` and `veritysetup`.
+   and OpenSSL. You also need `sha256sum`, `flock` and `sudo`.
+
+   With `-keep-kernel`, GPU setup skips the kernel build. It still needs `make`, `cc`, `strip`,
+   `modinfo`, `curl`, `gpg`, `gpgv`, `dpkg-deb`, `sha256sum`, `flock`, `mkfs.erofs`, `veritysetup` and `sudo`.
 
    Run GPU setup as your normal user. It checks the tools and keys before compiling. On a fresh package install it can create a local image key and ask for sudo to trust its public half for NVIDIA driver volumes:
 
@@ -83,8 +88,12 @@ NVIDIA **driver volume**, so it needs no GPU image of its own. Images with the d
    signed with the key of one kernel build, so run `scuro gpu setup` again after every GPU kernel update
    and after a change of the driver version. `scuro upgrade` does this when one of them is out of date. Setup builds a new kernel only when a newer release of the tested
    Linux series exists or the kernel options changed. Otherwise it reuses the selected signed kernel and its matching
-   local build. `-keep-kernel` reuses them without that check, and `-rebuild-kernel` always builds. Downloaded NVIDIA
-   packages are kept by checksum for 30 days after their last use. If the build succeeded but selection failed, verify and install the signed bundle before retrying. The module build uses Ubuntu's `/usr/src/nvidia-VERSION` source if it is installed. For downloads, the default version uses the exact commit from NVIDIA's verified release tag.
+   local build. `-keep-kernel` reuses them without that check, and `-rebuild-kernel` always builds.
+
+   Scuro keeps downloaded NVIDIA packages by checksum for 30 days after their last use.
+   If selection fails after a successful build, verify and install the signed bundle before retrying.
+   The module build uses Ubuntu's `/usr/src/nvidia-VERSION` source if installed. Otherwise,
+   for the default version it downloads the exact commit from NVIDIA's verified release tag.
    [Kernel and module pairing](kernel.md#nvidia-kernel-and-module-pairing)
 
 3. Check the `debian-gpu` policy. It names the `debian` image (`image.name`), so the VM boots that image. An
@@ -165,7 +174,7 @@ The policy picks the GPU kernel and the driver volume, and the guest loads the d
 - `"boot": {"kernel": "gpu"}` starts the image on the host's selected signed GPU kernel (`scuro kernel ls`)
   instead of the kernel it was built with.
 - `"gpu": {"driver": "auto"}` selects an installed driver volume for the selected GPU kernel.
-  Scuro prefers a volume that matches the GPU’s device ID. Otherwise, it selects the newest volume for that kernel.
+  Scuro prefers a volume that matches the GPU's device ID. Otherwise, it selects the newest volume for that kernel.
   A name such as `"nvidia-595-112-07-0123456789abcdef-r1-ga10x"` selects that volume. The guest mounts it read-only at `/driver`. Its
   modules load before anything else runs, then module loading is switched off as usual. A driver built for another
   kernel is refused at boot.
@@ -183,8 +192,10 @@ the exact commit. For another version it takes NVIDIA's tag, which has no checks
 
 Inside the machine, `nvidia-smi` is on the `PATH` and programs find `libcuda.so.1` through
 `/etc/ld.so.conf.d/scuro-driver.conf`, which Scuro rewrites at every start. Install CUDA libraries or anything else
-with `apt` as usual. Do not install NVIDIA's own driver packages: the driver always comes from the volume, so changing
-the policy's driver changes it with no change inside the machine.
+with `apt` as usual.
+
+Do not install NVIDIA's own driver packages. Scuro supplies the driver from the volume.
+To change the driver, change the volume in the policy.
 
 To update the GPU kernel or the driver, run `scuro gpu setup` again: it builds the kernel if a newer one exists, then the matching NVIDIA modules and driver volumes.
 GPU setup never replaces an installed driver volume, because an encrypted vault opens only with the exact volume that it was set up with. When a new
@@ -242,9 +253,10 @@ curl http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/jso
 `scuro forward` listens on loopback only, runs as you rather than as the daemon, and works only if the VM's `listen`
 rule names `host`. Each run makes a new key, readable only by your user and deleted when the forward stops. Without the
 key, requests get 401, and requests must use a local `Host` name, which stops web pages reaching it by DNS rebinding.
-Other VMs reach the server through the policy router on their policy alone: a `route` rule names the VM and port, and
-nothing else in a guest can connect. For something that is not HTTP, `-raw` forwards plain TCP with no key, and anything
-on this machine can then connect.
+For VM-to-VM connections, the caller's `routes` and the server's `listen` rules must both
+allow the connection. The host forward's bearer key does not apply to these routes.
+
+For protocols other than HTTP, `-raw` forwards TCP without a key. Any local program can connect.
 
 To keep background forwards active after logout, run `loginctl enable-linger` once. VMs continue to run after logout.
 `scuro forward ls` shows them and `scuro forward stop NAME PORT` ends one.
@@ -297,7 +309,7 @@ Limits:
 | `could not unload nvidia_uvm` | A process still has `/dev/nvidia*` open | Run `sudo fuser -v /dev/nvidia*` to identify the process. Stop that process. |
 | `in use by the host nvidia driver` | `scuro start` before `scuro gpu take` | Run `scuro gpu take` |
 | `in use by NAME` after the VM stopped | The root helper could not finish release and kept the card quarantined | Read `sudo journalctl -u scuro-helper -n 40 --no-pager` and follow the [cleanup recovery](#memory-wipe) procedure |
-| Empty console, VM keeps running | The guest is stuck before the kernel | Read the root helper log above |
+| Empty console, VM keeps running | The guest is stuck before the kernel | Check the root helper journal with `sudo journalctl -u scuro-helper -n 40 --no-pager` |
 | `Failed to initialize NVML` | The driver in the guest could not open the card | Read the full `scuro logs` output |
 | `is not supported` or `no supported GPU` | The card is not an NVIDIA GPU of the Turing generation or newer | Use CPU VMs, or a host with a [supported GPU](#supported-gpus) |
 | `no installed nvidia driver volume fits` or `was built for another kernel` | No driver volume matches the card and the selected GPU kernel | Run `scuro gpu setup` |

@@ -32,8 +32,9 @@ If you grant permission, they can start and use VMs under saved policies.
   [Try one isolated task](docs/recipes.md#try-one-isolated-task)
 - **Connect isolated environments.** The policy router allows a client VM to reach a
   service VM when the client’s `routes` rule and the service’s `listen` rule agree.
-  For a client VM named `client`, run `scuro info client` on the host to see why the
-  router denied a connection. [Configure connections between VMs](docs/policy.md#how-vms-reach-each-other)
+  Run `scuro info client` to see why a connection was denied. For external sites,
+  `scuro net activity client` lists opened and refused connections while the VM runs.
+  [Configure connections between VMs](docs/policy.md#how-vms-reach-each-other)
 - **Group VMs in a project.** Run `scuro project create NAME`, then create its VMs with
   `scuro create -project NAME LABEL`, or add a saved VM with `scuro project add NAME VM`.
   Connect them with `scuro project connect NAME FROM TO PORT`. Each change checks that the policies allow
@@ -119,11 +120,11 @@ Type `exit` to disconnect. The VM keeps running, and the vault keeps your packag
 
 In the dashboard (`scuro dashboard`), press `n` on Machines: the New VM form comes filled in.
 Change any setting, then choose **Create and Connect**. [Try one isolated task](docs/recipes.md#try-one-isolated-task) ·
-[When installation stops](docs/getting-started.md#when-installation-stops) ·
-[Uninstall](docs/getting-started.md#uninstall)
+[When installation stops](docs/getting-started.md#when-installation-stops)
 
-To remove a source or standalone install, run `scuro uninstall -check` to
-preview removal, then `scuro uninstall`. [Uninstall](docs/getting-started.md#uninstall)
+For a source or standalone install, preview removal with `scuro uninstall -check`,
+then run `scuro uninstall`. See [Uninstall](docs/getting-started.md#uninstall) for
+package removal and data retention.
 
 ## Host platforms
 
@@ -175,9 +176,7 @@ available. [Security model](docs/security.md) · [Guest profiles](docs/architect
 - Run `scuro dashboard` to manage VMs and inspect their policies.
   [Dashboard guide](docs/dashboard.md) · [CLI reference](docs/cli.md)
 - Use [Scuro Desktop](docs/desktop.md) to manage the same VMs and projects in a graphical interface.
-- List projects with `scuro project ls`. To move a project, copy
-  `~/.config/scuro/projects/NAME/`. Back up VM data separately.
-  [Move or back up a project](docs/projects.md#move-or-back-up-a-project)
+- [Group VMs in a project](docs/projects.md) or [move a project to another host](docs/projects.md#move-or-back-up-a-project).
 - Give an AI agent scoped access to VMs. [Agent setup](docs/agents.md)
 - Define what a VM can reach and how it handles credentials and data.
   [Policy](docs/policy.md) · [Host access](docs/host-access.md) ·

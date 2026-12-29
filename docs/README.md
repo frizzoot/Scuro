@@ -1,6 +1,6 @@
 # Documentation
 
-Read [Getting started](getting-started.md) to install Scuro and start a VM. After installation, [try one isolated task](recipes.md#try-one-isolated-task) with the supplied Debian image. See [Recipes](recipes.md) for more examples. See [Features and use cases](features.md) for supported guest profiles and examples.
+Read [Getting started](getting-started.md) to install Scuro and start a VM. After installation, [try one isolated task](recipes.md#try-one-isolated-task) with the supplied Debian bootstrap image. See [Recipes](recipes.md) for more examples. See [Features and use cases](features.md) for supported guest profiles and examples.
 
 The guides follow the screens of the dashboard: Home, Machines, Network, Assets, Access and Host. `scuro help` lists the commands in the same groups. In a terminal, `scuro help guide` lists the guides and `scuro help guide NAME` shows one. NAME is the file name without `.md`, such as `scuro help guide storage`.
 
@@ -15,7 +15,7 @@ The guides follow the screens of the dashboard: Home, Machines, Network, Assets,
 | [Scuro Desktop](desktop.md) | Use the optional graphical app on Linux or Windows 11 with WSL2 |
 | [Verify a release](release.md) | Check the release tag and the signed checksums of a download |
 | [Features and use cases](features.md) | Supported guest profiles and what each feature is for |
-| [Recipes](recipes.md) | A VM for a coding agent, a container as a VM, a VM you already have |
+| [Recipes](recipes.md) | Try one isolated task, set up a coding agent or import a container or VM |
 
 ## Home
 

@@ -5,14 +5,14 @@ An AI agent on the host can use Scuro to work in isolated VMs. Scuro provides tw
 - The [Scuro skill](../skills/scuro/SKILL.md) guides an AI agent that uses the Scuro CLI.
 - The MCP server (`scuro mcp`) gives an AI agent tools with access limits that you set.
 
-Set up the integration you want in your AI agent. Keep Scuro’s protections
+Set up the integration you want in your AI agent. Keep Scuro's protections
 enabled and treat VM output as untrusted data.
 
 Build the Workbench image and policy once using the [coding agent recipe](recipes.md#1-a-vm-for-a-coding-agent-to-work-in).
 
 A task such as *"create a VM, analyze this file in it, bring back the result and delete the VM"* is one command:
 
-```
+```sh
 work=$(mktemp -d) &&
 printf '2\n3\n' > "$work/data.csv" &&
 scuro try -in "$work/data.csv" -out result.txt -to "$work" workbench -- python3 -c 'from pathlib import Path; Path("result.txt").write_text(str(sum(map(int, Path("data.csv").read_text().splitlines()))))' &&
@@ -20,7 +20,7 @@ cat "$work/result.txt"
 ```
 
 `scuro try` starts a new VM from the `workbench` policy under a name of its own, and removes the
-VM and its vault at the end, also when the command fails. If a `-out` copy fails, the VM stays so
+VM and its vault at the end, even when the command fails. If an `-out` copy fails, the VM stays so
 the files can be copied by hand, and the summary names it. With `-json` it prints the command's
 status, its output, the copied files and what was removed as one object. For several commands in one VM, use
 `scuro create -start -json`, `scuro exec` and `scuro cp`, as in the
@@ -34,7 +34,7 @@ why the policy router recently refused something.
 ## Install the Scuro skill
 
 From the root of the Scuro source checkout, copy the `skills/scuro` directory
-to your AI agent’s personal skills directory. Use the commands for your client.
+to your AI agent's personal skills directory. Use the commands for your client.
 
 **Codex CLI**
 
@@ -74,26 +74,27 @@ Use the following flags to allow additional operations. MCP cannot read secrets 
 | `-dir FOLDER` | `scuro_copy_in` and `scuro_copy_out`. Files go in only from inside FOLDER, and results come out under `FOLDER/VMNAME/` |
 | `-any-vm` | The run tools act on any VM you own, not only ones this server started |
 
-`scuro_start` takes the name of a saved policy, which you control, and optionally the name of an
-installed image. The image is, in order: the one the call names, the policy's `image.name`, then the
-image named like the policy. It always makes a new
-VM whose hostname and label are the policy's name, and fails when that hostname is taken. It never
-starts or changes a VM that exists, and it refuses a saved policy whose `name` inside differs. `-policy` limits the
-policies, not the images: the policy's `image.min_tier` and resource checks still apply to the image the AI
-agent chooses. To fix the image as well, pin it in the policy with `image.digests`. `scuro policy show` then
-lists it in the **Image Pins** row. The tool waits up to about 90 seconds for commands to work, and its reply says what it saw in
-`commands`: `ready`, `not_allowed` (no guest agent, or the policy has no `host_exec`), `stopped` (the VM stopped,
-or another boot took the name), `unsupported` (the image's guest agent is older than the host: rebuild the
-image) or `not_ready` (no answer in time). The check asks the guest agent itself and runs
-no program in the VM, and the whole wait, checks included, ends after about 90 seconds.
-`ready` means the guest agent takes commands. It is not the same as the application being ready.
-`scuro_remove` removes a stopped VM in every mode. It checks the VM and removes only that saved definition (with
-`-allow-run` alone, only the boot this server started), and takes the VM out of personal projects like `scuro rm`.
-Its reply names what stays: `vault`, `disk`, `rules_that_stay`, `project_issues`, and in `unknown` the lists that
-could not be read. It never removes a vault or a disk. Permission
-follows the exact VM that was started: restarting or replacing a VM does not pass it on. With `-allow-run` alone, `scuro_stop` targets the instance this server started and
-requests a clean shutdown. In `-any-vm` mode it uses the ordinary stop command, which can force
-power-off if shutdown fails or times out. Save work before requesting a stop.
+- **`scuro_start`** creates a new VM with the saved policy's name as its hostname
+  and label. It refuses a mismatched policy name or a hostname already in use.
+  It chooses the explicitly requested image, then the policy's `image.name`,
+  then the image named after the policy. `-policy` limits policy selection.
+  The image still has to satisfy `image.min_tier` and resource checks. To pin
+  the image, set `image.digests` and check **Image Pins** in `scuro policy show`.
+
+  The tool asks the guest agent about command readiness for up to about 90 seconds
+  without running a program. The `commands` field reports `ready` (the guest agent
+  accepts commands, though the application may still be starting), `not_allowed`
+  (no guest agent or no `host_exec`), `stopped` (stopped or replaced), `unsupported`
+  (rebuild the image with a current guest agent) or `not_ready` (timed out).
+- **`scuro_stop`** requests a clean shutdown of the instance this server started.
+  Permission does not carry over to a replacement or restarted VM. With `-any-vm`,
+  the ordinary stop command can force power-off after a failed or timed-out
+  shutdown. Save work first.
+- **`scuro_remove`** requires a stopped VM. With `-allow-run` alone, it checks
+  that this server started that instance. It removes the saved definition and
+  personal project memberships, keeping the vault and disk. Its reply lists
+  `vault`, `disk`, `rules_that_stay` and `project_issues`. Check `unknown` for
+  any lists it could not read.
 
 | Server flags | Tools offered |
 |---|---|
@@ -107,7 +108,7 @@ command that its user may run.
 For file transfers, create the exchange folder on the host for the account running the MCP server.
 Use its absolute path in client configuration files. For Claude Code, run:
 
-```
+```sh
 mkdir -p "$HOME/scuro-exchange" &&
 claude mcp add scuro -- scuro mcp -allow-run -policy workbench -dir ~/scuro-exchange     # Claude Code
 ```
@@ -132,15 +133,16 @@ For OpenCode, add the server to `opencode.json`:
 { "mcp": { "scuro": { "type": "local", "command": ["scuro", "mcp"], "enabled": true } } }
 ```
 
+For Hermes Agent, edit `~/.hermes/config.yaml`.
+
 ```yaml
-# Hermes Agent, ~/.hermes/config.yaml
 mcp_servers:
   scuro:
     command: scuro
     args: ["mcp"]
 ```
 
-Hermes can also send every command it runs through ssh. After `scuro ssh -setup`, a VM with sshd is reachable as
+Hermes can also send every command it runs through SSH. After `scuro ssh -setup`, a VM with sshd is reachable as
 `NAME.scuro`.
 
 ### MCP limits and host permissions
@@ -205,4 +207,3 @@ To run the AI agent inside a VM instead, so the commands it runs stay there, giv
 the model VM's port and add that VM to the model VM's `listen` rule. The AI agent reaches the model as
 `http://NAME.scuro:PORT/v1` through the policy router, and its VM needs no network card. With a
 [secret](secrets.md#between-vms), the model server can require a token that the AI agent's VM never holds.
-

@@ -13,7 +13,7 @@ public keys. An optional `scope cpu gpu` line limits it to those kinds. Image si
 Use 0755 for these dedicated public-key directories and 0644 for public keys, so
 ordinary users can verify status, previews and builds. Keep private keys elsewhere.
 To stop trusting a publisher, delete its `.pub` file and keep the folder. An upgrade
-does not put a deleted key back, not even the one of the Scuro releases.
+does not restore deleted keys, even the Scuro release key.
 No image signing key is trusted implicitly. A trusted signature establishes who
 published these bytes. It does not establish boot qualification or which CVEs the
 release fixes. Use the publisher's release notes to decide whether to adopt it.
@@ -43,10 +43,9 @@ scuro kernel ls
 sudo scuro kernel install gpu scuro-kernel-gpu.tar
 ```
 
-`kernel install` reads a signed bundle from a file or standard input. `-json` prints schema
-version 1 results. With no subcommand, `scuro kernel` shows status. Routine status
-shows versions, releases, and trust status. `status -details` also shows publisher IDs, full
-hashes and paths. A missing CPU needs attention. An absent GPU is explicitly optional.
+`scuro kernel install` reads a signed bundle from a file or standard input. Use `-json` for schema version 1 results.
+Run `scuro kernel ls` to see versions, releases and trust status. Use `scuro kernel ls -details`
+for publisher IDs, full hashes and paths. If the CPU kernel is missing, install a signed release. The GPU kernel is optional.
 
 `install -dry-run` authenticates the bundle and previews the change without sudo
 or store writes. It shows the selected/replacement releases, whether the publisher
@@ -169,8 +168,8 @@ error. Check which installed kernels and vaults need that publisher before
 changing its trust entry.
 
 Build as the source owner. The installed root-owned script/configuration is used
-first, with a checkout fallback. Needs curl, gpg, tar, xz, gcc, make, flex, bison,
-bc, libelf/OpenSSL headers and zstd. `images/kernel/check-config.sh` merges
+first, with a checkout fallback. Install curl, gpg, tar, xz, gcc, make, flex, bison,
+bc, perl, pkg-config, sudo, the libelf and OpenSSL headers, and zstd. `images/kernel/check-config.sh` merges
 `allnoconfig` plus the fragments and fails if Kconfig drops a requested option.
 `common.config` supplies the boot path, verity, scratch encryption, and hardening. `x86.config`
 and `arm64.config` have the options of one architecture.
@@ -183,15 +182,15 @@ of v0.1.0-alpha.1 do not have these protections. To see which ones a VM uses, ru
 grep . /sys/devices/system/cpu/vulnerabilities/*
 ```
 
+`linux-7.config` has the options that Linux 7 renamed or removed.
+The CPU kernel disables modules and supports XFS, Btrfs, GPT, and MSDOS partitions. The GPU kernel requires signed modules.
+
 To start a finished kernel in an emulated VM, with a verified root disk and a virtual TPM,
 run this command in a checkout. It needs QEMU, swtpm, erofs-utils and veritysetup, but no KVM:
 
 ```sh
 SCURO_BOOT_KERNEL=~/scuro-kernel/vmlinuz-cpu go test -run TestKernelStarts -v ./internal/vm
 ```
-
-`linux-7.config` has the options that Linux 7 renamed or removed.
-The CPU kernel disables modules and supports XFS, Btrfs, GPT, and MSDOS partitions. The GPU kernel requires signed modules.
 
 Every build retains its source, output, log and module-signing keys in a new
 `~/scuro-kernel/out/KIND-VERSION.ID/` directory. The convenience file
@@ -214,7 +213,7 @@ GPU bundles carry the public DER certificate, never the private module-signing k
 A signature authenticates the publisher's configuration/build assertions. It does
 not independently prove that configuration was used to compile the binary.
 Publishers still need configuration, boot, module-loading and performance tests.
-How many CVEs apply to a configuration is a separate [kernel security updates](#kernel-security-updates).
+See [Kernel security updates](#kernel-security-updates) to check which advisories apply to your configuration.
 
 ## NVIDIA kernel and module pairing
 
@@ -234,7 +233,7 @@ and exact module hashes. The old shared version-only cache cannot satisfy this
 check. The receipt is local build evidence, not remote attestation. The kernel
 itself enforces module signatures, and the guest agent disables further module loading
 after loading the GPU modules. Keep the private key with its original build.
-a new signed GPU kernel still needs modules built with its matching signing key.
+A new signed GPU kernel still needs modules built with its matching signing key.
 Public bundles alone do not supply this build/signing environment.
 
 ## Refresh a signature
@@ -246,14 +245,19 @@ generation with a new hybrid key. Use the unpacked generation directory.
 scuro kernel refresh-signature -key kernel-signing.key cpu reviewed-cpu
 ```
 
-The command keeps the exact manifest bytes and release number. The host
-must trust the new public key before it accepts the updated signature.
-Run `scuro kernel verify cpu scuro-kernel-cpu.tar` on the resulting bundle.
+This replaces `reviewed-cpu/manifest.sig` in place. The manifest bytes and release number
+stay the same. The host must trust the new public key before it accepts the signature.
+Create a new CPU bundle from the reviewed files, then verify it.
+
+```sh
+tar -C reviewed-cpu -cf scuro-kernel-cpu.tar manifest.json manifest.sig vmlinuz config &&
+scuro kernel verify cpu scuro-kernel-cpu.tar
+```
 
 ## Kernel security updates
 
 Run `scuro kernel ls -details` to identify the selected CPU and GPU
-kernels. Check the publisher’s release notes against the vulnerability
+kernels. Check the publisher's release notes against the vulnerability
 records for that Linux version. `scuro upgrade` updates the kernels, the
 images that use them and the VMs, in the correct order. To do the steps by hand,
 update the affected kernel, then rebuild native images that use it. Follow the

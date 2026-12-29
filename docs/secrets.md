@@ -5,7 +5,7 @@ In an HTTPS credential swap, Scuro keeps the credential on the host. The workloa
 The [Debian machine](debian.md) supports HTTPS credential swap on the host.
 Only a native workload can make a VM-to-VM call with credential swap.
 Imported disk VMs (`fullvm`) cannot use `network.secrets`, even with the guest agent installed.
-[Compare guest profiles](architecture.md#guest-profiles)
+See [Compare guest profiles](architecture.md#guest-profiles).
 
 ## Store a secret
 
@@ -161,24 +161,22 @@ name and closes the connection. Restart the VMs involved after rotating the secr
 
 ## What the router does to responses
 
-A server that echoes the credential back (a debug page, an error message) does not hand it
-to the VM: the policy router replaces the real value in response headers and bodies with the
-placeholder, and logs it. It keeps doing so for later requests on the same connection. On
-connections to a host that credentials go to, it also looks for the VM's other secrets, and for
-secrets of 16 bytes or more that other running VMs may send to that host. It masks those with
-asterisks. Shorter secrets of other VMs are left out, because a VM could otherwise use the
-masking to test guesses at them. The guest agent does the same with all the credentials it
-holds for VM-to-VM requests. A response with the secret in the *name* of a header is refused,
-because a name cannot be replaced safely. The user name of a login is replaced in values and
-bodies only, since it can be a word that servers use in their own header names. A user name with
-fewer than 8 characters, such as `git`, is not replaced at all: that would break the server's own
-text and files. The password, and the user name and password together, always are. For values
-and bodies this matches the value byte for byte. A server that encodes it first
-(base64, URL escaping, JSON escapes) is not caught. The policy router asks for uncompressed responses
-from hosts that the VM has a credential for. Once a connection has carried a credential, it
-refuses a response with a body if any `Content-Encoding` value is not `identity`, and sends
-responses in chunks because their length can change. An encoded response on another connection
-passes without a check of its body.
+- **Echoed credentials.** The router replaces the exact credential in response headers
+  and bodies with the placeholder and logs the replacement. The check continues on
+  later requests on that connection. Encoded values (Base64, URL or JSON escapes)
+  can pass through because the match is byte for byte.
+- **Other credentials.** For a host that receives credentials, the router masks the VM's
+  other secrets with asterisks. It also masks secrets of at least 16 bytes that other
+  running VMs may send to that host. The minimum prevents a VM from testing guesses
+  at short secrets. The guest agent masks the credentials it holds for VM-to-VM requests.
+- **Headers and logins.** The router refuses a response with a secret in a header name.
+  It replaces a login user name only in values and bodies, and only if the name has at
+  least 8 characters. It always replaces the password and the combined user name and password.
+- **Encoding.** The router requests uncompressed responses from hosts with a credential.
+  Once a connection carries a credential, the router refuses responses with a body if
+  any `Content-Encoding` value differs from `identity`. It sends responses in chunks
+  because their length can change. An encoded response on another connection can pass
+  without a body check.
 
 Requests that ask for a protocol switch, or whose path starts with two slashes
 (`https://api.example.com//v1`), are refused before a credential is put in. A server could read
@@ -241,11 +239,6 @@ machine that is started from other media signed by the same vendor, for example 
 USB on an Ubuntu host: that boot has the same PCR 7, so root in it can unseal the key and read an
 unencrypted disk. Use full-disk encryption on the host where theft of the whole machine matters.
 Binding to more PCRs would lock the store at every kernel update.
-
-Secret names and the number of secrets are shared by every user of the host. The daemon allows
-64 secrets for each user and 256 in all.
-
-Updating Scuro: keep the host's CLI, daemon and helper at the same version.
 
 ## Vault recovery
 
