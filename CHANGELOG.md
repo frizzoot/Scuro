@@ -2,6 +2,9 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- `scuro image key-status` checks whether your signing key is trusted for an image.
+  `scuro image trust-local` lets you [review and grant trust](docs/images.md#trust-your-local-signing-key)
+  for specific names before a build or import.
 - The image builder can check a [completed filesystem archive](internal/roottar/README.md)
   before it creates or signs an image. This is an internal build step.
   The existing source build and container import commands stay the same.

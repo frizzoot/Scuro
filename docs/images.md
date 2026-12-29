@@ -159,14 +159,62 @@ but does not hold your private key cannot make the host boot their image.
 | `image-signing.pub` | `~/.config/scuro/` | Anyone |
 | `NAME.pub` | `/etc/scuro/image-keys/` (root-owned) | The host, re-read on every VM start |
 
-The installer makes your key pair the first time and installs the public half. **Back up
-`image-signing.key`.** If you lose it, move the old files away, re-run the installer and
-re-sign your images.
+The archive installer makes your key pair and installs the public half. A Debian package
+install starts with the release publisher for `debian`. **Back up `image-signing.key`.**
+If one file is missing or the pair does not match, restore the original pair. Losing the
+private key means you need a new pair, a fresh grant and new signatures for your images.
+
+### Trust your local signing key
+
+Before building or importing an image, check the name you plan to use. Run these commands
+as your regular user. To prepare `workbench`, start with a read-only check.
+
+```sh
+scuro image key-status -name workbench
+```
+
+If the result says `ready`, skip the rest. If both files are missing, run
+`scuro image keygen`. Once you have a matching pair, preview the grant.
+
+```sh
+scuro image trust-local -scope workbench -dry-run
+```
+
+Check the full signer ID, the `scope` line, any existing grants and the destination.
+This grants **host-wide** trust for images and read-only volumes under those names.
+Another publisher may already sign the same names. Avoid granting your own key a
+release name such as `debian`. If the grant is correct, install it and check it.
+
+```sh
+scuro image trust-local -scope workbench
+scuro image trust-local -scope workbench -check
+```
+
+Give one `-scope` per name, for example `-scope workbench -scope base`. A quoted prefix like
+`-scope 'local-*'` includes future names beginning with `local-`. An empty scope or `*` is
+refused. The optional `-key PUBFILE` selects a public file that must match the default
+private key. Its own scope limits what you can grant. A volume-only key cannot be enrolled.
+
+Only installation asks for confirmation in a terminal and runs the installed helper with
+`sudo`. It receives the reviewed public key and scopes and creates
+`/etc/scuro/image-keys/local-<user>.pub` without replacing any file. If you need more
+names later, ask the administrator to review the existing file. Grants add up across files.
+A narrow grant cannot reduce earlier trust for all names. If all requested names are already
+covered, Scuro leaves the store alone. Neither `-dry-run` nor `-check` changes trust.
+`-check` fails if the pair is unusable or the host does not cover every requested scope.
+
+For automation, `scuro image key-status -json -name workbench` exits 0 for a completed
+query. Look for `state` equal to `ready`. `trusted_for_name` checks the actual private signer
+against the host store, even if the local public file needs repair. `next_command` is empty
+when no command is needed or a person must resolve a problem. A store read error fails the
+query. This check covers signing trust only. Installation still checks the image and release.
+
+### Trust another builder
 
 To trust another builder, check their public key through a channel you trust, then put
 their `.pub` file in `/etc/scuro/image-keys/` as root under a name of its own (never
-overwrite an existing key). To revoke a key, delete its file and keep the folder. Images it
-signed stop starting at once. This also works for the Scuro release key, `scuro-release.pub`:
+overwrite an existing key). To revoke a key, remove all grants for its signer ID and keep
+the folder. Images it signed stop starting at once. This also works for the Scuro release key, `scuro-release.pub`:
 an upgrade does not put it back.
 
 ### Limit a key to some image names

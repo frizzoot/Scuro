@@ -342,8 +342,8 @@ func verify(domain string, keys []PublicKey, name string, manifest, sigFile []by
 	return "", fmt.Errorf("signature by key %s does not verify against any trusted key", f[0])
 }
 
-// maxKeyFile bounds a public key file: two keys and a list of names.
-const maxKeyFile = 64 << 10
+// MaxKeyFile bounds a public key file: two keys and a list of names.
+const MaxKeyFile = 64 << 10
 
 func readKeyFile(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -353,10 +353,23 @@ func readKeyFile(path string) ([]byte, error) {
 	defer f.Close()
 	if st, err := f.Stat(); err != nil {
 		return nil, err
-	} else if !st.Mode().IsRegular() || st.Size() > maxKeyFile {
+	} else if !st.Mode().IsRegular() || st.Size() > MaxKeyFile {
 		return nil, fmt.Errorf("%s is not a public key file", path)
 	}
-	return io.ReadAll(io.LimitReader(f, maxKeyFile))
+	data, err := io.ReadAll(io.LimitReader(f, MaxKeyFile+1))
+	if len(data) > MaxKeyFile {
+		return nil, errors.New("public key file too large")
+	}
+	return data, err
+}
+
+// ReadPublicFile reads a bounded, regular public key file.
+func ReadPublicFile(path string) (PublicKey, error) {
+	data, err := readKeyFile(path)
+	if err != nil {
+		return PublicKey{}, err
+	}
+	return ParsePublic(data)
 }
 
 // LoadDir reads every *.pub file in dir. The caller decides whether the
@@ -377,11 +390,7 @@ func LoadDir(dir string, check func(path string) error) ([]PublicKey, error) {
 				return nil, err
 			}
 		}
-		data, err := readKeyFile(p)
-		if err != nil {
-			return nil, err
-		}
-		k, err := ParsePublic(data)
+		k, err := ReadPublicFile(p)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}

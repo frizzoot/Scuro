@@ -42,12 +42,11 @@ What you need:
 ### Prepare a signing key on a package install
 
 To install an imported image, Scuro needs a local private signing key and an
-administrator must trust its public key for the image name. Run
-`scuro image keygen` to make a key pair if you have none. The default key files
-are `image-signing.key` and `image-signing.pub` in `~/.config/scuro`.
-Ask the administrator to verify the public key and put a copy in
-`/etc/scuro/image-keys` with a scope for the name you pass to `-name`.
-See [Limit a key to some image names](images.md#limit-a-key-to-some-image-names).
+administrator must trust its public key for the image name. Check the exact name
+you pass to `-name` with `scuro image key-status -name demo-web`, substituting your
+image name for `demo-web`. If you have no pair, run `scuro image keygen`. Review
+`scuro image trust-local -scope demo-web -dry-run` before granting host-wide trust.
+See [Trust your local signing key](images.md#trust-your-local-signing-key).
 
 Scuro checks this trust before the installed importer unpacks the image.
 With `-no-install`, Scuro can build and sign the image without enrolling the key.

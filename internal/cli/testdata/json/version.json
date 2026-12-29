@@ -19,6 +19,7 @@
       "clone.review",
       "control.json",
       "host.limits",
+      "image.trust.local",
       "internet.full",
       "logs.follow",
       "net.activity",

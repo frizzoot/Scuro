@@ -251,15 +251,25 @@ func readOwned(p string, limit int64, requireRoot bool) ([]byte, error) {
 // directory and every key file must pass the same ownership checks as
 // images.
 func LoadTrustedKeys(dir string, requireRoot bool) ([]imagesig.PublicKey, error) {
+	keys, err := ReadImageKeys(dir, requireRoot)
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("no trusted image keys in %s (packaging/install.sh installs yours)", dir)
+	}
+	return keys, nil
+}
+
+// ReadImageKeys checks the same store as LoadTrustedKeys but allows an
+// empty, correctly owned directory when enrolling the first publisher.
+func ReadImageKeys(dir string, requireRoot bool) ([]imagesig.PublicKey, error) {
 	if err := checkOwned(dir, true, requireRoot); err != nil {
 		return nil, fmt.Errorf("trusted image keys: %w", err)
 	}
 	keys, err := imagesig.LoadDir(dir, func(p string) error { return checkOwned(p, false, requireRoot) })
 	if err != nil {
 		return nil, fmt.Errorf("trusted image keys: %w", err)
-	}
-	if len(keys) == 0 {
-		return nil, fmt.Errorf("no trusted image keys in %s (packaging/install.sh installs yours)", dir)
 	}
 	return keys, nil
 }

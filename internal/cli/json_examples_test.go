@@ -588,6 +588,11 @@ func exampleDetail() *helperipc.VMDetail {
 func (x *examples) host(t *testing.T) {
 	dir := home(t)
 
+	x.compare(t, "image-key-status", 0, []string{"image", "key-status", "-json", "-name", "workbench"}, func(stdout, stderr io.Writer) int {
+		s := localSigner{problem: "missing"}
+		return s.writeStatus("workbench", true, stdout, stderr)
+	})
+
 	x.compare(t, "version", 0, []string{"version", "-json"}, func(stdout, _ io.Writer) int {
 		build := exampleBuild("a")
 		x.note(reflect.ValueOf(build))

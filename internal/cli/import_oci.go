@@ -399,11 +399,16 @@ func checkOCIImportSigner(path, image string) error {
 		return err
 	}
 	id := priv.Public().ID
-	probe := []byte("Scuro OCI import signer check")
-	if _, err := imagesig.Verify(keys, image, probe, imagesig.Sign(priv, image, probe)); err == nil {
+	if trustedForImage(priv, keys, image) {
 		return nil
 	}
-	return fmt.Errorf("signing key %s is not trusted for image %s. Ask the administrator to enroll its public key for that image. See scuro help guide import", id, image)
+	return fmt.Errorf("signing key %s is not trusted for image %s. Check the default key with scuro image key-status -name %s or ask the administrator to review this signer. See scuro help guide import", id, image, image)
+}
+
+func trustedForImage(priv *imagesig.PrivateKey, keys []imagesig.PublicKey, name string) bool {
+	probe := []byte("Scuro image signer check")
+	_, err := imagesig.Verify(keys, name, probe, imagesig.Sign(priv, name, probe))
+	return err == nil
 }
 
 func buildOCIImage(req ociBuild) error {
