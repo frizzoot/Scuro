@@ -2,8 +2,10 @@
 # A host takes a kernel or an image only when its release number is higher than the one
 # it has, so the next numbers must be higher than all of these (check-numbers.sh).
 # Each release has both lines, also when it ships the same kernel or image as before.
+# A line without an architecture is for x86-64. The files for 64-bit ARM have numbers of
+# their own, on lines that end in arm64.
 #
-# VERSION       WHAT    RELEASE  SHA-256 of manifest.json
+# VERSION       WHAT    RELEASE  SHA-256 of manifest.json                                          [arm64]
 v0.1.0-alpha.1  kernel  1        b0b28f23eb2ef04513ee5b6558b430616c18eceb2c1b9910461c61ae3a6ccaf5
 v0.1.0-alpha.1  image   4        53423dd0a409b7061911b1dbe97519e4c62ec8a821ca37cc2903a3b16a33f735
 v0.1.0-alpha.2  kernel  2        78cdd9fe96bd3d1686bcce401b596f1fb7d456df17eda264aa3a1651ac448ae5

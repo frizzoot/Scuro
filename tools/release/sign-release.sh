@@ -2,10 +2,12 @@
 # Sign or verify a release's SHA256SUMS with a dedicated hybrid Scuro key.
 #
 #   sh tools/release/sign-release.sh sign   DIR PRIVATE_KEY      writes DIR/SHA256SUMS.sig
-#   sh tools/release/sign-release.sh sign-qualified DIR PRIVATE_KEY RESULT.json
+#   sh tools/release/sign-release.sh sign-qualified DIR PRIVATE_KEY RESULT.json [RESULT.json]
 #   sh tools/release/sign-release.sh verify DIR PUBLIC_KEY  checks the signature and every file
 #   sh tools/release/sign-release.sh sign-ssh DIR SSH_PRIVATE_KEY   writes DIR/SHA256SUMS.sshsig
 #   sh tools/release/sign-release.sh verify-ssh DIR ALLOWED_SIGNERS checks that OpenSSH signature
+#
+# sign-qualified takes one result for each architecture in DIR.
 #
 # The OpenSSH signature lets a person check SHA256SUMS with ssh-keygen alone, before
 # any Scuro program is built. Use the maintainer's tag-signing key for it.
@@ -18,8 +20,8 @@ set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 case "${1:-}:$#" in
-  sign:3|sign-qualified:4|verify:3|sign-ssh:3|verify-ssh:3) ;;
-  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  sign:3|sign-qualified:4|sign-qualified:5|verify:3|sign-ssh:3|verify-ssh:3) ;;
+  *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 mode=$1
 case "$mode" in
@@ -28,7 +30,11 @@ case "$mode" in
 esac
 dir=$(realpath -e -- "$2")
 key=$(realpath -e -- "$3")
-[ "$mode" != sign-qualified ] || result=$(realpath -e -- "$4")
+if [ "$mode" = sign-qualified ]; then
+  result=$(realpath -e -- "$4")
+  second=
+  [ "$#" -lt 5 ] || second=$(realpath -e -- "$5")
+fi
 cd "$dir"
 
 case "$mode" in
@@ -38,7 +44,7 @@ case "$mode" in
     sums=SHA256SUMS
     if [ "$mode" = sign-qualified ]; then
       sums="$tmp/SHA256SUMS"
-      python3 - "$result" "$tmp" > "$sums" <<'PY'
+      python3 - "$tmp" "$result" ${second:+"$second"} > "$sums" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -49,27 +55,54 @@ def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
-evidence = json.loads(Path(sys.argv[1]).read_text())
-if (evidence.get("result") != "pass" or evidence.get("official_release") is not True
-        or evidence.get("first_run") is not True or evidence.get("resumed_from") is not None):
-    sys.exit("Expected a passing fresh-host official first-run result")
-kernel = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)-scuro-cpu", evidence.get("kernel", ""))
-if not kernel:
-    sys.exit("Expected the qualified CPU kernel version in the lab result")
-version = kernel[1]
-archive = "scuro-cpu-x86_64.tar.gz"
-config = f"scuro-kernel-cpu-{version}.config"
-names = [archive, config, f"linux-{version}-scuro-cpu-source.tar.xz",
-         "scuro-release-materials.tar.gz"]
-for pattern in (r"scuro_[a-zA-Z0-9.+_~\-]+\.deb",
-                r"scuro-[a-zA-Z0-9.+_~\-]+\.rpm",
-                r"scuro-[a-zA-Z0-9.+_~\-]+\.pkg\.tar\.zst"):
-    matches = [path.name for path in Path().iterdir() if re.fullmatch(pattern, path.name)]
-    if len(matches) != 1:
-        sys.exit(f"Expected exactly one asset matching {pattern}")
-    names.extend(matches)
-expected = set(names) | {"SHA256SUMS", "SHA256SUMS.sig", "SHA256SUMS.sshsig", sys.argv[2]}
-extra = sorted(path.name for path in Path().iterdir() if path.name not in expected)
+# The file names of each architecture: the archive, the end of the kernel config, and one
+# package of each format.
+ARCHES = {
+    "amd64": ("scuro-cpu-x86_64.tar.gz", "", ("_amd64.deb", ".x86_64.rpm", "-x86_64.pkg.tar.zst")),
+    "arm64": ("scuro-cpu-arm64.tar.gz", "-arm64", ("_arm64.deb", ".aarch64.rpm", "-aarch64.pkg.tar.zst")),
+}
+present = {path.name for path in Path().iterdir()}
+names = {"scuro-release-materials.tar.gz"}
+wanted = {}  # file name: the SHA-256 that was tested, and what to say when it differs
+seen = set()
+for file in sys.argv[2:]:
+    evidence = json.loads(Path(file).read_text())
+    arch = evidence.get("architecture")
+    if arch not in ARCHES or arch in seen:
+        sys.exit("Expected one result for each architecture, with \"architecture\": \"amd64\" or \"arm64\"")
+    seen.add(arch)
+    if (evidence.get("result") != "pass" or evidence.get("official_release") is not True
+            or evidence.get("first_run") is not True or evidence.get("resumed_from") is not None):
+        sys.exit(f"Expected a passing fresh-host official first-run result for {arch}")
+    kernel = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)-scuro-cpu", evidence.get("kernel", ""))
+    if not kernel:
+        sys.exit(f"Expected the qualified CPU kernel version in the lab result for {arch}")
+    version = kernel[1]
+    archive, suffix, ends = ARCHES[arch]
+    config = f"scuro-kernel-cpu-{version}{suffix}.config"
+    names |= {archive, config, f"linux-{version}-scuro-cpu-source.tar.xz"}
+    wanted[archive] = (evidence.get("archive_sha256"), "The standalone archive")
+    wanted[config] = (evidence.get("kernel_config_sha256"), "The kernel config")
+    tested = evidence.get("packages")
+    if arch == "arm64" and (not isinstance(tested, dict) or not tested):
+        sys.exit("Expected the tested packages with their SHA-256 in the lab result for arm64")
+    for end in ends:
+        pattern = r"scuro[_\-][a-zA-Z0-9.+_~\-]+" + re.escape(end)
+        matches = [name for name in present if re.fullmatch(pattern, name)]
+        # Every x86-64 format is in each release. For ARM, only the formats that were tested are.
+        if len(matches) > 1 or not matches and arch == "amd64":
+            sys.exit(f"Expected exactly one asset matching {pattern}")
+        names.update(matches)
+        if tested is not None:
+            for name in matches:
+                wanted[name] = (tested.get(name), "The package")
+    for name in tested or {}:
+        if name not in names:
+            sys.exit(f"The tested package is not in the release directory: {name}")
+if "amd64" not in seen:
+    sys.exit("Expected a result for amd64")
+expected = names | {"SHA256SUMS", "SHA256SUMS.sig", "SHA256SUMS.sshsig", sys.argv[1]}
+extra = sorted(present - expected)
 if extra:
     sys.exit(f"Unexpected entries in the release directory: {', '.join(extra)}")
 hashes = {}
@@ -78,21 +111,25 @@ for name in sorted(names):
     if path.is_symlink() or not path.is_file():
         sys.exit(f"Expected a regular release asset: {name}")
     hashes[name] = digest(path)
-if hashes[archive] != evidence.get("archive_sha256"):
-    sys.exit("The standalone archive differs from the qualified candidate")
-if hashes[config] != evidence.get("kernel_config_sha256"):
-    sys.exit("The kernel config differs from the qualified candidate")
+for name, (sha, what) in wanted.items():
+    if hashes[name] != sha:
+        sys.exit(f"{what} differs from the qualified candidate: {name}")
 for name, sha in hashes.items():
     print(f"{sha}  {name}")
 PY
     else
       sha256sum --strict -c --quiet "$sums" || { echo "A listed file does not match SHA256SUMS" >&2; exit 1; }
-      if [ -e scuro-cpu-x86_64.tar.gz ]; then
-        archive_hash=${SCURO_QUALIFIED_ARCHIVE_SHA256:?set this to the archive SHA-256 recorded during candidate qualification}
-        if [ "${#archive_hash}" -ne 64 ] || ! grep -Fxq -- "$archive_hash  scuro-cpu-x86_64.tar.gz" "$sums"; then
-          echo "The archive in SHA256SUMS differs from the qualified candidate" >&2
+      qualified() {
+        if [ "${#2}" -ne 64 ] || ! grep -Fxq -- "$2  $1" "$sums"; then
+          echo "The archive $1 in SHA256SUMS differs from the qualified candidate" >&2
           exit 1
         fi
+      }
+      if [ -e scuro-cpu-x86_64.tar.gz ]; then
+        qualified scuro-cpu-x86_64.tar.gz "${SCURO_QUALIFIED_ARCHIVE_SHA256:?set this to the archive SHA-256 recorded during candidate qualification}"
+      fi
+      if [ -e scuro-cpu-arm64.tar.gz ]; then
+        qualified scuro-cpu-arm64.tar.gz "${SCURO_QUALIFIED_ARM_ARCHIVE_SHA256:?set this to the ARM archive SHA-256 recorded during candidate qualification}"
       fi
     fi
     "$scuro" release sign -key "$key" -sums "$sums" > "$tmp/SHA256SUMS.sig"

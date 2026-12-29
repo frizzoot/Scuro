@@ -3,7 +3,7 @@
 This page is for the maintainer. Users verify and install a release with
 [docs/release.md](../../docs/release.md) and [docs/getting-started.md](../../docs/getting-started.md).
 
-A CPU release has seven content assets, listed with their SHA-256 in
+A CPU release has seven content assets for x86-64, listed with their SHA-256 in
 `SHA256SUMS` and signed in `SHA256SUMS.sig` and `SHA256SUMS.sshsig`:
 
 | Asset | Made by |
@@ -15,6 +15,11 @@ A CPU release has seven content assets, listed with their SHA-256 in
 | `scuro-release-materials.tar.gz` | The maintainer: provenance, the [SBOM](#list-the-components), third-party notices, and source or source-delivery instructions for the kernel and the guest packages |
 
 `KVERSION` is the Linux version of the CPU kernel, such as `6.18.60`.
+
+A release can also have the files for 64-bit ARM, in the same signed list: `scuro-cpu-arm64.tar.gz`,
+`scuro-kernel-cpu-KVERSION-arm64.config` and the packages of the formats that were tested on an ARM
+computer (`_arm64.deb`, `.aarch64.rpm`, `-aarch64.pkg.tar.zst`). When both kernels have the same Linux
+version, they share the source tarball. See [64-bit ARM](#64-bit-arm).
 
 ## Keys (once)
 
@@ -77,8 +82,9 @@ Every item passes on the release revision, or the candidate is not built.
    sh tools/release/sign-release.sh sign-qualified UPLOAD_DIR RELEASE_KEY result.json
    ```
 
-   The signer refuses unless the result passed, the archive and kernel config are
-   the ones that were tested, and the directory holds exactly the seven assets.
+   With files for ARM, give the results of both architectures, in any order. The signer
+   refuses unless each result passed, the archives and kernel configs are the ones that
+   were tested, and the directory holds exactly the assets of these results.
    Then sign the same list with the SSH key that signs the tags. This adds
    `SHA256SUMS.sshsig`, which users can check with `ssh-keygen` alone:
 
@@ -108,22 +114,25 @@ Every item passes on the release revision, or the candidate is not built.
 
 ## First-run evidence
 
-`sign-qualified` reads one JSON object. Other fields are allowed and ignored:
+`sign-qualified` reads one JSON object for each architecture. Other fields are allowed and ignored:
 
 | Field | Value |
 |---|---|
+| `architecture` | `"amd64"` or `"arm64"`: the computer of this test |
 | `result` | `"pass"` |
 | `official_release` | `true`: the archive was built with the release publisher keys |
 | `first_run` | `true`: a fresh host, nothing installed before |
 | `resumed_from` | `null`: the run was not resumed after a failure |
 | `kernel` | The CPU kernel's release string, `KVERSION-scuro-cpu` |
-| `archive_sha256` | SHA-256 of the `scuro-cpu-x86_64.tar.gz` that was installed |
-| `kernel_config_sha256` | SHA-256 of `scuro-kernel-cpu-KVERSION.config` |
+| `archive_sha256` | SHA-256 of the archive that was installed |
+| `kernel_config_sha256` | SHA-256 of the kernel config asset |
+| `packages` | The file name and SHA-256 of each package that was installed and passed the check. ARM needs it, and the release has only these ARM packages. For x86-64 it is optional |
 
 For example:
 
 ```json
 {
+  "architecture": "amd64",
   "result": "pass",
   "official_release": true,
   "first_run": true,
@@ -213,6 +222,49 @@ programs from the checkout, which must have no changes. It takes only the signed
 and image from the archive, and checks both signatures.
 `SOURCE_DATE_EPOCH` fixes file times, so equal inputs give equal packages.
 
+## 64-bit ARM
+
+With `GOARCH=arm64` in the environment, the same steps build the ARM release. It can be built on the x86-64 build
+machine, so the publisher keys stay there. Go compiles the programs, and Linux runs the few ARM programs that the
+build needs with QEMU's user mode emulation. On Debian or Ubuntu, install `qemu-user-static` (`qemu-user-binfmt` on
+newer versions) and `gcc-aarch64-linux-gnu` first. Use a checkout of its own, because `bin` and `build` hold one
+architecture.
+
+1. Build the kernel. `KERNEL` and `CONFIG` below are then `arch/arm64/boot/Image.gz` and `.config` in the folder that
+   `~/scuro-kernel/out/latest-cpu-arm64` names:
+
+   ```sh
+   sh images/kernel/build-kernel.sh cpu --arch arm64
+   ```
+
+2. Build the programs, then pack the kernel and build the image. Keep `GOARCH` for every step:
+
+   ```sh
+   export GOARCH=arm64 &&
+   make build &&
+   bin/scuro kernel pack -key /path/to/kernel-publisher.key \
+     -release KERNEL_RELEASE cpu KERNEL CONFIG > build/qualified-cpu.tar &&
+   bin/scuro build -y -no-install -no-policy -kernel KERNEL \
+     -key /path/to/image-publisher.key debian &&
+   bin/scuro image sign -key /path/to/image-publisher.key \
+     -release IMAGE_RELEASE -name debian -dir build/images/debian
+   ```
+
+3. Build the archive and the packages:
+
+   ```sh
+   sh tools/release/package-release.sh build/qualified-cpu.tar \
+     build/images/debian build/scuro-cpu-arm64.tar.gz &&
+   sh tools/release/build-packages.sh build/scuro-cpu-arm64.tar.gz build/packages
+   ```
+
+The ARM kernel and image have [release numbers](#release-numbers) of their own, on lines of `published.txt` that end
+in `arm64`. A host never takes the files of the other architecture, whatever their numbers are.
+
+Test the archive and each package on a real ARM computer, with the check of
+[Before a release candidate](#before-a-release-candidate) and an upgrade from the previous version. Only the formats
+that passed go into `packages` of the ARM result, into the upload directory and into the guides.
+
 ## List the components
 
 Run this in the checkout that built the release archive. It lists the packages of the
@@ -231,6 +283,7 @@ the image that is installed on the host, which can be another build.
 | Tool | Use |
 |---|---|
 | `check-numbers.sh` | Refuses a kernel or image whose release number is not new (run by `package-release.sh`) |
+| `arch.sh` | The architecture of the release that the two builders make |
 | `build-stamp.sh` | Build provenance for the programs' build ID (run by `make`) |
 | `extract-package-payload.py` | Reads the fixed payload files out of a release archive (run by `build-packages.sh`) |
 | `stage-licenses.sh` | Copies the license texts into a package or archive |

@@ -632,8 +632,9 @@ func (b *Builder) stageBusybox(dir, stage string) error {
 	if err := copyFile(bin, filepath.Join(stage, "usr/bin/busybox"), 0o755); err != nil {
 		return err
 	}
-	// The static program runs on the build host, which has the architecture of
-	// the image, to say which applets it has.
+	// The static program runs on the build host to say which applets it has.
+	// The host has the architecture of the image, or runs its programs through
+	// binfmt_misc, as for a release (tools/release/arch.sh).
 	var out bytes.Buffer
 	if err := b.Run.Run(Cmd{Argv: []string{bin, "--list-full"}, Stdout: &out, Quiet: true}); err != nil {
 		return fmt.Errorf("busybox --list-full: %w", err)

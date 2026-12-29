@@ -453,7 +453,13 @@ if [ -n "$SCURO_GPU_KERNEL_BUNDLE" ]; then
 fi
 
 if [ "$PREBUILT" -eq 1 ]; then
-  [ "$(uname -m)" = x86_64 ] || bad "The prebuilt release requires an x86-64 host"
+  # The machine field of an ELF file: 3e is x86-64, b7 is 64-bit ARM.
+  case "$(uname -m):$(od -An -tx1 -j18 -N1 "$ROOT/bin/scuro-helper" 2>/dev/null | tr -d ' ')" in
+    x86_64:3e|aarch64:b7) ;;
+    *:3e) bad "This archive is for x86-64 hosts, and this host is $(uname -m)" ;;
+    *:b7) bad "This archive is for 64-bit ARM hosts, and this host is $(uname -m)" ;;
+    *) bad "The programs in bin are missing or damaged. Extract a fresh copy of the verified archive" ;;
+  esac
   [ -x /usr/bin/swtpm ] || bad "The debian image requires /usr/bin/swtpm for its encrypted vault"
   [ -z "${SCURO_CPU_KERNEL_BUNDLE:-}" ] || bad "--prebuilt uses the CPU kernel in the archive"
   for b in scuro scuro-helper scuro-agent; do

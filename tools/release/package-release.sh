@@ -1,5 +1,6 @@
 #!/bin/sh
 # Build the prebuilt CPU install archive from signed, qualified inputs.
+# GOARCH=arm64 builds the archive for 64-bit ARM (arch.sh).
 set -eu
 
 # Debian's normal-user SSH PATH can omit packaged tools such as veritysetup.
@@ -14,6 +15,12 @@ debian=$(realpath -e -- "$2")
 archive=$(realpath -m -- "$3")
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$repo"
+# shellcheck source=arch.sh
+. tools/release/arch.sh
+if [ "$(basename "$archive")" != "$ARCHIVE" ]; then
+  echo "The $ARCH release archive must be named $ARCHIVE" >&2
+  exit 2
+fi
 
 if [ -e "$archive" ] || [ -L "$archive" ]; then
   echo "Release output already exists: $archive" >&2

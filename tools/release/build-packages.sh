@@ -11,6 +11,7 @@
 #   SCURO_PKG_KERNEL_PUB  kernel release publisher key (.pub)
 #   SCURO_PKG_IMAGE_PUB   image publisher key (.pub, with its scope line)
 # SOURCE_DATE_EPOCH fixes file times so equal inputs give equal packages.
+# GOARCH=arm64 builds the packages for 64-bit ARM (arch.sh).
 set -eu
 umask 022
 export PATH="${PATH:-/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
@@ -31,6 +32,8 @@ kpub=$(realpath -e -- "$SCURO_PKG_KERNEL_PUB")
 ipub=$(realpath -e -- "$SCURO_PKG_IMAGE_PUB")
 command -v nfpm >/dev/null || { echo "nfpm not found. Install a pinned release from github.com/goreleaser/nfpm" >&2; exit 1; }
 repo=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=arch.sh
+. "$repo/tools/release/arch.sh"
 mkdir -p "$out"
 if [ -n "$(ls -A -- "$out")" ]; then
   echo "Package output directory is not empty: $out. Choose a new directory." >&2
@@ -43,8 +46,8 @@ trap 'rm -rf -- "$work" "$outputs"' EXIT
 # Copy only fixed regular payload files. The archive supplies no executable,
 # systemd unit, hook, symlink or release metadata to the package builder.
 src="$work/release"
-install -m 0644 "$archive" "$outputs/scuro-cpu-x86_64.tar.gz"
-python3 "$repo/tools/release/extract-package-payload.py" "$outputs/scuro-cpu-x86_64.tar.gz" "$src"
+install -m 0644 "$archive" "$outputs/$ARCHIVE"
+python3 "$repo/tools/release/extract-package-payload.py" "$outputs/$ARCHIVE" "$src"
 make -C "$repo" build
 mkdir "$work/kernel-keys" "$work/image-keys"
 install -m 0644 "$kpub" "$work/kernel-keys/scuro-release.pub"
@@ -95,13 +98,14 @@ fi
 for shell in bash zsh fish; do
   "$repo/bin/scuro" completion "$shell" > "$stage/completions/scuro.$shell"
 done
-printf 'vhost_vsock\nvfio-pci\n' > "$stage/modules-load.conf"
+# GPU passthrough is only for x86-64, and an ARM kernel can lack its module.
+{ echo vhost_vsock; [ "$ARCH" = arm64 ] || echo vfio-pci; } > "$stage/modules-load.conf"
 cp "$src/cpu.tar" "$stage/share/release/cpu.tar"
 cp -R "$src/debian" "$stage/share/release/debian"
 install -m 0644 "$repo/images/debian/policy.json" "$stage/share/policies/debian.json"
 # For scuro build -dry-run without a checkout: a recipe and the pinned versions.
 install -m 0644 "$repo"/images/workbench/*.json "$stage/share/images/workbench/"
-( cd "$repo" && go run ./tools/release/image-defaults images/mkosi/mkosi.conf ) > "$stage/share/images/defaults.json"
+( cd "$repo" && GOARCH='' go run ./tools/release/image-defaults images/mkosi/mkosi.conf ) > "$stage/share/images/defaults.json"
 install -m 0644 "$repo/packaging/apparmor/swtpm-scuro" "$stage/share/apparmor-swtpm"
 install -m 0644 "$work/kernel-keys/scuro-release.pub" "$stage/share/keys/kernel-scuro-release.pub"
 install -m 0644 "$work/image-keys/scuro-release.pub" "$stage/share/keys/image-scuro-release.pub"
@@ -116,8 +120,13 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 # Fix every staged file and directory time so no package records the build time.
 find "$stage" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 cd "$repo"
-# nfpm does not expand variables in content paths, so fill in the stage here.
-sed "s|\${SCURO_STAGE}|$stage|g" packaging/nfpm/nfpm.yaml > "$work/nfpm.yaml"
+# nfpm does not expand variables in content paths and dependencies, so fill them in here.
+case "$ARCH" in
+  amd64) qemu_deb=qemu-system-x86 qemu_rpm=qemu-system-x86-core qemu_arch=qemu-system-x86 ;;
+  arm64) qemu_deb=qemu-system-arm qemu_rpm=qemu-system-aarch64-core qemu_arch=qemu-system-aarch64 ;;
+esac
+sed -e "s|\${SCURO_STAGE}|$stage|g" -e "s|\${SCURO_ARCH}|$ARCH|g" -e "s|\${SCURO_QEMU_DEB}|$qemu_deb|g" \
+  -e "s|\${SCURO_QEMU_RPM}|$qemu_rpm|g" -e "s|\${SCURO_QEMU_ARCH}|$qemu_arch|g" packaging/nfpm/nfpm.yaml > "$work/nfpm.yaml"
 # An alpha must sort before the final release: 0.1.0~alpha.1 for dpkg and rpm,
 # and 0.1.0alpha.1 for pacman, which does not know the tilde.
 for fmt in deb rpm archlinux; do

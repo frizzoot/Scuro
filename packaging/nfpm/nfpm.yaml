@@ -1,7 +1,8 @@
 # Package definition for .deb, .rpm and Arch packages. Build with
-# tools/release/build-packages.sh, which stages the payload in $SCURO_STAGE first.
+# tools/release/build-packages.sh, which stages the payload in $SCURO_STAGE first and
+# fills in the architecture and the name of its QEMU package.
 name: scuro
-arch: amd64
+arch: ${SCURO_ARCH}
 platform: linux
 version: ${SCURO_VERSION}
 release: "1"
@@ -18,7 +19,7 @@ rpm:
   buildhost: scuro-release
 
 depends:
-  - qemu-system-x86
+  - ${SCURO_QEMU_DEB}
   - nftables
   - swtpm
   - cryptsetup-bin
@@ -42,7 +43,7 @@ overrides:
       postinstall: packaging/nfpm/scripts/postinstall.sh
       preremove: packaging/nfpm/scripts/preremove.sh
     depends:
-      - qemu-system-x86-core
+      - ${SCURO_QEMU_RPM}
       - nftables
       - swtpm
       - veritysetup
@@ -55,7 +56,7 @@ overrides:
       - sudo
   archlinux:
     depends:
-      - qemu-system-x86
+      - ${SCURO_QEMU_ARCH}
       - nftables
       - swtpm
       - cryptsetup
