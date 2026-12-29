@@ -378,7 +378,7 @@ func TestBuildPortableBackendPreview(t *testing.T) {
 		BuilderPolicy *policy.Policy `json:"builder_policy"`
 	}
 	if rc != 0 || errs != "" || json.Unmarshal([]byte(raw), &plan) != nil || plan.Backend != "builder" ||
-		plan.Available || plan.Source != "https://snapshot.debian.org/archive/debian/20261227T000000Z/" ||
+		!plan.Available || plan.Source != "https://snapshot.debian.org/archive/debian/20261227T000000Z/" ||
 		plan.Workload.UID != 1000 || plan.BuilderPolicy == nil {
 		t.Fatalf("portable preview: %d %s %s", rc, raw, errs)
 	}
@@ -409,8 +409,9 @@ func TestBuildPortableBackendPreview(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"base"}, "requires -dry-run"},
-		{[]string{"base", "-dry-run", "-save"}, "requires -dry-run"},
+		{[]string{"base", "-dry-run", "-save"}, "does not support -save"},
+		{[]string{"base", "-download-only"}, "does not support -save"},
+		{[]string{"base", "-i"}, "does not support -save"},
 		{[]string{"base", "-dry-run", "-json", "-unpinned"}, "pinned Debian snapshot"},
 		{[]string{"base", "-dry-run", "-json", "-kernel", "/absent"}, "signed CPU kernel"},
 		{[]string{"base", "-dry-run", "-json", "-workload", "/absent"}, "select base or workbench"},
@@ -490,7 +491,10 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 	if rc, source, errs := build("workbench", "-dry-run", "-root", repo); rc != 0 || source != packaged {
 		t.Errorf("a source tree shows another build: %d %s\n%s\nwant\n%s", rc, errs, source, packaged)
 	}
-	for _, args := range [][]string{{"workbench"}, {"workbench", "-dry-run", "-save"}, {"-name", "mine", "-download-only"}} {
+	if rc, _, errs := build("workbench"); rc != 1 || !strings.Contains(errs, "signed CPU kernel") {
+		t.Errorf("live non-portable package build: %d %s", rc, errs)
+	}
+	for _, args := range [][]string{{"workbench", "-dry-run", "-save"}, {"-name", "mine", "-download-only"}} {
 		if rc, _, errs := build(args...); rc != 1 || !strings.Contains(errs, "source checkout") {
 			t.Errorf("%q: %d %s", args, rc, errs)
 		}
@@ -552,7 +556,21 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 			t.Fatalf("wrong plan: %s", raw)
 		}
 	}
-	rc, raw, errs := call("-name", "custom", "-dry-run", "-json", "-kernel", kernel, "-no-policy")
+	rc, raw, errs := call("workbench", "-dry-run", "-json")
+	var portablePlan struct {
+		Backend       string         `json:"backend"`
+		Available     bool           `json:"backend_available"`
+		BuilderSource string         `json:"builder_source"`
+		BuilderPolicy *policy.Policy `json:"builder_policy"`
+	}
+	if rc != 0 || errs != "" || json.Unmarshal([]byte(raw), &portablePlan) != nil ||
+		portablePlan.Backend != "builder" || !portablePlan.Available ||
+		!strings.HasPrefix(portablePlan.BuilderSource, "https://snapshot.debian.org/archive/debian/") ||
+		portablePlan.BuilderPolicy == nil {
+		t.Fatalf("portable package preview: %d %s %s", rc, raw, errs)
+	}
+
+	rc, raw, errs = call("-name", "custom", "-dry-run", "-json", "-kernel", kernel, "-no-policy")
 	if rc != 0 || !strings.Contains(raw, `"action": "none"`) || !strings.Contains(raw, `"uid": 1000`) {
 		t.Fatalf("preview with the packaged default workload: %d %s %s", rc, raw, errs)
 	}

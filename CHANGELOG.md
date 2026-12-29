@@ -2,6 +2,14 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- `scuro build` can now build portable native recipes (`base`, `workbench`, and
+  portable custom specs) inside a fresh, disposable `debian` builder VM
+  (`-backend builder`, default on package installs). The host sanitizes the
+  streamed filesystem archive, injects the verified guest agent and workload,
+  signs the image, and removes the temporary builder VM and vault on finish or
+  Ctrl-C. `scuro version -json` advertises `image.build.builder` and portable
+  previews report `backend_available: true`.
+
 - `scuro build -backend builder -dry-run -json` validates portable recipe
   inputs and shows the planned builder policy and pinned snapshot.
 
