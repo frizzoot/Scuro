@@ -6,7 +6,7 @@ Check the [release notes](https://github.com/frizzoot/Scuro/releases) for qualif
 
 - [Install a distribution package](#quick-start-from-a-package) if the release lists one for your distribution.
 - [Install the standalone archive](#quick-start-from-the-archive) if your host meets the requirements but has no matching package.
-- [Build from source](#quick-start-from-source) if you want to sign the guest kernel and the Debian image with your own keys. On an [ARM computer](#arm-computers), this is the only option.
+- [Build from source](#quick-start-from-source) if you want to sign the guest kernel and the Debian image with your own keys.
 
 After installation, [try one isolated task](recipes.md#try-one-isolated-task) with the supplied Debian image. The exercise shows how to check a network rule and copy a result back to the host.
 
@@ -36,7 +36,7 @@ interface](desktop.md) on Linux or Windows 11.
 
 Open the [release](https://github.com/frizzoot/Scuro/releases) and download three files into one
 empty directory: the package for your host (`.deb`, `.rpm` or `.pkg.tar.zst`), `SHA256SUMS` and
-`SHA256SUMS.sshsig`. Keep the file names, because the signed list uses them.
+`SHA256SUMS.sshsig`. For [64-bit ARM](#arm-computers) there is only a `.deb`, and its name ends in `_arm64.deb`. Keep the file names, because the signed list uses them.
 
 Save the release signing key in the same directory and compare its fingerprint, as
 [Get the signing key](release.md#get-the-signing-key) says. On Arch, update the system with
@@ -128,7 +128,9 @@ sudo apt install qemu-system-x86 nftables swtpm cryptsetup-bin openssh-client e2
 Download `scuro-cpu-x86_64.tar.gz`, `SHA256SUMS` and `SHA256SUMS.sshsig` from the
 [release](https://github.com/frizzoot/Scuro/releases) into an empty directory. Save the release
 signing key there and compare its fingerprint, as [Get the signing key](release.md#get-the-signing-key)
-says. Then, as your normal user:
+says. On a [64-bit ARM computer](#arm-computers),
+install `qemu-system-arm` in place of `qemu-system-x86`, and use `scuro-cpu-arm64.tar.gz` below.
+Then, as your normal user:
 
 ```sh
 archive=scuro-cpu-x86_64.tar.gz &&
@@ -202,13 +204,13 @@ needs network access. On a host without one, use a [package](#quick-start-from-a
 ### 2. Install Scuro
 
 ```sh
-git clone --branch v0.1.0-alpha.2 --depth 1 https://github.com/frizzoot/Scuro.git &&
+git clone --branch v0.1.0-alpha.3 --depth 1 https://github.com/frizzoot/Scuro.git &&
 cd Scuro &&
 sh packaging/install.sh
 ```
 
 This gets the newest release. Git reports a "detached HEAD" state, which is normal for a release.
-The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.2`.
+The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.3`.
 
 The installer asks for your sudo password when it needs it, so do not put `sudo` in front.
 The installer checks the host and builds the programs. It compiles and signs the `cpu` guest kernel.
@@ -513,19 +515,27 @@ installing, or `modprobe` and `nft` fail. On Fedora, SELinux can block things: l
 ## ARM computers
 
 Scuro runs CPU VMs on 64-bit ARM Linux. This is new and experimental. The tested computer is a Raspberry Pi 5
-with Ubuntu 24.04 or the 64-bit Raspberry Pi OS (Debian 13). There are no ARM packages, so install from source.
+with Ubuntu 24.04 or the 64-bit Raspberry Pi OS (Debian 13).
 
-v0.1.0-alpha.2 is the first release that supports ARM. Prepare the computer as below, then follow
-[Install Scuro](#2-install-scuro).
+Prepare the computer as below. Then choose one of these:
+
+- On Debian, Ubuntu or Raspberry Pi OS, [install the package](#quick-start-from-a-package) whose name ends in
+  `_arm64.deb`.
+- On another system, [install the archive](#quick-start-from-the-archive) `scuro-cpu-arm64.tar.gz`. It is not tested
+  there.
+- [Install from source](#quick-start-from-source) to sign the kernel and the image with your own keys.
+
+If the computer has Scuro from source, read [Switch installers](#switch-installers) first.
 
 **Before the install**
 
-1. Install `qemu-system-arm` instead of `qemu-system-x86` on Ubuntu or Debian, `qemu-system-aarch64-core` instead of
-   `qemu-system-x86-core` on Fedora, and `qemu-system-aarch64` instead of `qemu-system-x86` on Arch. Scuro needs
-   QEMU 7.1 or newer. The other tools have the same names.
+1. The package installs its tools itself. For the archive or the source, install `qemu-system-arm` instead of
+   `qemu-system-x86` on Ubuntu or Debian, `qemu-system-aarch64-core` instead of `qemu-system-x86-core` on Fedora,
+   and `qemu-system-aarch64` instead of `qemu-system-x86` on Arch. Scuro needs QEMU 7.1 or newer. The other tools
+   have the same names.
 2. Raspberry Pi OS starts with the memory limits of the kernel off. Scuro cannot limit a VM without them. Add
    `cgroup_enable=memory` to the end of the only line in `/boot/firmware/cmdline.txt`, then restart the computer.
-   `sh packaging/install.sh --check` says if this is necessary.
+   The package and the installer stop with a message when this is missing.
    Its folder `/tmp` is in memory, so save vault backups in another folder.
 3. Keep `/var/lib/scuro` and the build folder on an SSD. An SD card is slow, and the writes of a vault wear it out.
    If the system is on an SD card and the SSD is mounted at `/mnt/ssd`, run this once, before the install:
@@ -537,11 +547,13 @@ v0.1.0-alpha.2 is the first release that supports ARM. Prepare the computer as b
    sudo mount /var/lib/scuro
    ```
 
-   `SCURO_KERNEL_DIR=/mnt/ssd/scuro-kernel sh packaging/install.sh` also compiles the kernel there. The SSD must have a
-   Linux file system such as ext4, and `/etc/fstab` must mount it at each start.
+   The SSD must have a Linux file system such as ext4, and `/etc/fstab` must mount it at each start. For an install
+   from source, `SCURO_KERNEL_DIR=/mnt/ssd/scuro-kernel sh packaging/install.sh` also compiles the kernel there.
+   A purge never deletes data through a mount. Before you purge Scuro, run `sudo umount /var/lib/scuro`. Then delete
+   `/mnt/ssd/scuro` and its line in `/etc/fstab` yourself.
 
-The installer compiles the guest kernel on the ARM computer. On a Raspberry Pi 5 with an SSD, the whole install takes
-about 10 minutes. The first start of a Debian VM takes about 25 seconds until SSH answers, and later starts take 5.
+An install from source compiles the guest kernel on the ARM computer. On a Raspberry Pi 5 with an SSD, it takes
+about 10 minutes in all. The first start of a Debian VM takes about 25 seconds until SSH answers, and later starts take 5.
 
 **What is different on ARM**
 

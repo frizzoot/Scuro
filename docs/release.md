@@ -51,7 +51,7 @@ place of the example tag. The commands make a source checkout in that directory 
 before they check out the code:
 
 ```sh
-tag=v0.1.0-alpha.2 &&
+tag=v0.1.0-alpha.3 &&
 download_dir=$(pwd -P) &&
 tag_signers="$download_dir/scuro-signers" &&
 printf 'frizzoot %s\n' "$(cat "$download_dir/scuro-tag-signing.pub")" > "$tag_signers" &&
