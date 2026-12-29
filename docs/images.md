@@ -21,9 +21,34 @@ asks before it builds. Building needs `make`, `go`, `mkosi`, `mkfs.erofs`, `veri
 and `sudo`. The debian image uses `debootstrap` and the Debian archive keyring in
 place of mkosi.
 
-Images are built in a Scuro source checkout. An installed package can only show the plan: it has the `workbench`
-recipe and the pinned Debian release and snapshot, so `scuro build -dry-run workbench` works in any folder. It has no
-finished `workbench` image.
+### Discover and preview recipes
+
+Distribution packages include the Base and Workbench recipes, their workload and
+policy files, and pinned Debian package defaults. Preview them from any directory
+outside a source checkout.
+
+```sh
+scuro build -list -json
+scuro build -dry-run -json base
+scuro build -dry-run -json workbench
+```
+
+The JSON commands use `schema_version: 1` and advertise `image.build.json` in
+`scuro version -json`. The list gives names and descriptions. A preview reports
+the backend, pinned archive, requested packages, workload, policy, kernel and
+signing readiness. Package previews report `backend: "builder"` with
+`backend_available: false` until the isolated builder is available. A source
+checkout previews its own recipes and can run its build commands.
+
+`packages` lists requested packages. Dependencies and the final package inventory
+are determined during the build. `compression` reflects the verified guest kernel's
+capabilities. The build checks the host tool before compressing. `policy_preview.action`
+is `write` for a proposed policy, `reuse` for an existing policy, `template` for a
+recipe policy offered for review, or `none`. Use `signing.trusted_for_name` to check
+whether installation needs a grant.
+
+JSON previews do not ask questions, build or write settings. They reject `-save`,
+`-download-only` and `-i`.
 
 ### EROFS compression
 

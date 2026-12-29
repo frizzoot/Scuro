@@ -1,0 +1,58 @@
+{
+  "command": [
+    "scuro",
+    "build",
+    "-dry-run",
+    "-json",
+    "workbench"
+  ],
+  "status": 0,
+  "output": {
+    "schema_version": 1,
+    "architecture": "amd64",
+    "backend": "builder",
+    "backend_available": false,
+    "compression": "none",
+    "compression_requested": "lz4",
+    "install": true,
+    "kernel": {
+      "kind": "cpu",
+      "version": "6.18.71-scuro-cpu",
+      "release": 3,
+      "architecture": "amd64",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "erofs_zip": []
+    },
+    "name": "workbench",
+    "packages": [
+      "bash",
+      "git",
+      "python3"
+    ],
+    "policy_preview": {
+      "action": "template",
+      "path": "/usr/share/scuro/images/workbench/policy.json"
+    },
+    "release": "trixie",
+    "signing": {
+      "key_present": false,
+      "trusted_for_name": false,
+      "signer_id": "",
+      "enroll_hint": "scuro image key-status -name workbench"
+    },
+    "snapshot": "20261227T000000Z",
+    "source_date_epoch": 1798329600,
+    "warnings": [
+      "The package can show a build preview. Building needs a source checkout"
+    ],
+    "workload": {
+      "argv": [
+        "/usr/bin/sleep",
+        "infinity"
+      ],
+      "uid": 1000,
+      "gid": 1000,
+      "login_home": "/scratch"
+    }
+  }
+}

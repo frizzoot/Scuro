@@ -115,7 +115,7 @@ var commandTable = []commandSpec{
 	{path: "image recover", about: "Remove abandoned image work and keep active records (sudo)", usage: "image recover [-y] [-json] [IMAGE]", flags: "y json", args: "image"},
 	{path: "image reconcile", about: "Finish interrupted updates and record installed releases (sudo)", usage: "image reconcile [-y] [-json] IMAGE", flags: "y json", args: "image"},
 	{path: "build", section: "Assets", brief: "build [NAME]", about: "Build, sign and install a guest image", usage: "build [flags] [NAME]", ownHelp: true, flags: "spec=file name=word kernel=cpu|gpu|file compress=none|lz4|zstd release=word snapshot=word nvidia=word workload=file login=word " +
-		"no-install download-only unpinned i y save dry-run root=file key=file policy-from=file no-policy vcpus=word memory=word scratch=word " +
+		"no-install download-only unpinned i y save dry-run json list root=file key=file policy-from=file no-policy vcpus=word memory=word scratch=word " +
 		"insecure-plain-scratch insecure-no-tpm require-tpm package=word repo=word file=local-source tree=local-source gpu-card=gpu-address gpu-device=gpu-address " +
 		"allow-read=word allow-full=word route=vm-route listen=word volume=volume",
 		args: "build-spec", interspersed: true},

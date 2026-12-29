@@ -13,7 +13,7 @@ import (
 )
 
 func TestEROFSCompressionRequiresKernelAndTool(t *testing.T) {
-	const modern = " -b#    set block size\n -zX    X=compressor\n    lz4\n    lz4hc\n    zstd\n --tar=f\n"
+	const modern = " -b#\tset block size\n -zX    X=compressor\n    lz4\n    lz4hc level 0-12\n    zstd\tlevel 1-19\n --tar=f\n"
 	const legacy = " -zX    X=compressor\n --all-root\n\nAvailable compressors are: lz4, lz4hc\n"
 	for _, tc := range []struct {
 		name, mode, help string

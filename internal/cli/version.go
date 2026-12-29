@@ -17,6 +17,7 @@ var capabilities = []string{
 	"clone.review",      // scuro clone -dry-run, -definition and -base
 	"control.json",      // scuro control network and control vms with -json
 	"host.limits",       // scuro limits show -json
+	"image.build.json",  // scuro build -list -json and -dry-run -json
 	"image.trust.local", // scuro image key-status and image trust-local
 	"internet.full",     // a policy may give full access to any public site
 	"logs.follow",       // scuro logs -f

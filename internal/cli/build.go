@@ -28,7 +28,7 @@ no spec in a terminal and it asks for what is missing.
   -spec FILE       build from this spec file
   -name NAME       image name
   -kernel FILE     explicit custom kernel (default: $SCURO_KERNEL, else signed managed gpu with -nvidia, cpu without)
-  -compress MODE  EROFS compression: lz4 (default), zstd or none. Needs a verified kernel and host tool support.
+  -compress MODE   EROFS compression: lz4 (default), zstd or none. Needs a verified kernel and host tool support.
   -release R       Debian release, e.g. trixie (default: the mkosi config)
   -snapshot DATE   package archive date, e.g. 20261103T182726Z (default: the mkosi config)
   -package PKG     also install this package from the snapshot (repeatable, adds to the spec)
@@ -52,6 +52,8 @@ no spec in a terminal and it asks for what is missing.
   -save            write the answers to images/NAME/spec.json
   -dry-run         check the inputs and show what would be built. Outside a source checkout
                    this uses the recipes and pinned versions of the installed package
+  -json            print a JSON object with -dry-run or -list
+  -list            list the recipes available for preview
   -root DIR        Scuro source or extracted release tree (default: found from the current directory)
   -key FILE        signing key (default ~/.config/scuro/image-signing.key; made if missing)
 
@@ -124,6 +126,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		yes                        = fs.Bool("y", false, "")
 		save                       = fs.Bool("save", false, "")
 		dryRun                     = fs.Bool("dry-run", false, "")
+		asJSON                     = fs.Bool("json", false, "")
+		list                       = fs.Bool("list", false, "")
 		rootDir                    = fs.String("root", "", "")
 		keyPath                    = fs.String("key", filepath.Join(app.DefaultKeyDir(), keyFile), "")
 		policyFrom                 = fs.String("policy-from", "", "")
@@ -172,6 +176,20 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if *list {
+		if len(positional) > 0 {
+			return errors.New("-list does not take an image name")
+		}
+		for name := range set {
+			if name != "list" && name != "json" && name != "root" {
+				return errors.New("-list accepts only -json and -root")
+			}
+		}
+		return listBuildRecipes(*rootDir, *asJSON, stdout, stderr)
+	}
+	if *asJSON && (!*dryRun || *save || *downloadOnly || *ask) {
+		return errors.New("-json requires -dry-run without -save, -download-only or -i")
+	}
 	if set["gpu-card"] && set["gpu-device"] {
 		return errors.New("choose either -gpu-card or -gpu-device")
 	}
@@ -198,6 +216,9 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	spec := &imagebuild.Spec{}
 	path := *specFile
 	if path == "" && len(positional) == 1 {
+		if !imagebuild.ValidName(positional[0]) {
+			return fmt.Errorf("invalid image name %q", positional[0])
+		}
 		cand := filepath.Join(root, "images", positional[0], "spec.json")
 		if _, err := os.Stat(cand); err == nil {
 			path = cand
@@ -245,7 +266,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		spec.Files = append(spec.Files, ff)
 	}
 
-	interactive := !*yes && isTerminal(stdin)
+	interactive := !*asJSON && !*yes && isTerminal(stdin)
 	missing := spec.Name == "" || spec.Kernel == ""
 	asked := false
 	// One reader for all questions: a second one would lose input the first buffered.
@@ -281,6 +302,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 
 	var ans policyAnswers
 	var pol *policy.Policy
+	var reusePolicy string
 	if !*noPolicy {
 		flagged := *policyFrom != "" || *vcpus > 0 || *memory > 0 || *scratch > 0 ||
 			*plainScratch || *noTPM || *requireTPM || len(gpuDev)+len(*gpuCard)+len(read)+len(full)+len(routes)+len(listens)+len(volumes) > 0
@@ -288,8 +310,11 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			path == filepath.Join(root, "images", "debian", "spec.json") && !*ask
 		existing, _ := app.FindPolicy(spec.Name, app.PolicyDirs())
 		switch {
-		case (*yes || debian) && !flagged && existing != "":
-			term.UINote(stdout, "policy: using the existing %s", existing)
+		case (*asJSON || *yes || debian) && !flagged && existing != "":
+			reusePolicy = existing
+			if !*asJSON {
+				term.UINote(stdout, "policy: using the existing %s", existing)
+			}
 		case flagged, *yes, debian:
 			ans.active = true
 			template := *policyFrom
@@ -364,10 +389,19 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	polPath := filepath.Join(policyWriteDir(), spec.Name+".json")
 
-	if _, err := b.Resolve(spec); err != nil {
+	resolved, err := b.Resolve(spec)
+	if err != nil {
 		return err
 	}
+	if *asJSON {
+		preview, err := makeBuildPreview(b, resolved, *keyPath, packaged, pol, polPath, reusePolicy, *noPolicy)
+		if err != nil {
+			return err
+		}
+		return preview.write(stdout, stderr)
+	}
 	fmt.Fprintf(stdout, "\nThis build:\n%s\n", describeSpec(b.Root, spec))
+	fmt.Fprintf(stdout, "  %-12s %s\n", "compression", compressionPreviewText(resolved, *compress))
 	var polFlags []string
 	if pol != nil {
 		fmt.Fprintf(stdout, "\nPolicy, written to %s after the build:\n%s\n", polPath, describePolicy(pol))
@@ -388,7 +422,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 		for _, arg := range originalArgs {
 			// -dry-run in any spelling, -dry-run=true too, is left out.
-			if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); !strings.HasPrefix(arg, "-") || name != "dry-run" {
+			if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); !strings.HasPrefix(arg, "-") || (name != "dry-run" && name != "json") {
 				command += " " + shellQuote(arg)
 			}
 		}

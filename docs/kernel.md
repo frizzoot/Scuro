@@ -136,7 +136,7 @@ selection to an immutable verified generation. An explicit `-kernel PATH` or
 `~/scuro-kernel` when a signed default is missing.
 
 The signed bundle already covers the hash of the final kernel configuration.
-`scuro kernel verify -installed -json cpu` reports `erofs_zip` when the verified
+`scuro kernel verify -installed -json cpu` reports `kernel.erofs_zip` when the verified
 configuration includes built-in EROFS decompressors. With older bundles that
 lack compression support the field is absent. See [EROFS compression](images.md#erofs-compression).
 

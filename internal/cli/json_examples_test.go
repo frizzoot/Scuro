@@ -588,6 +588,29 @@ func exampleDetail() *helperipc.VMDetail {
 func (x *examples) host(t *testing.T) {
 	dir := home(t)
 
+	x.compare(t, "build-list", 0, []string{"build", "-list", "-json"}, func(stdout, stderr io.Writer) int {
+		return writeJSON(stdout, stderr, "recipes", []buildRecipe{
+			{"base", "Small Debian image that demonstrates scoped network access"},
+			{"workbench", "Debian workspace with Python, Git and command-line tools"},
+		})
+	})
+	x.compare(t, "build-preview", 0, []string{"build", "-dry-run", "-json", "workbench"}, func(stdout, stderr io.Writer) int {
+		p := buildPreview{
+			Name: "workbench", Backend: "builder", Architecture: "amd64", Release: "trixie", Snapshot: "20261227T000000Z",
+			SourceDateEpoch: 1798329600, Install: true, Packages: []string{"bash", "git", "python3"},
+			Kernel:      previewKernel{Kind: "cpu", Version: "6.18.71-scuro-cpu", Release: 3, Architecture: "amd64", SHA256: hexOf("a"), EROFSZip: []string{}},
+			Compression: "none", Requested: "lz4",
+			Signing:  previewSigning{EnrollHint: "scuro image key-status -name workbench"},
+			Workload: previewWorkload{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000, LoginHome: "/scratch"},
+			Policy:   previewPolicy{Action: "template", Path: "/usr/share/scuro/images/workbench/policy.json"},
+			Warnings: []string{"The package can show a build preview. Building needs a source checkout"},
+		}
+		if err := p.write(stdout, stderr); err != nil {
+			t.Fatal(err)
+		}
+		return 0
+	})
+
 	x.compare(t, "image-key-status", 0, []string{"image", "key-status", "-json", "-name", "workbench"}, func(stdout, stderr io.Writer) int {
 		s := localSigner{problem: "missing"}
 		return s.writeStatus("workbench", true, stdout, stderr)

@@ -1,0 +1,6 @@
+{
+  "argv": ["/usr/bin/curl", "-sS", "-o", "/dev/null", "-w", "scuro base: HTTP %{http_code}\n", "https://example.com/"],
+  "uid": 1000,
+  "gid": 1000,
+  "dir": "/tmp"
+}
