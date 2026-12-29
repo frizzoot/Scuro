@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0-alpha.3 (in development)
+## v0.1.0-alpha.3
 
 - `scuro net activity VM` shows the sites that a running VM reached and the ones that were
   refused, with the exact reason. The list is only in memory.
@@ -38,6 +38,11 @@
   and `scuro policy show` wrote a policy that Scuro refused.
 - `scuro policy apply -json` always has `live_only`. When true, the change was not saved for
   the next start.
+- The release has a signed package for 64-bit ARM on Debian, Ubuntu and Raspberry Pi OS, and
+  a signed archive for other 64-bit ARM Linux systems. ARM stays experimental.
+  See [ARM computers](docs/getting-started.md#arm-computers).
+- The archive installer refuses an archive for another architecture before it changes
+  anything. A package refuses a host whose kernel cannot limit memory, and says how to correct it.
 - The 64-bit Raspberry Pi OS is tested on a Raspberry Pi 5.
   See [ARM computers](docs/getting-started.md#arm-computers).
 

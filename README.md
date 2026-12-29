@@ -69,7 +69,8 @@ If you grant permission, they can start and use VMs under saved policies.
 
 ## Quick start
 
-The packages of this alpha are for CPU-only Debian VMs on x86-64 Linux hosts. On 64-bit ARM, [install from source](docs/getting-started.md#arm-computers). Check the [host requirements](docs/getting-started.md#what-you-need)
+The packages of this alpha are for CPU-only Debian VMs on x86-64 Linux hosts, and on
+[64-bit ARM](docs/getting-started.md#arm-computers) with Debian, Ubuntu or Raspberry Pi OS. Check the [host requirements](docs/getting-started.md#what-you-need)
 before you install.
 
 ### Install a signed release
@@ -86,14 +87,14 @@ If tools are missing, it lists the packages to install.
 [Source quick start](docs/getting-started.md#quick-start-from-source)
 
 ```sh
-git clone --branch v0.1.0-alpha.2 --depth 1 https://github.com/frizzoot/Scuro.git &&
+git clone --branch v0.1.0-alpha.3 --depth 1 https://github.com/frizzoot/Scuro.git &&
 cd Scuro &&
 sh packaging/install.sh
 ```
 
 This installs the newest release. The `main` branch has the unfinished next version, and its
 guides can describe changes that are not released. Read the
-[guides of the release](https://github.com/frizzoot/Scuro/tree/v0.1.0-alpha.2/docs) instead.
+[guides of the release](https://github.com/frizzoot/Scuro/tree/v0.1.0-alpha.3/docs) instead.
 
 ### Start your first VM
 
