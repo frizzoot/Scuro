@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"scuro/internal/agent"
 	"scuro/internal/buildinspect"
 	"scuro/internal/kernelstore"
 	"scuro/internal/packageinventory"
@@ -187,6 +188,38 @@ func TestAssembleExportNilRunner(t *testing.T) {
 	r := &Resolved{Spec: Spec{Name: "demo"}, Kernel: kernel}
 	if dir, err := b.assembleExport(ctx, r, func(context.Context, io.Writer) (error, error) { return nil, nil }, roottar.Controls{Agent: []byte("a"), Workload: []byte("w")}, ""); err == nil || dir != "" {
 		t.Fatalf("expected error for nil runner, got dir=%q err=%v", dir, err)
+	}
+}
+
+func TestAssembleExportBuilderWorkloadValidation(t *testing.T) {
+	root, kernel := newTree(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	agentFile := filepath.Join(root, "scuro-agent")
+	if err := os.WriteFile(agentFile, []byte("not-a-binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b := Builder{Root: root, Agent: agentFile}
+	noop := func(context.Context, io.Writer) (error, error) { return nil, nil }
+
+	// Rejects a machine-root workload supplied via BuilderWorkload without opening disk paths.
+	rMachine := &Resolved{
+		Spec:            Spec{Name: "demo"},
+		Kernel:          kernel,
+		BuilderWorkload: &agent.Workload{Argv: []string{"/sbin/init"}, Root: "vault"},
+	}
+	if _, err := b.AssembleExport(ctx, rMachine, noop); err == nil || !strings.Contains(err.Error(), "machine root") {
+		t.Fatalf("expected machine root rejection, got %v", err)
+	}
+
+	// Accepts BuilderWorkload with empty r.Workload and proceeds to guest agent verification.
+	rPortable := &Resolved{
+		Spec:            Spec{Name: "demo"},
+		Kernel:          kernel,
+		BuilderWorkload: &agent.Workload{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000},
+	}
+	if _, err := b.AssembleExport(ctx, rPortable, noop); err == nil || strings.Contains(err.Error(), "expected a resolved native workload") {
+		t.Fatalf("expected AssembleExport to accept BuilderWorkload and proceed to agent check, got %v", err)
 	}
 }
 

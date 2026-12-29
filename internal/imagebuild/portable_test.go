@@ -95,3 +95,37 @@ func TestReadBuilderWorkloadKeepsPathsInRecipeRoot(t *testing.T) {
 		t.Fatal("read an oversized workload")
 	}
 }
+
+func TestResolveBuilderRequiresVerifiedKernel(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "images/mkosi"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "images/base"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "images/mkosi/mkosi.conf"),
+		[]byte("Release=trixie\nSnapshot=20261227T000000Z\nSourceDateEpoch=1798329600\nPackages=\n    curl\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "images/base/workload.json"),
+		[]byte(`{"argv":["/usr/bin/sleep","infinity"],"uid":1000,"gid":1000,"writable_paths":["/var/lib/app"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := &Builder{Root: root}
+	spec := Spec{Name: "base", Kernel: "cpu", Workload: "base"}
+	prev, err := b.ResolveBuilderPreview(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prev.BuilderWorkload == nil || !prev.Needs.Scratch || prev.Workload != "" {
+		t.Fatalf("unexpected preview resolved state: %+v", prev)
+	}
+	// When no verified managed CPU kernel is installed on the host, the live
+	// resolver must fail even though the preview succeeded.
+	if prev.KernelProblem != "" {
+		if _, err := b.ResolveBuilder(spec); err == nil {
+			t.Fatal("ResolveBuilder succeeded without a verified signed CPU kernel")
+		}
+	}
+}

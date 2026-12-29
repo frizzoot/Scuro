@@ -28,7 +28,7 @@ no spec in a terminal and it asks for what is missing.
   -spec FILE       build from this spec file
   -name NAME       image name
   -kernel FILE     explicit custom kernel (default: $SCURO_KERNEL, else signed managed gpu with -nvidia, cpu without)
-  -backend NAME    mkosi for source builds, builder for a portable preview
+  -backend NAME    builder for an isolated builder VM, mkosi for source builds
   -compress MODE   EROFS compression: lz4 (default), zstd or none. Needs a verified kernel and host tool support.
   -release R       Debian release, e.g. trixie (default: the mkosi config)
   -snapshot DATE   package archive date, e.g. 20261103T182726Z (default: the mkosi config)
@@ -83,8 +83,10 @@ Policy (what the VM may do; written to ~/.config/scuro/policies/NAME.json after 
   -no-policy       do not ask about or write a policy
 
 Flags override a spec's single values and add to its lists.
-Builds run in a Scuro source checkout, with mkosi on this host.
-Needs: make, go, mkosi, mkfs.erofs, veritysetup and sudo.
+Source builds run in a Scuro source checkout, with mkosi on this host
+(needs: make, go, mkosi, mkfs.erofs, veritysetup and sudo).
+Portable recipes can also build with -backend builder (default on package
+installs; needs: mkfs.erofs, veritysetup, sudo and the installed debian image).
 `
 
 type listFlag []string
@@ -192,8 +194,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	switch *backend {
 	case "", "mkosi":
 	case "builder":
-		if !*dryRun || *save || *downloadOnly || *ask {
-			return errors.New("-backend builder currently requires -dry-run without -save, -download-only or -i")
+		if *save || *downloadOnly || *ask {
+			return errors.New("-backend builder does not support -save, -download-only or -i")
 		}
 	default:
 		return errors.New("-backend must be builder or mkosi")
@@ -212,16 +214,23 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	root, err := findSourceRoot(*rootDir)
-	// Outside a source tree, the files of an installed package are enough to
-	// show a build. Nothing is written to them.
+	// Outside a source tree, the files of an installed package let portable
+	// recipes preview and build with the isolated builder VM.
 	packaged := err != nil && *rootDir == "" && imagebuild.HasPackageDefaults(packageDir)
 	if packaged {
 		if *backend == "mkosi" {
 			return errors.New("-backend mkosi needs a Scuro source or release tree")
 		}
-		if root = packageDir; !*dryRun || *save || *downloadOnly {
-			return imagebuild.ErrPreviewOnly
+		if *save {
+			return errors.New("-save needs a Scuro source checkout")
 		}
+		if *downloadOnly {
+			return errors.New("-download-only needs a Scuro source checkout")
+		}
+		if *ask {
+			return errors.New("-i needs a Scuro source checkout")
+		}
+		root = packageDir
 	} else if err != nil {
 		return err
 	}
@@ -280,7 +289,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		spec.Files = append(spec.Files, ff)
 	}
 
-	interactive := *backend != "builder" && !*asJSON && !*yes && isTerminal(stdin)
+	useBuilder := *backend == "builder" || (packaged && !*dryRun)
+	interactive := !useBuilder && !packaged && !*asJSON && !*yes && isTerminal(stdin)
 	missing := spec.Name == "" || spec.Kernel == ""
 	asked := false
 	// One reader for all questions: a second one would lose input the first buffered.
@@ -292,7 +302,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 		asked = true
 	}
-	if *backend != "builder" {
+	if !useBuilder && !(packaged && !set["kernel"] && (spec.Kernel == "" || spec.Kernel == "cpu")) {
 		spec.Kernel = chooseBuildKernel(spec.Kernel, spec.NVIDIA, os.Getenv("SCURO_KERNEL"), set["kernel"] || asked)
 	}
 	if *backend == "mkosi" && spec.System != nil {
@@ -302,7 +312,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if spec.Name == "" {
 		return errors.New("no image name. Give NAME or -name" + hintAsk(interactive))
 	}
-	if *backend != "builder" {
+	if !useBuilder {
 		if err := spec.Validate(); err != nil {
 			return err
 		}
@@ -314,12 +324,24 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	b.Install = !*noInstall
 
 	var portable *imagebuild.Resolved
-	if *backend == "builder" {
-		portable, err = b.ResolveBuilderPreview(*spec)
+	var builderReason string
+	if useBuilder {
+		if *dryRun {
+			portable, err = b.ResolveBuilderPreview(*spec)
+		} else {
+			portable, err = b.ResolveBuilder(*spec)
+		}
 		if err != nil {
 			return err
 		}
 		spec = &portable.Spec
+	} else if packaged && *dryRun {
+		if r, berr := b.ResolveBuilderPreview(*spec); berr == nil {
+			portable = r
+			spec = &portable.Spec
+		} else {
+			builderReason = berr.Error()
+		}
 	}
 
 	if *downloadOnly {
@@ -427,7 +449,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 	}
 	if *asJSON {
-		preview, err := makeBuildPreview(b, resolved, *keyPath, packaged, pol, polPath, reusePolicy, *noPolicy)
+		preview, err := makeBuildPreview(b, resolved, *keyPath, packaged, builderReason, pol, polPath, reusePolicy, *noPolicy)
 		if err != nil {
 			return err
 		}
@@ -436,7 +458,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "\nThis build:\n%s\n", describeSpec(b.Root, spec))
 	fmt.Fprintf(stdout, "  %-12s %s\n", "compression", compressionPreviewText(resolved, *compress))
 	if portable != nil {
-		term.UINote(stdout, "Builder preview only. Requested archive: %s", portable.BuilderSource)
+		term.UINote(stdout, "Isolated builder. Requested archive: %s", portable.BuilderSource)
 		if portable.KernelProblem != "" {
 			term.UIWarn(stdout, "%s", portable.KernelProblem)
 		}
@@ -448,10 +470,10 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	} else if !*noPolicy {
 		fmt.Fprintf(stdout, "\nPolicy: none. No policy is written. A new VM needs a policy (scuro help guide policy).\n")
 	}
-	if portable != nil {
-		polFlags = append(polFlags, "-dry-run -backend builder")
-	} else if set["backend"] {
+	if set["backend"] {
 		polFlags = append(polFlags, "-backend "+*backend)
+	} else if portable != nil && !packaged {
+		polFlags = append(polFlags, "-backend builder")
 	}
 	if set["compress"] {
 		polFlags = append(polFlags, "-compress "+*compress)
@@ -504,11 +526,17 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		term.UINote(stdout, "Dry run. Nothing was built")
 		return nil
 	}
-	if err := checkBuildTools(spec, root); err != nil {
-		return err
-	}
-	if err := b.Build(spec); err != nil {
-		return err
+	if useBuilder {
+		if err := runBuilderBuild(b, resolved, *keyPath, packaged, stdout, stderr); err != nil {
+			return err
+		}
+	} else {
+		if err := checkBuildTools(spec, root); err != nil {
+			return err
+		}
+		if err := b.Build(spec); err != nil {
+			return err
+		}
 	}
 	if pol == nil {
 		return nil

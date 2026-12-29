@@ -25,22 +25,28 @@ import (
 // The returned private image directory belongs to the caller. Nothing
 // replaces an existing image unless installation completes via Publish.
 func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar.Export) (string, error) {
-	if r == nil || r.Spec.System != nil || !ValidName(r.Spec.Name) || r.Kernel == "" || r.Workload == "" {
+	if r == nil || r.Spec.System != nil || !ValidName(r.Spec.Name) || r.Kernel == "" || (r.Workload == "" && r.BuilderWorkload == nil) {
 		return "", errors.New("expected a resolved native workload")
 	}
 	if !filepath.IsAbs(b.Root) || !filepath.IsAbs(b.Agent) || b.Install && !filepath.IsAbs(b.Helper) {
 		return "", errors.New("the export needs installed Scuro programs")
 	}
-	st, err := os.Lstat(r.Workload)
-	if err != nil {
-		return "", err
-	}
-	if !st.Mode().IsRegular() || st.Size() > 64<<10 {
-		return "", errors.New("expected a regular workload file of at most 64 KiB")
-	}
-	w, err := agent.LoadWorkload(r.Workload)
-	if err != nil {
-		return "", err
+	var w *agent.Workload
+	if r.BuilderWorkload != nil {
+		w = r.BuilderWorkload
+	} else {
+		st, err := os.Lstat(r.Workload)
+		if err != nil {
+			return "", err
+		}
+		if !st.Mode().IsRegular() || st.Size() > 64<<10 {
+			return "", errors.New("expected a regular workload file of at most 64 KiB")
+		}
+		var err2 error
+		w, err2 = agent.LoadWorkload(r.Workload)
+		if err2 != nil {
+			return "", err2
+		}
 	}
 	if w.MachineRoot() {
 		return "", errors.New("the builder cannot supply a machine root")
@@ -53,12 +59,22 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 	if len(workload) > 64<<10 {
 		return "", errors.New("workload exceeds guest limit")
 	}
+	if _, err := agent.ParseWorkload(workload); err != nil {
+		return "", err
+	}
 	id := buildinfo.Current().Agent
 	binary, err := readGuestAgent(b.Agent, id)
 	if err != nil {
 		return "", err
 	}
 	return b.assembleExport(ctx, r, export, roottar.Controls{Agent: binary, Workload: workload}, id)
+}
+
+// CheckGuestAgent checks that path is a regular scuro-agent executable
+// matching this Scuro build, before a caller starts a builder VM.
+func CheckGuestAgent(path string) error {
+	_, err := readGuestAgent(path, buildinfo.Current().Agent)
+	return err
 }
 
 // The installed path is a host trust decision. The source stamp identifies

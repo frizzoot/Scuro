@@ -36,8 +36,10 @@ scuro build -dry-run -json workbench
 The JSON commands use `schema_version: 1` and advertise `image.build.json` in
 `scuro version -json`. The list gives names and descriptions. A preview reports
 the backend, pinned archive, requested packages, workload, policy, kernel and
-signing readiness. Package previews report `backend: "builder"` with
-`backend_available: false` until the isolated builder is available. A source
+signing readiness. Portable package recipes report `backend: "builder"` with
+`backend_available: true` and advertise `image.build.builder` in
+`scuro version -json`. Non-portable package previews (such as a custom kernel)
+report `backend_available: false` and need a source checkout to build. A source
 checkout previews its own recipes and can run its build commands.
 
 `packages` lists requested packages. Dependencies and the final package inventory
@@ -51,29 +53,42 @@ whether installation needs a grant.
 JSON previews do not ask questions, build or write settings. They reject `-save`,
 `-download-only` and `-i`.
 
-### Preview a portable builder recipe
+### Build with the isolated builder VM
 
 ```sh
-scuro build -backend builder -dry-run -json workbench
+scuro build -dry-run -json workbench
+scuro build -y workbench
+scuro build -backend builder -y workbench
 ```
 
-This preview checks inputs for the isolated builder. It reports the pinned
-Debian snapshot in `builder_source` and the proposed builder VM policy in
-`builder_policy`. `policy_preview` still describes the resulting image's VM
-policy. Changing the resulting VM's network flags has no effect on the builder
-policy.
+Portable recipes can build inside a fresh, disposable Debian VM instead of
+running `mkosi` on the host. This is the default on package installs and can
+also be selected in a source checkout with `-backend builder`.
 
 Portable recipes use Debian main, the signed CPU kernel, and one of the
 shipped `base` or `workbench` workloads. A recipe can use the short workload
 name or its shipped relative path. Host files and trees, arbitrary workload
 paths, custom kernels, and an unpinned archive are refused. Previewing reports
-a missing or unverifiable CPU kernel as a warning.
+`builder_source` and `builder_policy`, and reports a missing or unverifiable
+CPU kernel as a warning.
 
-The proposed builder has a fresh encrypted Debian vault and requires a
-secure guest channel. It permits read-only HTTPS to the Debian archive and its
-snapshot service. Its policy has no SSH listeners, VM routes, or GPU. This
-command only previews those settings. Automatic VM startup, export and
-cleanup are still under development.
+Each build starts a new disposable VM (`scuro-builder-...`) from the installed
+`debian` image with a fresh encrypted vault, measured boot, and a required
+secure guest channel. It permits read-only HTTPS to `deb.debian.org` and
+`snapshot.debian.org` only, with no SSH listeners, VM routes, or GPU. Changing
+the resulting VM's policy flags has no effect on the builder policy.
+
+Inside the builder VM, `mmdebstrap` assembles the pinned Debian packages and
+streams the archive to the host. The host treats that stream as untrusted: it
+checks archive limits, strips privileged modes and special files, captures the
+package inventory, injects the host's verified `scuro-agent` and `workload.json`,
+builds the EROFS and dm-verity image, signs it with the local key, and installs
+it through `scuro-helper`. When the build finishes or is interrupted with
+Ctrl-C, Scuro stops the builder VM and deletes its disposable vault.
+
+Before installing, enroll your local signing key for the image name with
+`scuro image key-status -name NAME` and `scuro image trust-local -scope NAME`
+(or pass `-no-install` to build a local candidate without installing).
 
 ### EROFS compression
 

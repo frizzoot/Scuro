@@ -27,6 +27,7 @@ import (
 	"scuro/internal/firewall"
 	"scuro/internal/fit"
 	"scuro/internal/helperipc"
+	"scuro/internal/imagebuild"
 	"scuro/internal/peer"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
@@ -595,15 +596,21 @@ func (x *examples) host(t *testing.T) {
 		})
 	})
 	x.compare(t, "build-preview", 0, []string{"build", "-dry-run", "-json", "workbench"}, func(stdout, stderr io.Writer) int {
+		builderPolicy, err := imagebuild.BuilderVMPolicy("scuro-builder")
+		if err != nil {
+			t.Fatal(err)
+		}
 		p := buildPreview{
-			Name: "workbench", Backend: "builder", Architecture: "amd64", Release: "trixie", Snapshot: "20261227T000000Z",
+			Name: "workbench", Backend: "builder", BackendAvailable: true, Architecture: "amd64", Release: "trixie", Snapshot: "20261227T000000Z",
 			SourceDateEpoch: 1798329600, Install: true, Packages: []string{"bash", "git", "python3"},
-			Kernel:      previewKernel{Kind: "cpu", Version: "6.18.71-scuro-cpu", Release: 3, Architecture: "amd64", SHA256: hexOf("a"), EROFSZip: []string{}},
-			Compression: "none", Requested: "lz4",
+			BuilderSource: "https://snapshot.debian.org/archive/debian/20261227T000000Z/",
+			BuilderPolicy: builderPolicy,
+			Kernel:        previewKernel{Kind: "cpu", Version: "6.18.71-scuro-cpu", Release: 3, Architecture: "amd64", SHA256: hexOf("a"), EROFSZip: []string{}},
+			Compression:   "none", Requested: "lz4",
 			Signing:  previewSigning{EnrollHint: "scuro image key-status -name workbench"},
 			Workload: previewWorkload{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000, LoginHome: "/scratch"},
 			Policy:   previewPolicy{Action: "template", Path: "/usr/share/scuro/images/workbench/policy.json"},
-			Warnings: []string{"The package can show a build preview. Building needs a source checkout"},
+			Warnings: []string{},
 		}
 		if err := p.write(stdout, stderr); err != nil {
 			t.Fatal(err)

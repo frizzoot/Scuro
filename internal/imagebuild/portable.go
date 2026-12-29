@@ -23,6 +23,16 @@ const builderSnapshotOrigin = "https://snapshot.debian.org/archive/debian/"
 // missing or unverifiable CPU kernel is reported in the plan, so the preview also works on a
 // host without a usable selection. This entry point cannot start or publish an image.
 func (b *Builder) ResolveBuilderPreview(s Spec) (*Resolved, error) {
+	return b.resolveBuilder(s, true)
+}
+
+// ResolveBuilder checks the portable subset for a live isolated builder run.
+// Unlike ResolveBuilderPreview, a verified signed CPU kernel is required.
+func (b *Builder) ResolveBuilder(s Spec) (*Resolved, error) {
+	return b.resolveBuilder(s, false)
+}
+
+func (b *Builder) resolveBuilder(s Spec, kernelPreview bool) (*Resolved, error) {
 	defaults, err := LoadDefaults(b.Root)
 	if err != nil {
 		return nil, err
@@ -39,16 +49,21 @@ func (b *Builder) ResolveBuilderPreview(s Spec) (*Resolved, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The preview keeps the validated workload in memory and never forwards
-	// a pathname to the general source-build resolver or the assembler.
+	// Keep the validated workload in memory and never forward a pathname to
+	// the general source-build resolver or the assembler.
 	s.Workload = ""
-	r, err := b.resolve(&s, true)
+	r, err := b.resolve(&s, kernelPreview)
 	if err != nil {
 		return nil, err
+	}
+	if !kernelPreview && r.kernelInfo == nil {
+		return nil, errors.New("the isolated builder requires a verified signed CPU kernel")
 	}
 	r.Spec.Workload = workloadPath
 	r.BuilderWorkload = workload
 	r.BuilderSource = builderSnapshotOrigin + s.Snapshot + "/"
+	r.Needs.Vault = r.Needs.Vault || workload.MachineRoot()
+	r.Needs.Scratch = r.Needs.Scratch || len(workload.WritablePaths) > 0
 	return r, nil
 }
 

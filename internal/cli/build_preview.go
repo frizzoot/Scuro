@@ -153,7 +153,7 @@ func compressionPreviewText(r *imagebuild.Resolved, requested string) string {
 	return codec + " (subject to host mkfs.erofs support)"
 }
 
-func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath string, packaged bool, pol *policy.Policy, polPath, reused string, noPolicy bool) (buildPreview, error) {
+func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath string, packaged bool, builderReason string, pol *policy.Policy, polPath, reused string, noPolicy bool) (buildPreview, error) {
 	d, err := imagebuild.LoadDefaults(b.Root)
 	if err != nil {
 		return buildPreview{}, err
@@ -198,8 +198,7 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 		}
 	}
 	if r.BuilderSource != "" {
-		p.Backend, p.BackendAvailable, p.BuilderSource = "builder", false, r.BuilderSource
-		p.Warnings = append(p.Warnings, "The isolated builder is only available for preview")
+		p.Backend, p.BackendAvailable, p.BuilderSource = "builder", true, r.BuilderSource
 		p.BuilderPolicy, err = imagebuild.BuilderVMPolicy("scuro-builder")
 		if err != nil {
 			return p, err
@@ -210,7 +209,11 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 			p.Warnings = append(p.Warnings, r.KernelProblem)
 		}
 	} else if !p.BackendAvailable {
-		p.Warnings = append(p.Warnings, imagebuild.ErrPreviewOnly.Error())
+		if builderReason != "" {
+			p.Warnings = append(p.Warnings, builderReason)
+		} else {
+			p.Warnings = append(p.Warnings, imagebuild.ErrPreviewOnly.Error())
+		}
 	}
 	if len(s.Files)+len(s.Trees) > 0 || s.System != nil && s.System.Tree != "" {
 		p.Warnings = append(p.Warnings, "The spec supplies local files or trees. Review these inputs before building")

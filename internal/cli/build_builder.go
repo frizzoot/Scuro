@@ -1,0 +1,485 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"scuro/internal/app"
+	"scuro/internal/helper"
+	"scuro/internal/helperipc"
+	"scuro/internal/imagebuild"
+	"scuro/internal/proto"
+	"scuro/internal/roottar"
+	"scuro/internal/term"
+)
+
+const (
+	builderWaitLimit      = tryWaitLimit
+	builderPrepareTimeout = 30 * time.Minute
+	builderExportTimeout  = 30 * time.Minute
+
+	// Exit codes reported by builderExportScript so tar (producer) and gzip
+	// (compressor) failures are distinguished even when gzip writes a valid
+	// stream after tar fails.
+	builderExitProducer   = 41
+	builderExitCompressor = 42
+	builderExitBoth       = 43
+)
+
+const builderPrepareScript = `set -eu
+release="$1"
+source_url="$2"
+packages="$3"
+login_home="$4"
+export DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C.UTF-8
+if ! command -v mmdebstrap >/dev/null 2>&1; then
+	apt-get update -q -o Acquire::Languages=none -o Acquire::Retries=5
+	apt-get install -y -o DPkg::Lock::Timeout=60 -o Acquire::Languages=none -o Acquire::Retries=5 -o Dpkg::Options::=--force-unsafe-io --no-install-recommends mmdebstrap debian-archive-keyring ca-certificates
+fi
+work=/var/tmp/scuro-build
+root="$work/rootfs"
+rm -rf "$work"
+mkdir -m 0755 -p "$work"
+set -- \
+	--mode=root \
+	--variant=minbase \
+	--components=main \
+	--include="$packages" \
+	--aptopt='Acquire::http::Proxy "http://127.0.0.1:3128"' \
+	--aptopt='Acquire::https::Proxy "http://127.0.0.1:3128"' \
+	--aptopt='Acquire::Check-Valid-Until "false"' \
+	--aptopt='Acquire::Retries "5"' \
+	--aptopt='Acquire::Languages "none"' \
+	--aptopt='Apt::Install-Recommends "false"' \
+	--dpkgopt='force-unsafe-io' \
+	--dpkgopt='path-exclude=/usr/share/doc/*' \
+	--dpkgopt='path-exclude=/usr/share/man/*' \
+	--dpkgopt='path-exclude=/usr/share/info/*' \
+	--dpkgopt='path-exclude=/usr/share/locale/*' \
+	--dpkgopt='path-include=/usr/share/doc/*/copyright'
+if [ -r /run/scuro-ca/ca-bundle.pem ]; then
+	set -- "$@" --aptopt='Acquire::https::CAInfo "/run/scuro-ca/ca-bundle.pem"'
+fi
+mmdebstrap "$@" "$release" "$root" "$source_url"
+if ! grep -q '^scuro:' "$root/etc/passwd"; then
+	home=/tmp
+	shell=/usr/sbin/nologin
+	if [ -n "$login_home" ]; then
+		home="$login_home"
+		shell=/bin/bash
+	fi
+	printf 'scuro:x:1000:1000::%s:%s\n' "$home" "$shell" >> "$root/etc/passwd"
+	if ! grep -q '^scuro:' "$root/etc/group"; then
+		printf 'scuro:x:1000:\n' >> "$root/etc/group"
+	fi
+fi
+find "$root" ! -type l -perm /6000 -exec chmod a-s {} +
+find "$root" \( -type b -o -type c -o -type p -o -type s \) -delete
+rm -rf "$root/usr/lib/scuro/agent" "$root/etc/scuro/workload.json" "$root/usr/lib/scuro/inventory.json"
+rm -rf "$root/var/cache/apt" "$root/var/lib/apt/lists" "$root/var/lib/dpkg/info" "$root/var/lib/dpkg/updates" "$root/var/lib/dpkg/triggers" "$root/var/lib/dpkg/alternatives" "$root/var/lib/dpkg/status-old" "$root/var/lib/dpkg/available"
+chown 0:0 "$root" "$root/etc" "$root/usr" "$root/usr/lib"
+chmod 0755 "$root" "$root/etc" "$root/usr" "$root/usr/lib"
+`
+
+const builderExportScript = `set -u
+root=/var/tmp/scuro-build/rootfs
+status_dir=/var/tmp/scuro-build/status
+rm -rf "$status_dir"
+mkdir -m 0700 -p "$status_dir"
+(
+	tar --format=pax --numeric-owner --one-file-system \
+		--no-xattrs --no-acls --no-selinux \
+		-C "$root" -cf - .
+	printf '%d\n' "$?" > "$status_dir/tar"
+) | (
+	gzip -1
+	printf '%d\n' "$?" > "$status_dir/gzip"
+)
+p=$(cat "$status_dir/tar" 2>/dev/null || echo 1)
+c=$(cat "$status_dir/gzip" 2>/dev/null || echo 1)
+if [ "$p" -ne 0 ] && [ "$c" -ne 0 ]; then
+	exit 43
+elif [ "$p" -ne 0 ]; then
+	exit 41
+elif [ "$c" -ne 0 ]; then
+	exit 42
+fi
+exit 0
+`
+
+type builderOps struct {
+	lookPath        func(string) (string, error)
+	installedAgent  func() (string, error)
+	installedHelper func() (string, error)
+	stateDir        func() (string, error)
+	checkAgent      func(string) error
+	checkSigner     func(path, image string) error
+	waitLimit       time.Duration
+	prepareTimeout  time.Duration
+	exportTimeout   time.Duration
+	assemble        func(ctx context.Context, b imagebuild.Builder, r *imagebuild.Resolved, export roottar.Export) (string, error)
+}
+
+func defaultBuilderOps() builderOps {
+	return builderOps{
+		lookPath:        exec.LookPath,
+		installedAgent:  installedGuestAgent,
+		installedHelper: installedHelper,
+		stateDir:        userStateDir,
+		checkAgent:      imagebuild.CheckGuestAgent,
+		checkSigner:     checkBuilderSigner,
+		waitLimit:       builderWaitLimit,
+		prepareTimeout:  builderPrepareTimeout,
+		exportTimeout:   builderExportTimeout,
+		assemble: func(ctx context.Context, b imagebuild.Builder, r *imagebuild.Resolved, export roottar.Export) (string, error) {
+			return b.AssembleExport(ctx, r, export)
+		},
+	}
+}
+
+// builderName returns a unique disposable VM name for one builder job.
+func builderName() string {
+	var b [3]byte
+	rand.Read(b[:])
+	return "scuro-builder-" + hex.EncodeToString(b[:])
+}
+
+func builderPrepareRequest(r *imagebuild.Resolved) (*proto.ExecRequest, error) {
+	if r == nil || r.BuilderSource == "" || r.Spec.Release == "" || len(r.Spec.Packages) == 0 {
+		return nil, errors.New("incomplete portable builder specification")
+	}
+	var env []string
+	if t, err := time.Parse("20060102T150405Z", r.Spec.Snapshot); err == nil {
+		env = append(env, "SOURCE_DATE_EPOCH="+strconv.FormatInt(t.Unix(), 10))
+	}
+	req := &proto.ExecRequest{
+		Kind: proto.ExecRun,
+		Argv: []string{
+			"/bin/sh", "-eu", "-c", builderPrepareScript, "scuro-builder",
+			r.Spec.Release, r.BuilderSource, strings.Join(r.Spec.Packages, ","), r.Spec.LoginHome,
+		},
+		Env: env,
+	}
+	if err := req.Validate(); err != nil {
+		return nil, fmt.Errorf("builder prepare request: %w", err)
+	}
+	return req, nil
+}
+
+func builderExportRequest() *proto.ExecRequest {
+	return &proto.ExecRequest{
+		Kind: proto.ExecRun,
+		Argv: []string{"/bin/sh", "-u", "-c", builderExportScript, "scuro-builder-export"},
+	}
+}
+
+// checkBuilderSigner verifies before booting a builder VM that the signing key
+// exists and is trusted by the host for image.
+func checkBuilderSigner(path, image string) error {
+	priv, err := loadSigningKey(path)
+	if err != nil {
+		return fmt.Errorf("cannot use image signing key %s: %w. Run scuro image key-status -name %s to set up a trusted key", path, err, image)
+	}
+	defer priv.Destroy()
+	keys, err := helper.LoadTrustedKeys(helperipc.DefaultImageKeysDir, true)
+	if err != nil {
+		return err
+	}
+	if trustedForImage(priv, keys, image) {
+		return nil
+	}
+	id := priv.Public().ID
+	return fmt.Errorf("signing key %s is not trusted for image %s. Run scuro image key-status -name %s or scuro image trust-local -scope %s", id, image, image, image)
+}
+
+func checkBuilderTools(lookPath func(string) (string, error), install, needSourceBuild bool) error {
+	tools := []string{"mkfs.erofs", "veritysetup"}
+	if install {
+		tools = append(tools, "sudo")
+	}
+	if needSourceBuild {
+		tools = append(tools, "make", "go")
+	}
+	for _, tool := range tools {
+		if _, err := lookPath(tool); err != nil {
+			return fmt.Errorf("%s not found. Install it first (see scuro help guide getting-started)", tool)
+		}
+	}
+	return nil
+}
+
+func checkBuilderBaseImage() error {
+	resp, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpImages})
+	if err != nil {
+		return fmt.Errorf("cannot contact the Scuro service: %w. Is the service running?", err)
+	}
+	if resp.Error != "" {
+		return fmt.Errorf("cannot list installed images: %s", term.WithoutComponent(resp.Error))
+	}
+	for _, img := range resp.Images {
+		if img.Name != "debian" {
+			continue
+		}
+		if img.Error != "" {
+			return fmt.Errorf("the installed debian image cannot be used by the isolated builder: %s", img.Error)
+		}
+		return nil
+	}
+	return errors.New("the isolated builder needs the installed debian image (run scuro image ls to check)")
+}
+
+// runBuilderBuild builds a portable native workload inside a fresh, disposable
+// Debian VM and assembles, signs and optionally installs it on the host.
+var runBuilderBuild = func(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath string, packaged bool, stdout, stderr io.Writer) error {
+	return runBuilderBuildWith(b, r, keyPath, packaged, stdout, stderr, defaultBuilderOps())
+}
+
+func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath string, packaged bool, stdout, stderr io.Writer, ops builderOps) error {
+	if r == nil || r.BuilderSource == "" || r.BuilderWorkload == nil {
+		return errors.New("expected a resolved portable builder specification")
+	}
+	needSourceBuild := !packaged && !imagebuild.PackagedRoot(b.Root)
+	if err := checkBuilderTools(ops.lookPath, b.Install, needSourceBuild); err != nil {
+		return err
+	}
+
+	var stageRoot, agentPath, helperPath string
+	if packaged {
+		var err error
+		if agentPath, err = ops.installedAgent(); err != nil {
+			return fmt.Errorf("the installed guest agent cannot be used: %w", err)
+		}
+		if b.Install {
+			if helperPath, err = ops.installedHelper(); err != nil {
+				return fmt.Errorf("the installed scuro-helper cannot be used: %w", err)
+			}
+			if !filepath.IsAbs(helperPath) {
+				return fmt.Errorf("the installed scuro-helper path %s is not absolute", helperPath)
+			}
+		}
+		if stageRoot, err = ops.stateDir(); err != nil {
+			return err
+		}
+	} else {
+		if err := b.PreparePrograms(); err != nil {
+			return err
+		}
+		stageRoot = b.Root
+		agentPath = filepath.Join(b.Root, "bin", "scuro-agent")
+		helperPath = filepath.Join(b.Root, "bin", "scuro-helper")
+	}
+	if !filepath.IsAbs(stageRoot) || !filepath.IsAbs(agentPath) || b.Install && !filepath.IsAbs(helperPath) {
+		return errors.New("the isolated builder needs absolute program and staging paths")
+	}
+	if err := ops.checkAgent(agentPath); err != nil {
+		return fmt.Errorf("guest agent %s: %w", agentPath, err)
+	}
+	if b.Install {
+		if err := ops.checkSigner(keyPath, r.Spec.Name); err != nil {
+			return err
+		}
+	}
+	prepReq, err := builderPrepareRequest(r)
+	if err != nil {
+		return err
+	}
+	if err := checkBuilderBaseImage(); err != nil {
+		return err
+	}
+
+	name := builderName()
+	vmPol, err := imagebuild.BuilderVMPolicy(name)
+	if err != nil {
+		return err
+	}
+	policyText, err := app.MarshalPolicy(vmPol)
+	if err != nil {
+		return err
+	}
+
+	interrupts, stopSignals := tryInterrupts()
+	defer stopSignals()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	interrupted := false
+	var mu sync.Mutex
+	go func() {
+		select {
+		case <-interrupts:
+			mu.Lock()
+			interrupted = true
+			mu.Unlock()
+			cancel()
+			stopSignals()
+		case <-ctx.Done():
+		}
+	}()
+	wasInterrupted := func() bool { mu.Lock(); defer mu.Unlock(); return interrupted }
+
+	builderStep(b.Log, "Starting isolated builder VM %s", name)
+	req := ChangeRun("", string(policyText), "debian", nil).Req
+	req.Forget = true
+	resp, err := app.DaemonCall(req)
+	if err != nil {
+		return fmt.Errorf("cannot start builder VM %s: %w", name, err)
+	}
+	if resp.Error != "" {
+		return fmt.Errorf("cannot start builder VM %s: %s", name, term.WithoutComponent(resp.Error))
+	}
+	if len(resp.VMs) != 1 || resp.VMs[0].Name != name || resp.VMs[0].Instance == "" {
+		return errors.New("started builder VM identity is uncertain. Inspect scuro ps before cleanup")
+	}
+	job := &tryJob{
+		name:     name,
+		instance: resp.VMs[0].Instance,
+		vaultID:  resp.VMs[0].VaultID,
+		agent:    true,
+		log:      stderr,
+		ctx:      ctx,
+	}
+
+	var (
+		cleanOnce sync.Once
+		clean     tryCleanup
+	)
+	cleanup := func() {
+		cleanOnce.Do(func() {
+			cancel()
+			clean = job.remove()
+			if clean.Err == nil && job.vaultID == "" {
+				clean.Vault = "unknown"
+				clean.Err = fmt.Errorf("the vault of %s may stay. The start did not report its ID", name)
+			}
+		})
+	}
+	defer cleanup()
+
+	runBuild := func() error {
+		if err := job.ready(ops.waitLimit, true, false, false); err != nil {
+			return err
+		}
+		if wasInterrupted() {
+			return errors.New("build interrupted")
+		}
+		builderStep(b.Log, "Installing packages for %s in %s", r.Spec.Name, name)
+		code, timedOut, err := builderExec(ctx, job, prepReq, guestOutput(stdout), guestOutput(stderr), ops.prepareTimeout)
+		if wasInterrupted() {
+			return errors.New("build interrupted")
+		}
+		if err != nil {
+			return fmt.Errorf("builder prepare: %w", err)
+		}
+		if timedOut {
+			return fmt.Errorf("builder prepare timed out after %s", ops.prepareTimeout)
+		}
+		if code != 0 {
+			return fmt.Errorf("builder prepare exited with status %d", code)
+		}
+
+		builderStep(b.Log, "Exporting and sanitizing the root filesystem")
+		exportBuilder := *b
+		exportBuilder.Root = stageRoot
+		exportBuilder.Agent = agentPath
+		exportBuilder.Helper = helperPath
+		exportCtx, cancelExport := context.WithTimeout(ctx, ops.exportTimeout)
+		defer cancelExport()
+		dir, err := ops.assemble(exportCtx, exportBuilder, r, func(ectx context.Context, w io.Writer) (error, error) {
+			return builderExportRoot(ectx, job, w, stderr, ops.exportTimeout)
+		})
+		if err != nil {
+			if wasInterrupted() {
+				return errors.New("build interrupted")
+			}
+			return err
+		}
+		if b.Install {
+			_ = os.RemoveAll(dir)
+		}
+		return nil
+	}
+
+	buildErr := runBuild()
+	cleanup()
+	if clean.Err != nil {
+		if hint := job.recovery(clean, "none", false); hint != "" {
+			fmt.Fprintf(stderr, "    %s %s\n", term.Paint(stderr, term.AnsiDim, "Hint:"), hint)
+		}
+		if buildErr != nil {
+			return fmt.Errorf("%w (cleanup: %v)", buildErr, clean.Err)
+		}
+		return clean.Err
+	}
+	if buildErr != nil {
+		return buildErr
+	}
+	if wasInterrupted() {
+		return errors.New("build interrupted")
+	}
+	return nil
+}
+
+func builderStep(l imagebuild.Logger, format string, a ...any) {
+	if l.Step != nil {
+		l.Step(format, a...)
+	}
+}
+
+func builderExec(ctx context.Context, job *tryJob, req *proto.ExecRequest, stdout, stderr io.Writer, timeout time.Duration) (int, bool, error) {
+	conn, err := dialExecInstance(app.DaemonSocket, job.name, req, job.instance)
+	if err != nil {
+		return 0, false, err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	code, timedOut, err := runExecSession(conn, nil, stdout, stderr, timeout)
+	if err != nil && ctx.Err() != nil {
+		return 0, false, ctx.Err()
+	}
+	return exitStatus(code), timedOut, err
+}
+
+func builderExportRoot(ctx context.Context, job *tryJob, w io.Writer, stderr io.Writer, timeout time.Duration) (producer, compressor error) {
+	req := builderExportRequest()
+	conn, err := dialExecInstance(app.DaemonSocket, job.name, req, job.instance)
+	if err != nil {
+		return err, nil
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	code, timedOut, err := runExecSession(conn, nil, w, guestOutput(stderr), timeout)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err(), nil
+		}
+		return err, nil
+	}
+	if timedOut {
+		return fmt.Errorf("guest export timed out after %s", timeout), nil
+	}
+	switch exitStatus(code) {
+	case 0:
+		return nil, nil
+	case builderExitProducer:
+		return errors.New("guest tar failed"), nil
+	case builderExitCompressor:
+		return nil, errors.New("guest gzip failed")
+	case builderExitBoth:
+		return errors.New("guest tar failed"), errors.New("guest gzip failed")
+	default:
+		return fmt.Errorf("guest export exited with status %d", exitStatus(code)), nil
+	}
+}
