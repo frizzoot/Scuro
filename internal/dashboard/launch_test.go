@@ -24,6 +24,9 @@ var debianImage = helperipc.ImageInfo{Name: "debian", Tier: "native", Release: 1
 // text.
 func newVMModel(t *testing.T, name string) *dashModel {
 	t.Helper()
+	oldSys := app.SystemPolicyDir
+	app.SystemPolicyDir = filepath.Join(t.TempDir(), "no-system-policies")
+	t.Cleanup(func() { app.SystemPolicyDir = oldSys })
 	m := polModel(t, polBase, "", false)
 	m.stor = &app.StorageData{Images: append([]helperipc.ImageInfo{debianImage}, runImgs...),
 		Cards: []helperipc.GPUCard{{Addr: "0000:01:00.0", State: helperipc.CardFree, Others: []string{"0000:01:00.1"}}}}

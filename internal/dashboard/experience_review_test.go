@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"scuro/internal/app"
 	"scuro/internal/fit"
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
@@ -254,7 +255,7 @@ func personalDebian(t *testing.T, edit func(string) string) *dashModel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fallback.Path = "/etc/scuro/policies/debian.json"
+	fallback.Path = filepath.Join(app.SystemPolicyDir, "debian.json")
 	m.polFiles = append(m.polFiles, fallback)
 	m.nvImageDefaults()
 	if !m.nv.autoPolicy || m.nv.tmpl == nil {
