@@ -19,6 +19,13 @@ fi
 [ -d "$SYSTEMD_DIR" ] || exit 0  # offline install in a chroot or container
 command -v systemctl >/dev/null || fail "Cannot inspect live Scuro services: systemctl is unavailable."
 
+# The services do not start without the memory limits of the kernel, which Raspberry Pi OS
+# turns off. Say so before the package changes the host.
+CONTROLLERS=/sys/fs/cgroup/cgroup.controllers
+if [ -f "$CONTROLLERS" ] && ! grep -qw memory "$CONTROLLERS"; then
+  fail "The kernel does not limit the memory of programs, which Scuro needs for each VM. Add cgroup_enable=memory to the kernel command line, restart the host, then install again. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt"
+fi
+
 live=0
 for unit in scuro.service scuro-helper.service; do
   state=$(systemctl show "$unit" -p ActiveState --value) ||

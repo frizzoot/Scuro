@@ -31,6 +31,11 @@ func TestReleaseNumbersAreNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := strings.TrimSpace(string(version))
+	arm := func(text string) string { return strings.Replace(text, "{", "{\n  \"architecture\": \"arm64\",", 1) }
+	armLine := func(version, what string, release int, text string) string {
+		return strings.TrimSuffix(line(version, what, release, text), "\n") + " arm64\n"
+	}
+	both := published + armLine("v0.0.1", "kernel", 4, arm(manifest(4, "old"))) + armLine("v0.0.1", "image", 2, arm(manifest(2, "old")))
 	for _, tt := range []struct {
 		name, kernel, image, numbers, want string
 		ok                                 bool
@@ -49,6 +54,14 @@ func TestReleaseNumbersAreNew(t *testing.T) {
 		{"empty list", manifest(1, "new"), manifest(1, "new"), "# nothing\n", "the list needs", false},
 		{"test without releases", manifest(1, "new"), manifest(1, "new"), "none\n", "image release 1: higher", true},
 		{"none and a release", manifest(3, "new"), manifest(11, "new"), published + "none\n", "the list needs", false},
+		{"first release for ARM", arm(manifest(1, "new")), arm(manifest(1, "new")), published, "kernel release 1: higher than every published one (0)", true},
+		{"ARM counts for itself", arm(manifest(5, "new")), arm(manifest(3, "new")), both, "image release 3: higher than every published one (2)", true},
+		{"x86-64 beside ARM", manifest(3, "new"), manifest(11, "new"), both, "kernel release 3: higher than every published one (2)", true},
+		{"a used ARM number", arm(manifest(4, "new")), arm(manifest(3, "new")), both, "Sign it with release 5 or higher", false},
+		{"the ARM kernel of before", arm(manifest(4, "old")), arm(manifest(3, "new")), both, "the same kernel as in v0.0.1", true},
+		{"one file of each", arm(manifest(5, "new")), manifest(11, "new"), both, "The kernel is for arm64, and the image is for amd64", false},
+		{"no ARM image in the list", manifest(3, "new"), manifest(11, "new"), published + armLine("v0.0.1", "kernel", 4, ""), "the image of v0.0.1 for arm64 is missing", false},
+		{"unknown architecture in the list", manifest(3, "new"), manifest(11, "new"), published + strings.TrimSuffix(line("v0.0.1", "image", 4, ""), "\n") + " riscv64\n", "is not VERSION", false},
 		{"damaged list", manifest(3, "new"), manifest(11, "new"), "v0.0.1 image 10\n", "line 1 is not", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,14 +103,18 @@ func TestPublishedReleaseNumbers(t *testing.T) {
 		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
 			continue
 		}
+		arch := ""
+		if len(f) == 5 && f[4] == "arm64" {
+			f, arch = f[:4], " arm64"
+		}
 		if len(f) != 4 || (f[1] != "kernel" && f[1] != "image") || len(f[3]) != 64 {
 			t.Errorf("unreadable line: %q", l)
 			continue
 		}
-		if f[0] == strings.TrimSpace(string(version)) || seen[f[0]+f[1]] {
+		if f[0] == strings.TrimSpace(string(version)) || seen[f[0]+arch+f[1]] {
 			t.Errorf("%s %s: published twice, or the version of this checkout", f[0], f[1])
 		}
-		seen[f[0]+f[1]] = true
+		seen[f[0]+arch+f[1]] = true
 	}
 	for key := range seen {
 		version, ok := strings.CutSuffix(key, "kernel")
