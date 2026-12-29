@@ -628,7 +628,7 @@ Before accepting traffic, the new daemon takes over its listeners, reapplies sav
 asks the root helper for the live VMs and checks each one's owner, policy and keys. The saved VM
 files cannot override a surviving VM's owner or policy, and the live rules do not replace
 the saved policy for the next start. Not everything survives: open sessions,
-the recent-refusals list and rate counters start over. Byte counters are not saved, so limited
+the network activity, the list of recent refusals and rate counters start over. Byte counters are not saved, so limited
 outside traffic stays blocked for the rest of the hour or day (until a restart for a `run`
 budget). See [Speed and data limits](policy.md#speed-and-data-limits).
 

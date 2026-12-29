@@ -591,7 +591,7 @@ var screenSections = [numScreens][]section{
 	screenNetwork: {{"Routes", modeNet, secRoutes}, {"Host Access", modeNet, secHost}, {"Forwards", modeNet, secForwards}, {"Peers", modeNet, secPeers},
 		{"Interfaces", modeNet, secLinks}},
 	screenAssets: {{"Images", modeStorage, stImages}, {"Kernels", modeStorage, stKernels}, {"Vaults", modeStorage, stVaults}, {"Disks", modeStorage, stDisks}},
-	screenAccess: {{"VM Rules", modeView, viewVMRules}, {"Policy Files", modePolicies, 0}, {"Secrets", modeSecrets, 0}, {"Refusals", modeView, viewRefusals}},
+	screenAccess: {{"VM Rules", modeView, viewVMRules}, {"Policy Files", modePolicies, 0}, {"Secrets", modeSecrets, 0}, {"Network Activity", modeView, viewNetActivity}},
 	screenHost: {{"Overview", modeHost, 0}, {"GPUs", modeStorage, stGPUs}, {"Drives", modeStorage, stDrives},
 		{"Trust", modeView, viewTrust}, {"Doctor", modeView, viewDoctor}, {"Controls", modeSettings, 1}},
 	screenSettings: {{"Dashboard", modeSettings, 0}},

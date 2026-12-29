@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -29,7 +30,7 @@ type vmRules struct {
 	text                     string
 	out, outGone, in, inGone int
 	hostAccess               int
-	refusals                 int // -1: not read
+	activity                 string // counted, "" when not read
 }
 
 // Policy states of a VM's rules.
@@ -43,10 +44,10 @@ const (
 // ruleVMs are the VMs of VM Rules, in the order the daemon lists their
 // policies.
 func (m *dashModel) ruleVMs() []vmRules {
-	routes := m.allRoutes()
+	routes, activity := m.allRoutes(), m.allNetRows()
 	var out []vmRules
 	for _, p := range m.polLive {
-		r := vmRules{name: p.Name, state: helperipc.StateStopped, text: p.Text, refusals: -1, policy: rulesNextStart}
+		r := vmRules{name: p.Name, state: helperipc.StateStopped, text: p.Text, policy: rulesNextStart}
 		if p.Running {
 			r.state, r.policy = helperipc.StateRunning, rulesInEffect
 		}
@@ -81,10 +82,7 @@ func (m *dashModel) ruleVMs() []vmRules {
 			}
 		}
 		if m.details != nil {
-			r.refusals = 0
-			if d, ok := m.details[p.Name]; ok {
-				r.refusals = len(d.Denied)
-			}
+			r.activity = cmp.Or(netCounts(slices.DeleteFunc(slices.Clone(activity), func(x netRow) bool { return x.vm != p.Name })), "None")
 		}
 		out = append(out, r)
 	}
@@ -144,14 +142,9 @@ func (m *dashModel) ruleLines(r vmRules) [][2]string {
 	if n.HostExec {
 		cmds = "Allowed"
 	}
-	refused := "Not read yet"
-	switch {
-	case r.state == helperipc.StateStopped:
-		refused = "None while stopped"
-	case r.refusals == 0:
-		refused = "None"
-	case r.refusals > 0:
-		refused = count(r.refusals, "refusal", "refusals")
+	activity := cmp.Or(r.activity, "Not read yet")
+	if r.state == helperipc.StateStopped {
+		activity = "None while stopped"
 	}
 	return [][2]string{
 		{"Outgoing", routes(r.out, r.outGone, "destination")},
@@ -160,7 +153,7 @@ func (m *dashModel) ruleLines(r vmRules) [][2]string {
 		{"Host Access", host},
 		{"Secrets", secrets},
 		{"Host Commands", cmds},
-		{"Refusals", refused},
+		{"Network Activity", activity},
 	}
 }
 
@@ -190,7 +183,7 @@ func (m *dashModel) vmRulesScreen(w, room int) []string {
 		cells = append(cells, []tcell{{app.LabelAndHost(r.label, r.name), term.AnsiBold}, {app.Shown(r.state), ""}, {r.policy, style}})
 	}
 	var below []string
-	const lw = 15
+	const lw = 18
 	for _, kv := range m.ruleLines(rs[sel]) {
 		label := kv[0]
 		for _, part := range wrapText(term.Clean(kv[1]), max(w-3-lw, 10)) {

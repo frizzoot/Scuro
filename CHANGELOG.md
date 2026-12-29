@@ -8,6 +8,9 @@
 - `scuro policy apply -allow-read HOST:PORT VM` adds read-only access to one site, now and for
   the next start. Other changes that wait for the next start stay as they are.
   See [Add one site](docs/policy.md#add-one-site).
+- In the dashboard, Access › Network Activity replaces Refusals. It shows what each running VM
+  reached and what was blocked or failed, with the reason. The details of a blocked site offer
+  Allow Read-Only, with a review first.
 - `scuro control network` and `scuro control vms` have `-json`. A change that is only partly
   done also prints the state of each VM.
 - `scuro limits set` limits the vCPUs and the guest memory of all running and paused VMs

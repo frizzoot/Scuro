@@ -4,10 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"scuro/internal/app"
 	"scuro/internal/doctor"
@@ -16,13 +13,13 @@ import (
 )
 
 // Views gather one question across every kind of thing, where the other
-// sections list one kind each: what needs attention (Home), what the router
-// refused (Access), how far each VM's protections are proven (Host › Trust),
+// sections list one kind each: what needs attention (Home), what the VMs did
+// with the network (Access), how far each VM's protections are proven (Host › Trust),
 // and the checks of scuro doctor (Host › Doctor). They only read.
 
 const (
 	viewAttention = iota
-	viewRefusals
+	viewNetActivity
 	viewTrust
 	viewDoctor
 	viewProjects
@@ -32,7 +29,7 @@ const (
 
 // Local read operations of the views.
 const (
-	opDetails = "dashboard-details" // the details of every running VM (refusals)
+	opDetails = "dashboard-details" // the details and network activity of every running VM
 	opDoctor  = "dashboard-doctor"  // the checks of scuro doctor
 )
 
@@ -43,7 +40,7 @@ func (m *dashModel) viewAction(v int) *app.DashAction {
 		return &app.DashAction{Req: helperipc.Request{Op: opProjects, Name: m.projectPath}, Local: true}
 	case viewAttention:
 		return reportAction()
-	case viewRefusals:
+	case viewNetActivity:
 		return &app.DashAction{Req: helperipc.Request{Op: opDetails, All: m.wantAll()}, Local: true}
 	case viewTrust:
 		return &app.DashAction{Req: helperipc.Request{Op: helperipc.OpList, All: m.wantAll()}}
@@ -62,7 +59,7 @@ func viewSource(v int) string {
 		return opProjects
 	case viewAttention:
 		return opReport
-	case viewRefusals:
+	case viewNetActivity:
 		return opDetails
 	case viewTrust:
 		return helperipc.OpList
@@ -72,30 +69,51 @@ func viewSource(v int) string {
 	return opDoctor
 }
 
-// readDetails reads the details of every running or paused VM, by name.
-// Count unavailable entries so a partial read cannot look like a clean result.
-func readDetails(be app.Backend, all bool) (map[string]*helperipc.VMDetail, int, error) {
+// vmDetails is what opDetails reads of the running and paused VMs, by name.
+type vmDetails struct {
+	info map[string]*helperipc.VMDetail
+	net  map[string]*helperipc.NetActivity
+	// missing counts the VMs that could not be read, so that a partial read
+	// cannot look like a clean result.
+	missing int
+	// old: the daemon does not know network activity. It has only the recent
+	// refusals in info.
+	old bool
+}
+
+func readDetails(be app.Backend, all bool) (vmDetails, error) {
 	resp, err := be(helperipc.Request{Op: helperipc.OpList, All: all})
 	if err == nil && resp.Error != "" {
 		err = errors.New(resp.Error)
 	}
 	if err != nil {
-		return nil, 0, err
+		return vmDetails{}, err
 	}
-	out := map[string]*helperipc.VMDetail{}
-	missing := 0
+	out := vmDetails{info: map[string]*helperipc.VMDetail{}, net: map[string]*helperipc.NetActivity{}}
 	for _, v := range resp.VMs {
 		if app.State(v) == helperipc.StateStopped {
 			continue
 		}
 		r, err := be(helperipc.Request{Op: helperipc.OpInfo, Name: v.Name})
 		if err != nil || r.Error != "" || r.Info == nil {
-			missing++
+			out.missing++
 			continue
 		}
-		out[v.Name] = r.Info
+		out.info[v.Name] = r.Info
+		if out.old {
+			continue
+		}
+		req := helperipc.Request{Op: helperipc.OpNetActivity, Name: v.Name}
+		switch r, err := be(req); {
+		case err == nil && r.Error == "" && r.NetActivity != nil:
+			out.net[v.Name] = r.NetActivity
+		case err == nil && helperipc.IsOldDaemon(req.Op, r.Error):
+			out.old = true
+		default:
+			out.missing++
+		}
 	}
-	return out, missing, nil
+	return out, nil
 }
 
 // readDoctor runs the checks of scuro doctor for the Doctor section. Hints
@@ -152,46 +170,6 @@ func levelStyle(level string) string {
 	return term.AnsiGreen
 }
 
-// denialRow is one kind of refusal of one VM: the newest time, how often.
-type denialRow struct {
-	vm   string
-	x    helperipc.DeniedInfo
-	n    int
-	what string
-}
-
-// refusals lists what the router refused, newest first, the same
-// destination and reason of one VM counted once.
-func (m *dashModel) refusals() []denialRow {
-	names := make([]string, 0, len(m.details))
-	for n := range m.details {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	var out []denialRow
-	for _, name := range names {
-		d := m.details[name]
-		at := map[string]int{}
-		routes := m.routesOf(name)
-		for _, x := range d.Denied {
-			x.Dest, x.Reason = term.Clean(x.Dest), term.Clean(x.Reason)
-			k := x.Dest + "\x00" + x.Reason
-			if i, ok := at[k]; ok {
-				out[i].n++
-				out[i].x.At = max(out[i].x.At, x.At)
-				continue
-			}
-			if (m.refVM != "" && name != m.refVM) || (m.refDest != "" && x.Dest != m.refDest) {
-				continue
-			}
-			at[k] = len(out)
-			out = append(out, denialRow{name, x, 1, explainDenial(x, d, name, routes, m.netLoaded)})
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].x.At > out[j].x.At })
-	return out
-}
-
 // trustVMs are the VMs of the Trust section: the current list.
 func (m *dashModel) trustVMs() []helperipc.VMInfo { return m.allVMs }
 
@@ -202,8 +180,8 @@ func (m *dashModel) viewRows(v int) int {
 		return len(m.projects)
 	case viewAttention:
 		return len(m.attention())
-	case viewRefusals:
-		return len(m.refusals())
+	case viewNetActivity:
+		return len(m.netRows())
 	case viewTrust:
 		return len(m.trustVMs())
 	case viewVMRules:
@@ -217,7 +195,7 @@ func (m *dashModel) viewCount() string {
 	n := m.viewRows(m.viewSec)
 	switch {
 	case m.viewSec == viewAttention && m.rep == nil, m.viewSec == viewDoctor && m.doctor == nil,
-		m.viewSec == viewRefusals && m.details == nil, m.viewSec == viewVMRules && !m.polLoaded:
+		m.viewSec == viewNetActivity && m.details == nil, m.viewSec == viewVMRules && !m.polLoaded:
 		return "" // not read yet: no count to show
 	}
 	switch m.viewSec {
@@ -228,8 +206,8 @@ func (m *dashModel) viewCount() string {
 		return fmt.Sprintf("%d %s", n, term.Plural(n, "project", "projects"))
 	case viewAttention:
 		return "" // the line above the list counts them (attentionScreen)
-	case viewRefusals:
-		return fmt.Sprintf("%d %s", n, term.Plural(n, "refusal", "refusals"))
+	case viewNetActivity:
+		return netCounts(m.netRows())
 	case viewTrust, viewVMRules:
 		if m.listErr != "" {
 			// The VMs come from the VM list, which could not be read.
@@ -257,69 +235,8 @@ func (m *dashModel) viewScreen(w, room int) []string {
 		return m.attentionScreen(w, room)
 	case viewVMRules:
 		return m.vmRulesScreen(w, room)
-	case viewRefusals:
-		switch {
-		case m.detailsErr != "":
-			return say(m.detailsErr, term.AnsiYellow)
-		case m.details == nil:
-			return say(m.loading(), "")
-		}
-		var status []string
-		if missing := m.detailsMissing; missing > 0 {
-			status = say(fmt.Sprintf("Cannot read %d %s. Press r to retry", missing, term.Plural(missing, "VM", "VMs")), term.AnsiYellow)
-		}
-		if n == 0 {
-			if len(status) > 0 {
-				return status
-			}
-			if f := m.refusalFilterNote(); f != "" {
-				return say("No recent refusals to show ("+f+"). Press f to show others", term.AnsiDim)
-			}
-			return say("No recent refusals from running VMs", term.AnsiDim)
-		}
-		note := "Recent observations · cleared on router restart"
-		if f := m.refusalFilterNote(); f != "" {
-			note = "Showing " + f + " · " + note
-		}
-		status = append(status, m.fit([]seg{{" " + note, term.AnsiDim}}, w, false, ""))
-		if room <= len(status) {
-			return status
-		}
-		room -= len(status)
-		// The table names each refusal; what the selected one means for
-		// the VM's policy and routes is written out in full under it.
-		rs := m.refusals()
-		var why []string
-		if rs[sel].what != "" {
-			why = wrapText(rs[sel].what, max(w-2, 20))
-		}
-		var cells [][]tcell
-		for _, r := range rs {
-			count := ""
-			if r.n > 1 {
-				count = strconv.Itoa(r.n)
-			}
-			cells = append(cells, []tcell{{m.set.clock(time.Unix(r.x.At, 0)), term.AnsiDim}, {r.vm, term.AnsiBold}, {r.x.Dest, ""},
-				{r.x.Reason, term.AnsiYellow}, {count, term.AnsiDim}})
-		}
-		troom := room
-		if len(why) > 0 && room-len(why)-1 >= 4 {
-			troom = room - len(why) - 1
-		} else {
-			why = nil
-		}
-		out := m.table([]tcol{{head: "TIME", drop: 1}, {head: "VM"}, {head: "DESTINATION", mid: true}, {head: "REASON"}, {head: "COUNT", drop: 2, last: true}},
-			cells, sel, w, troom)
-		if len(why) > 0 {
-			for len(out) < troom {
-				out = append(out, "")
-			}
-			out = append(out, "")
-			for _, l := range why {
-				out = append(out, m.fit([]seg{{" " + l, term.AnsiDim}}, w, false, ""))
-			}
-		}
-		return append(status, out...)
+	case viewNetActivity:
+		return m.netActivityScreen(w, room)
 	case viewTrust:
 		switch {
 		case !m.loaded && m.listErr != "":
@@ -410,8 +327,8 @@ func (m *dashModel) viewKey(k dashKey) *app.DashAction {
 			return m.attentionOpen()
 		case viewVMRules:
 			return m.vmRulesKey(k)
-		case viewRefusals:
-			return m.refusalDetail()
+		case viewNetActivity:
+			return m.netDetail()
 		}
 	case keyRune:
 		if k.r == 'r' {
@@ -420,9 +337,9 @@ func (m *dashModel) viewKey(k dashKey) *app.DashAction {
 		switch m.viewSec {
 		case viewVMRules:
 			return m.vmRulesKey(k)
-		case viewRefusals:
+		case viewNetActivity:
 			if k.r == 'f' {
-				m.refusalFilter()
+				m.netFilter()
 			}
 			return nil
 		}

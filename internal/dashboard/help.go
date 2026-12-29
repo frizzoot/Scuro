@@ -253,7 +253,7 @@ func (m *dashModel) pageKeys() []hk {
 			}
 			return append(keys, ks(1, "o Show Routes", "o Routes"), k(3, "r Refresh"), tab, help, quit)
 		}
-		if m.viewSec == viewRefusals {
+		if m.viewSec == viewNetActivity {
 			return []hk{sel, sec, k(0, "Enter Details"), k(1, "f Show"), k(2, "r Refresh"), tab, help, quit}
 		}
 		return []hk{sel, sec, k(1, "r Refresh"), tab, help, quit}
@@ -557,9 +557,9 @@ var helpTopics = map[string][]helpEntry{
 		{"Secrets", "e", "Change Value", "Replace the Stored Value"},
 		{"Secrets", "u", "Used By", "The VMs Whose Policies Name the Open Secret"},
 		{"Secrets", "d", "Remove", "Remove the Open Secret"},
-		{"Refusals", "Enter", "Details", "What the Refusal Means, With Its VM Rules and Route"},
-		{"Refusals", "f", "Show", "Every Refusal, One VM or One Destination"},
-		{"Refusals", "r", "Refresh", "Recent Observations, Cleared on Router Restart. Many Are Expected"},
+		{"Network Activity", "Enter", "Details", "What the Result Means, With the VM's Rules and Route. A Site Without a Rule Can Get a Read-Only One"},
+		{"Network Activity", "f", "Show", "All Activity, Blocked and Failed, One VM or One Destination"},
+		{"Network Activity", "r", "Refresh", "Read Again. Many Blocked Connections Are Expected"},
 	},
 	"Host": {
 		{"Overview", "↑↓, PgUp/PgDn", "Scroll", "Scroll When the Panels Do Not Fit"},

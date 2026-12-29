@@ -15,7 +15,7 @@ func TestSectionsLiveWithTheirScreen(t *testing.T) {
 		"VM Rules": screenAccess, "Policy Files": screenAccess, "Secrets": screenAccess,
 		"Overview": screenHost, "GPUs": screenHost, "Drives": screenHost, "Interfaces": screenNetwork, "Kernels": screenAssets,
 		"Inventory": screenHome, "Controls": screenHost,
-		"Activity": screenHome, "Attention": screenHome, "Refusals": screenAccess, "Trust": screenHost, "Doctor": screenHost,
+		"Activity": screenHome, "Attention": screenHome, "Network Activity": screenAccess, "Trust": screenHost, "Doctor": screenHost,
 	}
 	for g, secs := range screenSections {
 		for i, s := range secs {

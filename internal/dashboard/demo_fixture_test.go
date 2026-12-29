@@ -20,6 +20,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/hostinfo"
 	"scuro/internal/peer"
+	"scuro/internal/router"
 )
 
 // demoNow is the time on the demo host's clock.
@@ -74,8 +75,8 @@ func demoVMs() []demoVM {
 				Secrets: []string{"github-token -> api.github.com via Authorization"},
 				Budget:  []string{"Upload 1.2 of 5 GiB"}, BudgetState: "ok", BudgetResets: "Midnight UTC",
 				Denied: []helperipc.DeniedInfo{
-					{At: demoAgo(4 * time.Minute), Dest: "cdn.example.net:443", Reason: "Not allowed by the policy"},
-					{At: demoAgo(18 * time.Minute), Dest: "github.com:22", Reason: "Not allowed by the policy"},
+					{At: demoAgo(4 * time.Minute), Kind: "egress", Dest: "cdn.example.net:443", Reason: "Not allowed by the policy"},
+					{At: demoAgo(18 * time.Minute), Kind: "egress", Dest: "github.com:22", Reason: "Not allowed by the policy"},
 				}},
 			policy: `{"version": 1, "name": "analysis",
   "image": {"name": "workbench", "min_tier": "native"},
@@ -107,7 +108,7 @@ func demoVMs() []demoVM {
 				Stats: demoStats(6, 230, 1024), Spec: &helperipc.VMSpec{VCPUs: 2, MemoryMiB: 1024, ScratchMiB: 4096, Egress: 1, Routes: 2}},
 			detail: helperipc.VMDetail{Live: true, VCPUs: 2, MemoryMiB: 1024, ScratchMiB: 4096, Tier: "native",
 				Egress: []string{"pypi.org:443 (read-only)"}, Routes: []string{"llm-service:8080", "old-db:5432"},
-				Denied: []helperipc.DeniedInfo{{At: demoAgo(11 * time.Minute), Dest: "registry.npmjs.org:443", Reason: "Not allowed by the policy"}}},
+				Denied: []helperipc.DeniedInfo{{At: demoAgo(11 * time.Minute), Kind: "egress", Dest: "registry.npmjs.org:443", Reason: "Not allowed by the policy"}}},
 			policy: `{"version": 1, "name": "web-preview",
   "image": {"name": "debian", "min_tier": "native"},
   "resources": {"vcpus": 2, "memory_mib": 1024, "scratch_mib": 4096},
@@ -363,6 +364,28 @@ func demoHome(t *testing.T, vms []demoVM) string {
 	return home
 }
 
+// demoActivity is what a demo VM did with sites outside.
+func demoActivity(name string) *helperipc.NetActivity {
+	row := func(host string, port int, code router.Cause, n uint64, ago time.Duration, can bool) helperipc.NetActivityRow {
+		return helperipc.NetActivityRow{Host: host, Port: port, Kind: string(code.Kind()), Code: string(code), Count: n,
+			FirstSeen: demoNow.Add(-2 * ago), LastSeen: demoNow.Add(-ago), CanAllowRead: can}
+	}
+	a := &helperipc.NetActivity{Instance: "demo-" + name, Since: demoNow.Add(-2 * time.Hour)}
+	switch name {
+	case "analysis":
+		a.Entries = []helperipc.NetActivityRow{
+			row("github.com", 443, router.Opened, 41, 2*time.Minute, false),
+			row("cdn.example.net", 443, router.NoRule, 3, 4*time.Minute, true),
+			row("pypi.org", 443, router.Opened, 18, 7*time.Minute, false),
+			row("github.com", 22, router.PortNotInRule, 1, 18*time.Minute, false)}
+	case "web-preview":
+		a.Entries = []helperipc.NetActivityRow{
+			row("registry.npmjs.org", 443, router.NoRule, 6, 11*time.Minute, true),
+			row("pypi.org", 443, router.Opened, 9, 12*time.Minute, false)}
+	}
+	return a
+}
+
 // demoBackend answers the daemon's requests for the demo host.
 func demoBackend(vms []demoVM) app.Backend {
 	return func(req helperipc.Request) (*helperipc.Response, error) {
@@ -389,6 +412,8 @@ func demoBackend(vms []demoVM) app.Backend {
 			}
 			d := v.detail
 			return &helperipc.Response{Info: &d}, nil
+		case helperipc.OpNetActivity:
+			return &helperipc.Response{NetActivity: demoActivity(req.Name)}, nil
 		case helperipc.OpLogs:
 			v, _ := find(req.Name)
 			return &helperipc.Response{Log: v.logs}, nil
@@ -439,7 +464,7 @@ func demoRead(a app.DashAction, vms []demoVM, be app.Backend) dashResult {
 	case opPeerList:
 		r.peers = demoPeers()
 	case opDetails:
-		r.det, r.detMissing, r.err = readDetails(be, a.Req.All)
+		r.det, r.err = readDetails(be, a.Req.All)
 	case opProjects:
 		return runProjectAction(be, a)
 	case opPolicyScan:

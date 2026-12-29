@@ -54,37 +54,37 @@ func TestAttentionView(t *testing.T) {
 	}
 }
 
-func TestRefusalsView(t *testing.T) {
+func TestNetActivityOfOldService(t *testing.T) {
 	m := testModel()
 	press(m, "5")
 	var a *app.DashAction
-	for i := 0; i < 3 && !strings.HasSuffix(m.position(), "Refusals"); i++ {
+	for i := 0; i < 3 && !strings.HasSuffix(m.position(), "Network Activity"); i++ {
 		a = press(m, "]")
 	}
 	if a == nil || a.Req.Op != opDetails || !a.Local || m.mode != modeView {
-		t.Fatalf("Refusals did not read the details: %+v", a)
+		t.Fatalf("Network Activity did not read the details: %+v", a)
 	}
 	det := map[string]*helperipc.VMDetail{"web": {Denied: []helperipc.DeniedInfo{
 		{At: 990, Dest: "example.com:443", Reason: "Not allowed by the policy"},
 		{At: 980, Dest: "example.com:443", Reason: "Not allowed by the policy"},
 		{At: 995, Dest: "db:5432", Reason: "Route not allowed"},
 	}}}
-	m.result(dashResult{act: *a, resp: &helperipc.Response{}, det: det})
-	rs := m.refusals()
-	if len(rs) != 2 || rs[0].x.Dest != "db:5432" || rs[1].n != 2 || rs[1].x.At != 990 {
-		t.Fatalf("refusals not grouped newest first: %+v", rs)
+	m.result(dashResult{act: *a, resp: &helperipc.Response{}, det: vmDetails{info: det, old: true}})
+	rs := m.netRows()
+	if len(rs) != 2 || rs[0].dest != "db:5432" || rs[1].count != 2 || rs[1].at != 990 {
+		t.Fatalf("rows not grouped newest first: %+v", rs)
 	}
 	if got := plainScreen(m); !strings.Contains(got, "agreement of the other VM") {
-		t.Errorf("the selected refusal is not explained:\n%s", got)
+		t.Errorf("the selected row is not explained:\n%s", got)
 	}
 	press(m, "\x1b[B")
 	got := plainScreen(m)
-	for _, want := range []string{"DESTINATION", "example.com:443", "no internet access"} {
+	for _, want := range []string{"DESTINATION", "example.com:443", "no internet access", "older than this dashboard", "Blocked"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("refusals lack %q:\n%s", want, got)
+			t.Errorf("the list lacks %q:\n%s", want, got)
 		}
 	}
-	if m.sectionCount() != "2 refusals" {
+	if m.sectionCount() != "2 Blocked" {
 		t.Errorf("count %q", m.sectionCount())
 	}
 }
@@ -137,10 +137,10 @@ func TestAttentionSelectsImageOnRefresh(t *testing.T) {
 	}
 }
 
-func TestRefusalsShowsUnavailableReads(t *testing.T) {
+func TestNetActivityShowsUnavailableReads(t *testing.T) {
 	m := testModel()
-	a := m.gotoSection(screenAccess, sectionIndex(screenAccess, "Refusals"))
-	det, missing, err := readDetails(func(req helperipc.Request) (*helperipc.Response, error) {
+	a := m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
+	det, err := readDetails(func(req helperipc.Request) (*helperipc.Response, error) {
 		if req.Op == helperipc.OpList {
 			return &helperipc.Response{VMs: []helperipc.VMInfo{{Name: "web", State: helperipc.StateRunning}}}, nil
 		}
@@ -149,9 +149,9 @@ func TestRefusalsShowsUnavailableReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.result(dashResult{act: *a, det: det, detMissing: missing})
-	if got := plainScreen(m); !strings.Contains(got, "Cannot read 1 VM") || strings.Contains(got, "No recent refusals") {
-		t.Fatalf("refusals screen implies complete data:\n%s", got)
+	m.result(dashResult{act: *a, det: det})
+	if got := plainScreen(m); !strings.Contains(got, "Cannot read 1 VM") || strings.Contains(got, "No network activity") {
+		t.Fatalf("the screen implies complete data:\n%s", got)
 	}
 	if retry := press(m, "r"); retry == nil || retry.Req.Op != opDetails {
 		t.Fatalf("could not retry: %+v", retry)

@@ -240,8 +240,8 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 				case opNewVM, opNewVMStart:
 					send(runNewVM(be, a))
 				case opDetails:
-					det, missing, err := readDetails(be, a.Req.All)
-					send(dashResult{act: a, resp: &helperipc.Response{}, det: det, detMissing: missing, err: err})
+					det, err := readDetails(be, a.Req.All)
+					send(dashResult{act: a, resp: &helperipc.Response{}, det: det, err: err})
 				case opProjectVMs, opProjectAdd, opProjectRemove, opProjectRename, opProjectChoices,
 					opProjectAcceptPlan, opProjectAccept, opProjectConnect, opProjectDisconnect, helperipc.OpClone:
 					send(runMembership(be, a))
@@ -597,11 +597,11 @@ func (m *dashModel) pollActions() []app.DashAction {
 		if a := m.viewAction(m.viewSec); a.Req.Op != helperipc.OpList {
 			add(*a)
 		}
-		if m.viewSec == viewRefusals || m.viewSec == viewVMRules {
-			add(app.DashAction{Req: helperipc.Request{Op: helperipc.OpNetwork}}) // routes, for what a refusal means
+		if m.viewSec == viewNetActivity || m.viewSec == viewVMRules {
+			add(app.DashAction{Req: helperipc.Request{Op: helperipc.OpNetwork}}) // routes, for what a blocked connection means
 		}
 		if m.viewSec == viewVMRules {
-			add(app.DashAction{Req: helperipc.Request{Op: opDetails, All: m.wantAll()}, Local: true}) // recent refusals
+			add(app.DashAction{Req: helperipc.Request{Op: opDetails, All: m.wantAll()}, Local: true}) // network activity
 		}
 	}
 	if m.mode == modeSecrets || m.mode == modeSecret || m.mode == modeInput {

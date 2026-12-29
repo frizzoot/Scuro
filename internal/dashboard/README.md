@@ -54,7 +54,7 @@ rows fit the window and the cursor stands after the text.
 | `2` | Machines | the VM list, showing Active, All or Stopped |
 | `3` | Network | Routes, Host Access, Forwards, Peers, Interfaces |
 | `4` | Assets | Images, Kernels, Vaults, Disks |
-| `5` | Access | VM Rules, Policy Files, Secrets, Refusals |
+| `5` | Access | VM Rules, Policy Files, Secrets, Network Activity |
 | `6` | Host | Overview, GPUs, Drives, Trust, Doctor, and Controls. Press `!` to open Controls. |
 | `7` | Settings | Dashboard preferences |
 
@@ -373,7 +373,7 @@ What the VM may reach and who may reach it, unfolded:
   sent, and the header. Never values.
 * **THIS HOST** and **LIMITS**: the host ports the VM may reach, its open
   forwards, the connect rate, the inspection limit and the byte budget.
-* **REFUSALS**: the policy router's last refusals, the same destination and reason
+* **BLOCKED AND FAILED**: the policy router's last refusals, the same destination and reason
   folded into one row with a count. These are recent observations, cleared on
   router restart. Each says what it means for this VM, read
   from its policy: that a rule names the host but not the port, that no rule
@@ -685,7 +685,7 @@ In read-only mode, you can see the sections and vault details. You can verify a 
 
 ## Access screen
 
-`5` has four sections: **VM Rules**, **Policy Files**, **Secrets** and **Refusals**.
+`5` has four sections: **VM Rules**, **Policy Files**, **Secrets** and **Network Activity**.
 
 ### VM Rules section
 
@@ -695,7 +695,7 @@ running or stopped, with its state and which rules these are: **In Effect Now**
 save for the next start did not complete) or **Unavailable** (the policy cannot
 be read). Under the list, the selected VM's rules are counted: outgoing and
 incoming routes (with unavailable ends), internet destinations, host ports and
-ranges, secrets, host commands and recent refusals.
+ranges, secrets, host commands and network activity.
 
 | Key | Does |
 | --- | --- |
@@ -857,18 +857,29 @@ Unavailable typed metadata disables credential changes. There is no fallback
 that silently converts or overwrites a typed record. See [secrets](../../docs/secrets.md)
 for storage protection, format compatibility and CLI file/JSON import.
 
-### Refusals section
+### Network Activity section
 
-The last section of Access lists what the policy router refused (an observed denied
-request, often expected) for your running VMs, newest first: the time, the VM, the destination, the reason and how often the same refusal happened. The line
-above the list reads "Recent observations · cleared on router restart": the policy router
-keeps a short memory of recent refusals, not a log. Each VM's details are read every
-10 seconds while the section is shown.
+The last section of Access shows what your running VMs did with sites outside, newest first:
+when it was last seen, the VM, the destination, the result, how often, and the reason. The
+result is **Blocked** (by the policy, a limit or this host), **Failed** (allowed, and it did not
+work) or **Allowed** (a connection opened, which does not say what the site answered). Routes to
+other VMs, ports of this host and paired hosts have rows only when they were blocked or failed.
+
+The rows come from the policy router's memory (`OpNetActivity`), counted since the VM or the
+service started. It is not a log. Lines above the list count, for each VM, the connections that
+were blocked before their destination mattered, and the rows removed from a full list. With an
+older service the section shows only its recent refusals and says so. The VMs are read every 10
+seconds while the section is shown, and the selection stays on its row.
 
 | Key | Does |
 | --- | --- |
-| Enter | **Details**: what the refusal means for that VM's policy and routes (the same words as the Reach section of a VM's details), with View VM Rules, View Route when a route of the VM names the destination, Only This VM and Only This Destination |
-| `f` | **Show**: every refusal, or only those of the selected row's VM or destination. A choice replaces the one before |
+| Enter | **Details**: what the result means for that VM's policy and routes, with Allow Read-Only when the daemon can add that rule, View VM Rules, View Route when a route of the VM names the destination, Only This VM and Only This Destination |
+| `f` | **Show**: all activity, what was blocked or failed, or only the selected row's VM or destination. A choice replaces the one before |
+
+**Allow Read-Only** asks the daemon for a preview (`OpAllowRead`), shows every change to the rules
+in force and to the policy for the next start, and has Back selected. The change is bound to the
+preview and to that boot of the VM, so the daemon refuses it when anything changed since.
+Read-only mode does not offer it.
 
 ## Host screen
 
@@ -1073,12 +1084,12 @@ question and your `y`, nothing is done and the bottom line says what changed. As
 ## Refresh
 
 Each refresh (every 2 seconds by default) reads the VM list, the host's usage and the section on
-screen. Reads that cost more wait longer between refreshes: background forwards, the Inventory, Attention, Refusals and Projects
+screen. Reads that cost more wait longer between refreshes: background forwards, the Inventory, Attention, Network Activity and Projects
 every 10 seconds, Doctor every 60 seconds, the host's cards and links every 30 seconds, and kernel verification when a kernel,
 an image or a trusted key changes (and at least every 30 seconds). Opening a section, a change made
 from the dashboard and a VM changing state read again at once.
 
-A section whose read fails shows the reason. Refusals marks results as partial
+A section whose read fails shows the reason. Network Activity marks results as partial
 if some VM details are unavailable. Press `r` to retry the view. When a section's last good read
 is older than its reads should take (a daemon that stopped answering, a read that keeps failing),
 the right of the section row says so in yellow (`Last Read 5m Ago`).

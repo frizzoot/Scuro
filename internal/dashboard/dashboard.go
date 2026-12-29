@@ -59,23 +59,22 @@ const (
 const opForwards = "dashboard-forwards"
 
 type dashResult struct {
-	stor       *app.StorageData
-	fw         *firewall.Settings
-	peers      []peer.Peer
-	pol        []app.PolFile
-	polIssues  []string // what the policy scan could not read
-	polFirst   map[string]string
-	live       []helperipc.VMPolicy
-	act        app.DashAction
-	resp       *helperipc.Response
-	fwds       []app.ForwardRow
-	host       *hostData
-	rep        *app.ReportData
-	det        map[string]*helperipc.VMDetail // opDetails
-	detMissing int
-	doc        []app.DoctorFinding // opDoctor
-	ok         bool                // opAttest: the check passed
-	err        error
+	stor      *app.StorageData
+	fw        *firewall.Settings
+	peers     []peer.Peer
+	pol       []app.PolFile
+	polIssues []string // what the policy scan could not read
+	polFirst  map[string]string
+	live      []helperipc.VMPolicy
+	act       app.DashAction
+	resp      *helperipc.Response
+	fwds      []app.ForwardRow
+	host      *hostData
+	rep       *app.ReportData
+	det       vmDetails           // opDetails
+	doc       []app.DoctorFinding // opDoctor
+	ok        bool                // opAttest: the check passed
+	err       error
 
 	projects      []app.ProjectResult
 	projectIssues []string
@@ -195,7 +194,9 @@ type dashModel struct {
 	// viewSec is the view showing in modeView; viewSel its selections.
 	viewSec        int
 	viewSel        [numViews]int
-	details        map[string]*helperipc.VMDetail // every running VM's details (Refusals)
+	details        map[string]*helperipc.VMDetail    // every running VM's details
+	netAct         map[string]*helperipc.NetActivity // what each running VM did with sites
+	netActOld      bool                              // the daemon does not know network activity
 	detailsErr     string
 	detailsMissing int
 	doctor         []app.DoctorFinding // the checks of scuro doctor (Doctor)
@@ -262,23 +263,26 @@ type dashModel struct {
 	polIssues    []string // what the last policy scan could not read
 	// polFirst is the file that `scuro create -from NAME` uses for each VM that the
 	// files name, found when the files were scanned (app.PolicyPaths).
-	polFirst    map[string]string
-	polSel      int
-	polTop      int
-	net         []helperipc.VMNet
-	netLoaded   bool
-	netErr      string
-	netSec      int
-	netSel      [numNetSections]int
-	routeShow   int    // what Routes shows (f)
-	routeVM     string // Routes shows only this VM's routes, when set
-	refVM       string // Refusals shows only this VM's, when set
-	refDest     string // Refusals shows only this destination's, when set
-	fw          *firewall.Settings
-	fwErr       error
-	peers       []peer.Peer
-	peersLoaded bool
-	peersErr    error
+	polFirst  map[string]string
+	polSel    int
+	polTop    int
+	net       []helperipc.VMNet
+	netLoaded bool
+	netErr    string
+	netSec    int
+	netSel    [numNetSections]int
+	routeShow int    // what Routes shows (f)
+	routeVM   string // Routes shows only this VM's routes, when set
+	// Network Activity shows only this VM's rows, this destination's, or what
+	// was blocked or failed, when set.
+	actVM, actDest string
+	actStopped     bool
+	allowSeq       int // names the newest preview of a read-only rule
+	fw             *firewall.Settings
+	fwErr          error
+	peers          []peer.Peer
+	peersLoaded    bool
+	peersErr       error
 
 	stor        *app.StorageData
 	stLoaded    bool
@@ -958,6 +962,10 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		if r.act.Req.DryRun {
 			return m.policyPreviewed(r)
 		}
+	case helperipc.OpAllowRead:
+		if r.act.Req.DryRun {
+			return m.allowReadPreviewed(r)
+		}
 	case opPolicyWrite:
 		m.busy = ""
 		if r.err != nil {
@@ -1022,7 +1030,9 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		if r.err != nil {
 			m.detailsErr = "Cannot read the VMs: " + term.Clean(term.ErrText(r.err))
 		} else {
-			m.details, m.detailsErr, m.detailsMissing = r.det, "", r.detMissing
+			key := keyAt(netRowKeys(m.netRows()), m.viewSel[viewNetActivity])
+			m.details, m.netAct, m.netActOld, m.detailsErr, m.detailsMissing = r.det.info, r.det.net, r.det.old, "", r.det.missing
+			m.viewSel[viewNetActivity], _ = reselect(netRowKeys(m.netRows()), key, m.viewSel[viewNetActivity])
 		}
 		return nil
 	case opProjectChoices:
@@ -1141,6 +1151,9 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			default:
 				m.chooseFileFor(cur, -1, c.back)
 			}
+		}
+		if m.mode == modeView && m.viewSec == viewNetActivity {
+			return m.viewAction(viewNetActivity) // a rule was added here: what it changed
 		}
 		return nil
 	case helperipc.OpSecretListTyped:
@@ -1273,6 +1286,10 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			m.sayResult(m.policyApplied(r))
 			break
 		}
+		if r.act.Req.Op == helperipc.OpAllowRead {
+			m.sayResult(m.allowReadOutcome(r))
+			break
+		}
 		if r.act.Req.Op == opPolicyEdit && r.resp.Log == "unchanged" {
 			m.sayResult("No changes to "+term.Clean(filepath.Base(r.act.Argv[0])), false)
 			break
@@ -1338,11 +1355,11 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			}
 			return m.viewAction(viewProjects)
 		}
-	case opPolicyEdit, helperipc.OpApply:
+	case opPolicyEdit, helperipc.OpApply, helperipc.OpAllowRead:
 		// The files and the VMs' policies as they are now, and the checks of
 		// the projects the VM is in.
 		var recheck []string
-		if r.act.Req.Op == helperipc.OpApply {
+		if r.act.Req.Op != opPolicyEdit {
 			recheck = m.projectsOfVM(r.act.Req.Name)
 		}
 		return &app.DashAction{Req: helperipc.Request{Op: opPolicyScan}, Local: true, Argv: recheck}

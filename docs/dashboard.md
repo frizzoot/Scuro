@@ -20,7 +20,7 @@ Press a number key to open a screen. Press Tab or Shift-Tab for the next or prev
 | `2` | Machines | the VM list, showing Active, All or Stopped |
 | `3` | Network | Routes, Host Access, Forwards, Peers, Interfaces |
 | `4` | Assets | Images, Kernels, Vaults, Disks |
-| `5` | Access | VM Rules, Policy Files, Secrets, Refusals |
+| `5` | Access | VM Rules, Policy Files, Secrets, Network Activity |
 | `6` | Host | Overview, GPUs, Drives, Trust, Doctor, and Controls. Press `!` to open Controls. |
 | `7` | Settings | Dashboard preferences |
 
@@ -132,7 +132,7 @@ storage. [Projects](projects.md)
 Press Enter or `i` to open the details of the selected VM. The details have five sections:
 
 - **Overview**: four panels. STATUS shows the state, health, uptime, image and owner. SECURITY shows each protection now, next to what the policy asks for. RESOURCES and NETWORK show what the VM got and its network rules.
-- **Reach**: first an ACCESS summary, one row for each kind of access: Internet destinations, VM routes, incoming connections, host exec, storage and what a stop clears, credentials by name, what changes at the next start, and what is not known yet. An imported disk keeps changes after a stop unless its policy asks for a fresh copy each run. On Restart says No Change only when the saved and running policies are both known and the same. It names things and gives no overall verdict. A read-only web rule still sends data in request addresses and headers. Then the details: what the VM can reach (other VMs, internet destinations, host ports) and who can reach it, in plain words, with the recent refusals of the policy router.
+- **Reach**: first an ACCESS summary, one row for each kind of access: Internet destinations, VM routes, incoming connections, host exec, storage and what a stop clears, credentials by name, what changes at the next start, and what is not known yet. An imported disk keeps changes after a stop unless its policy asks for a fresh copy each run. On Restart says No Change only when the saved and running policies are both known and the same. It names things and gives no overall verdict. A read-only web rule still sends data in request addresses and headers. Then the details: what the VM can reach (other VMs, internet destinations, host ports) and who can reach it, in plain words, with the connections that were recently blocked or failed.
 - **Security**: each protection (secure channel, measured boot, end-to-end encryption, scratch encryption) as the VM reports it now, and why one is off.
 - **Resources**: vCPUs, memory, scratch disk, vault and GPU.
 - **Logs**: the console log.
@@ -265,9 +265,11 @@ The Access screen shows what each VM may do, and the files that say it.
 - **VM Rules** lists each VM with its rules: **In Effect Now** for a running VM, **Saved for Next Start** for a stopped VM. Press `P` to apply a policy file to the VM, or `s` to save the rules of the VM as a new policy file.
 - **Policy Files** lists the policy files you can use as templates, from the same folders as `scuro create -from`. Each file shows **Valid** or its problems. Press Enter to see the rules of a file in plain words. A file is not a VM: when you change a file, no VM changes.
 - **Secrets** lists the credentials stored on this host for [credential swap](secrets.md): their names, types and the VMs that use them. The value of a secret is never shown. Press `n` to add a secret. The value does not show as you type it.
-- **Refusals** lists what the policy router refused for your running VMs, newest first. Many refusals are expected. Press Enter to see what a refusal means for the policy of the VM.
+- **Network Activity** shows what your running VMs did with sites outside, newest first. Each row has one destination and one result: **Blocked**, **Failed** or **Allowed**. Routes between VMs and ports of this host show only when they were blocked or failed. Many blocked connections are expected. Press Enter to see what a result means for the policy of the VM. Scuro counts from the start of the VM or of the Scuro service, whichever is later, and keeps nothing on disk.
 
-To change what a VM may reach, apply a policy file to it: press `a` on a file or `P` on a VM. Choose the VM or the file, then read the review. The review shows each rule that the VM gets or loses, and whether the VM must restart. The VM gets a copy of the file with its own hostname. The file does not change. Press `y` to apply.
+When no rule names a site, its details can offer **Allow Read-Only**. The review shows the rule that the VM gets now and at the next start. Nothing changes until you choose it there. If the VM or its policy changed since the review, Scuro refuses the change. A read-only rule still sends the addresses and headers of requests to the site.
+
+To change more of what a VM may reach, apply a policy file to it: press `a` on a file or `P` on a VM. Choose the VM or the file, then read the review. The review shows each rule that the VM gets or loses, and whether the VM must restart. The VM gets a copy of the file with its own hostname. The file does not change. Press `y` to apply.
 
 <!-- keys: Access -->
 | Where | Key | Action | What it does |
@@ -290,9 +292,9 @@ To change what a VM may reach, apply a policy file to it: press `a` on a file or
 | Secrets | `e` | Change Value | Replace the Stored Value |
 | Secrets | `u` | Used By | The VMs Whose Policies Name the Open Secret |
 | Secrets | `d` | Remove | Remove the Open Secret |
-| Refusals | `Enter` | Details | What the Refusal Means, With Its VM Rules and Route |
-| Refusals | `f` | Show | Every Refusal, One VM or One Destination |
-| Refusals | `r` | Refresh | Recent Observations, Cleared on Router Restart. Many Are Expected |
+| Network Activity | `Enter` | Details | What the Result Means, With the VM's Rules and Route. A Site Without a Rule Can Get a Read-Only One |
+| Network Activity | `f` | Show | All Activity, Blocked and Failed, One VM or One Destination |
+| Network Activity | `r` | Refresh | Read Again. Many Blocked Connections Are Expected |
 <!-- end of keys -->
 
 ## Host
@@ -362,7 +364,7 @@ The dashboard asks before it changes something. Press `y` to confirm. Press any 
 
 **Change what a VM may reach.** On Access › Policy Files, press `n` for a new file or `e` to edit one. Then press `a` and choose the VM. Read the review to its end, select **Apply Now** (**Save for Next Start** for a stopped VM) and press Enter.
 
-**Find why a connection failed.** On Access › Refusals, select the refusal and press Enter. The details show the rule that is missing and the route, if there is one.
+**Find why a connection failed.** On Access › Network Activity, select the row and press Enter. The details show the rule that is missing, the limit that was reached or the route, if there is one.
 
 **See which policy allows a connection.** A route between two VMs needs a rule in the policy of each VM. On Access › VM Rules, select a VM: the rows under the list count what its own policy allows (outgoing and incoming routes, Internet, host access). Press `o` to see its routes in Network, or `P` to apply another policy file to it.
 

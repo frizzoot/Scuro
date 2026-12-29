@@ -74,7 +74,7 @@ type message struct {
 // name a VM: a secret, vault or image can share a VM's name and is not it.
 var vmOps = map[string]bool{
 	helperipc.OpStart: true, helperipc.OpStop: true, helperipc.OpStartSaved: true, helperipc.OpCreate: true,
-	helperipc.OpApply: true, helperipc.OpRemove: true, helperipc.OpPause: true, helperipc.OpResume: true,
+	helperipc.OpApply: true, helperipc.OpAllowRead: true, helperipc.OpRemove: true, helperipc.OpPause: true, helperipc.OpResume: true,
 	helperipc.OpLabel: true, helperipc.OpHostname: true, helperipc.OpClone: true, opAttest: true,
 	opNewVM: true, opNewVMStart: true, opRouteApply: true,
 }

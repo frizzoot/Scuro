@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"fmt"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,8 +9,8 @@ import (
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
-	"scuro/internal/policy"
 	"scuro/internal/proto"
+	"scuro/internal/router"
 	"scuro/internal/term"
 )
 
@@ -463,14 +462,14 @@ func (m *dashModel) accessPage(pg *detailPage, v helperipc.VMInfo, d *helperipc.
 	}
 	pg.panels(host, lim)
 
-	// Refusals: the same destination and reason once, newest first, each
+	// Blocked or failed: the same destination and reason once, newest first, each
 	// with what it means for this VM.
 	pg.gap()
 	note := "Recent observations · cleared on router restart"
 	if !d.Live {
 		note = ""
 	}
-	pg.lines = append(pg.lines, m.titleLine("REFUSALS", note, pg.w))
+	pg.lines = append(pg.lines, m.titleLine("BLOCKED AND FAILED", note, pg.w))
 	switch {
 	case !d.Live:
 		pg.text("Kept only while the VM runs.", term.AnsiDim)
@@ -519,43 +518,30 @@ func (m *dashModel) accessPage(pg *detailPage, v helperipc.VMInfo, d *helperipc.
 	}
 }
 
-// explainDenial says what a refusal means for this VM: which rule is missing
-// or which limit was reached. It reads the VM's own policy and the routes
-// joined from both ends, so "route not allowed" becomes the side that is
-// missing. "" when there is nothing to add to the reason.
+// reasonCause is the cause that each text of a recent refusal stands for.
+// Several causes share a text: explainSite tells them apart by the policy.
+var reasonCause = map[string]router.Cause{
+	"Not allowed by the policy":                       router.NoRule,
+	"Port is always blocked":                          router.PortBlocked,
+	"Name resolves to a denied address":               router.ResolvesToBlockedAddress,
+	"Inspection is off on this host":                  router.InspectionOff,
+	"Workload networking is blocked by host controls": router.NetworkingBlocked,
+	"Connect rate exceeded":                           router.RateLimited,
+	"Byte budget used up":                             router.BudgetUsed,
+	"Byte budget unknown after daemon restart":        router.BudgetUnknown,
+	"Too many open streams":                           router.TooManyStreams,
+	"Malformed request":                               router.Malformed,
+	"Policy no longer allows this destination":        router.PolicyChanged,
+	"Request cap per host reached":                    router.RequestLimit,
+}
+
+// explainDenial says what a recent refusal means for this VM. It reads the
+// VM's own policy and the routes joined from both ends, so "route not allowed"
+// becomes the side that is missing. "" when there is nothing to add to the
+// reason.
 func explainDenial(x helperipc.DeniedInfo, d *helperipc.VMDetail, self string, routes []app.RouteRow, netLoaded bool) string {
 	host, port := splitDest(x.Dest)
-	rules := egressRules(d.Egress)
-	var rule *egressRule
-	for i := range rules {
-		if rules[i].dest == host {
-			rule = &rules[i]
-		}
-	}
-	named := host
-	if _, err := netip.ParseAddr(host); rule == nil && err != nil && !strings.HasSuffix(host, policy.VMDomain) {
-		// A rule for any public site covers every name, never an address.
-		if i := slices.IndexFunc(rules, func(r egressRule) bool { return r.dest == policy.AnyHost }); i >= 0 {
-			rule, named = &rules[i], "any public site"
-		}
-	}
 	switch x.Reason {
-	case "Not allowed by the policy":
-		switch {
-		case len(rules) == 0:
-			return "The policy allows no internet access."
-		case rule != nil && !rule.hasPort(port):
-			return fmt.Sprintf("The policy allows %s on port %s, not on port %d.", named, strings.ReplaceAll(rule.ports, ",", ", "), port)
-		case rule != nil:
-			return "The policy allows it now. The refusal is from before a change."
-		}
-		return "No rule of the policy names " + host + "."
-	case "Port is always blocked":
-		return fmt.Sprintf("Port %d is blocked for every VM, whatever its policy allows.", port)
-	case "Name resolves to a denied address":
-		return host + " points to a private or local address, which a rule for a public name never reaches."
-	case "Inspection is off on this host":
-		return "The rule for " + host + " is read-only or swaps a credential. Both need inspection. Inspection is off on this host."
 	case "Route not in the policy", "Route not allowed":
 		if !netLoaded {
 			return "A route needs a rule in this VM's policy and the agreement of the other VM."
@@ -566,7 +552,7 @@ func explainDenial(x helperipc.DeniedInfo, d *helperipc.VMDetail, self string, r
 			}
 			switch {
 			case r.Status == app.StatusOpen:
-				return "Both policies agree now. The refusal is from before that."
+				return "Both policies agree now. It was blocked before that."
 			case r.Status == app.StatusAgreed:
 				return "Both policies agree, but " + host + " is not running."
 			case r.Unavailable == "to":
@@ -583,33 +569,12 @@ func explainDenial(x helperipc.DeniedInfo, d *helperipc.VMDetail, self string, r
 		return fmt.Sprintf("This VM's policy has no route to %s on port %d.", host, port)
 	case "Route needs end-to-end on both VMs":
 		return "End-to-end encryption must be set the same in both policies."
-	case "Connect rate exceeded":
-		return "More new connections than the policy allows (" + d.ConnRate + ")."
-	case "Byte budget used up":
-		s := "The byte budget of the policy is spent."
-		if d.BudgetResets != "" {
-			s += " It resets at: " + d.BudgetResets + "."
-		}
-		return s
-	case "Too many open streams":
-		return "The VM has as many connections open as one VM may hold."
-	case "Malformed request":
-		return "The guest sent a request the router could not read."
-	case "Policy no longer allows this destination":
-		return "A policy change removed this destination while the connection was open."
-	case "Request cap per host reached":
-		if d.InspectRPM > 0 {
-			return fmt.Sprintf("More requests to %s than the inspection limit (%d per minute).", host, d.InspectRPM)
-		}
-		return "More requests to " + host + " than the inspection limit."
 	}
-	switch {
-	case strings.HasPrefix(x.Reason, "Credential swap:"):
-		return "The credential rule for " + host + " refused the request."
-	case rule != nil && rule.readOnly:
-		return "The rule for " + named + " is read-only. Requests that send data are refused."
+	code := reasonCause[x.Reason]
+	if strings.HasPrefix(x.Reason, "Credential swap:") {
+		code = router.CredentialRefused
 	}
-	return ""
+	return explainSite(code, host, port, d)
 }
 
 // Words for the state of a security check. They say what the evidence

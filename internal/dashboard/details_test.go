@@ -152,7 +152,7 @@ func TestAccessSection(t *testing.T) {
 		"CREDENTIALS", "host-llm", "Authorization",
 		"May Open", "Ports 22, 8080", "Port 8080 on 127.0.0.1:18080",
 		"Connects", "20/s burst 40", "Download 95 of 100 MiB",
-		"REFUSALS", "2 times",
+		"BLOCKED AND FAILED", "2 times",
 		"The policy allows pypi.org on port 80, not on port 443.",
 		"no VM called cache is visible to this user",
 		"Port 25 is blocked for every VM",
@@ -364,7 +364,7 @@ func TestLongSectionsScroll(t *testing.T) {
 	}
 	press(m, "\x1b[F") // End
 	out = plainRender(m)
-	if !strings.Contains(out, "of 54") || !strings.Contains(out, "REFUSALS") || m.infoTop == 0 {
+	if !strings.Contains(out, "of 54") || !strings.Contains(out, "BLOCKED AND FAILED") || m.infoTop == 0 {
 		t.Errorf("End:\n%s", out)
 	}
 	press(m, "\x1b[H") // Home
