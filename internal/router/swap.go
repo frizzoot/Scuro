@@ -191,7 +191,7 @@ func (r *Router) unsentSecrets(vm *VM, host string) []scrub.Swap {
 	}
 	var out []scrub.Swap
 	seen := map[held]bool{}
-	add := func(v *VM, i, atLeast int) {
+	add := func(v *VM, i, atLeast int, refuseEncoded bool) {
 		rule := v.Policy.Network.Secrets[i]
 		// The workload of a verify rule holds the real value itself.
 		k := held{rule.Name, v.Owner}
@@ -210,13 +210,13 @@ func (r *Router) unsentSecrets(vm *VM, host string) []scrub.Swap {
 		}
 		for _, real := range reals {
 			if real != "" && len(real) >= atLeast {
-				out = append(out, scrub.Swap{Real: real, Name: rule.Name, Unsent: true})
+				out = append(out, scrub.Swap{Real: real, Name: rule.Name, Unsent: true, RefuseEncoded: refuseEncoded})
 			}
 		}
 	}
 	if len(secretsFor(vm.Policy, host)) > 0 {
 		for i := range vm.Policy.Network.Secrets {
-			add(vm, i, 1)
+			add(vm, i, 1, true)
 		}
 	}
 	for _, v := range r.VMs.Running() {
@@ -224,7 +224,7 @@ func (r *Router) unsentSecrets(vm *VM, host string) []scrub.Swap {
 			continue
 		}
 		for _, i := range secretsFor(v.Policy, host) {
-			add(v, i, minSharedSecret)
+			add(v, i, minSharedSecret, false)
 		}
 	}
 	return out
