@@ -30,6 +30,7 @@ func TestPortableBuilderSpec(t *testing.T) {
 		edit func(*Spec)
 	}{
 		{"host kernel", func(s *Spec) { s.Kernel = "/usr/lib/kernel" }},
+		{"dotted name", func(s *Spec) { s.Name = "demo.img" }},
 		{"GPU", func(s *Spec) { s.NVIDIA = "600.1.1" }},
 		{"mutable root", func(s *Spec) { s.System = &SystemSpec{} }},
 		{"file", func(s *Spec) { s.Files = []File{{Src: "/host", Dest: "/guest"}} }},

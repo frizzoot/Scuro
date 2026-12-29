@@ -101,6 +101,7 @@ type buildPreview struct {
 	Packages, Warnings                             []string
 	Kernel                                         previewKernel
 	Compression, Requested                         string
+	kernelUnavailable                              bool
 	Signing                                        previewSigning
 	Workload                                       previewWorkload
 	Policy                                         previewPolicy
@@ -108,8 +109,9 @@ type buildPreview struct {
 
 func (p buildPreview) write(out, errOut io.Writer) error {
 	// Host-tool support is checked during assembly. A supported kernel mode
-	// is part of the build plan. Warn only when kernel support is missing.
-	if p.Compression == "none" && p.Requested != "none" {
+	// is part of the build plan. Warn only when a verified kernel lacks support
+	// (avoid duplicating a warning when no verified kernel is available at all).
+	if !p.kernelUnavailable && p.Compression == "none" && p.Requested != "none" {
 		p.Warnings = append(slices.Clone(p.Warnings),
 			fmt.Sprintf("Using uncompressed EROFS because the selected kernel has no verified %s support", p.Requested))
 	}
@@ -204,6 +206,7 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 		}
 		if r.KernelProblem != "" {
 			p.Kernel.Kind = "cpu"
+			p.kernelUnavailable = true
 			p.Warnings = append(p.Warnings, r.KernelProblem)
 		}
 	} else if !p.BackendAvailable {

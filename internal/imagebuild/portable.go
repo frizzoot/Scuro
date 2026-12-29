@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"scuro/internal/agent"
-	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 )
 
@@ -69,8 +68,8 @@ func portableBuilderSpec(s Spec, d Defaults) (Spec, error) {
 	if len(s.Repos) != 0 && !slices.Equal(s.Repos, []string{"main"}) {
 		return Spec{}, errors.New("builder recipes use only the Debian main component")
 	}
-	if !helperipc.ValidImageName(s.Name) {
-		return Spec{}, errors.New("builder recipes need a valid image name of at most 64 characters")
+	if !ValidName(s.Name) {
+		return Spec{}, errors.New("builder recipes need a valid image name (lowercase letters, digits, - and _)")
 	}
 	// Accept the existing shipped spelling as well as a short selector.
 	switch s.Workload {

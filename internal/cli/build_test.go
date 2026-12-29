@@ -424,6 +424,18 @@ func TestBuildPortableBackendPreview(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "empty-config")); !os.IsNotExist(err) {
 		t.Fatalf("portable preview wrote config: %v", err)
 	}
+	var noKernel bytes.Buffer
+	missing := buildPreview{
+		Name: "base", Backend: "builder", Architecture: "amd64", Compression: "none", Requested: "lz4",
+		kernelUnavailable: true, Packages: []string{}, Warnings: []string{"signed cpu kernel: missing"},
+		Kernel: previewKernel{Kind: "cpu", EROFSZip: []string{}}, Policy: previewPolicy{Action: "none"},
+	}
+	if err := missing.write(&noKernel, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(noKernel.String(), "Using uncompressed EROFS") {
+		t.Fatalf("redundant compression warning when kernel is unavailable: %s", noKernel.String())
+	}
 }
 
 // Outside a source tree, -dry-run shows a build with the files of the package.
