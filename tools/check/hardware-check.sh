@@ -95,7 +95,8 @@ command -v python3 >/dev/null 2>&1 || {
   exit 2
 }
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/scuro-hardware-check.XXXXXX") || exit 1
+# On some hosts, such as Debian 13, /tmp is in memory and too small for a backup.
+WORK=$(mktemp -d "${TMPDIR:-/var/tmp}/scuro-hardware-check.XXXXXX") || exit 1
 LOG=$WORK/check.log
 REPORT=$WORK/report.txt
 : >"$LOG"
@@ -270,8 +271,8 @@ card_with_host() {
   scuro gpu ls 2>/dev/null | awk -v a="$CARD" '$1 == a && / state=host( |$)/ { f = 1 } END { exit !f }'
 }
 
-# remove_backup: the backup is as large as the vault, and /tmp can be in memory.
-# Without this, a few runs fill it. The log and the report stay.
+# remove_backup: the backup is as large as the vault. Without this, a few runs
+# fill the disk. The log and the report stay.
 remove_backup() { rm -f "$WORK/vault.scuro-vault" "$WORK/vault.scuro-vault.image" "$WORK"/.scuro-vault-backup-*; }
 
 # host_back: undo what the checks of the whole host changed.

@@ -33,6 +33,8 @@
   and `scuro policy show` wrote a policy that Scuro refused.
 - `scuro policy apply -json` always has `live_only`. When true, the change was not saved for
   the next start.
+- The 64-bit Raspberry Pi OS is tested on a Raspberry Pi 5.
+  See [ARM computers](docs/getting-started.md#arm-computers).
 
 ## v0.1.0-alpha.2
 

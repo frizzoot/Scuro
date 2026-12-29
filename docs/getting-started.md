@@ -513,7 +513,7 @@ installing, or `modprobe` and `nft` fail. On Fedora, SELinux can block things: l
 ## ARM computers
 
 Scuro runs CPU VMs on 64-bit ARM Linux. This is new and experimental. The tested computer is a Raspberry Pi 5
-with Ubuntu 24.04. Raspberry Pi OS is not tested yet. There are no ARM packages, so install from source.
+with Ubuntu 24.04 or the 64-bit Raspberry Pi OS (Debian 13). There are no ARM packages, so install from source.
 
 v0.1.0-alpha.2 is the first release that supports ARM. Prepare the computer as below, then follow
 [Install Scuro](#2-install-scuro).
@@ -526,6 +526,7 @@ v0.1.0-alpha.2 is the first release that supports ARM. Prepare the computer as b
 2. Raspberry Pi OS starts with the memory limits of the kernel off. Scuro cannot limit a VM without them. Add
    `cgroup_enable=memory` to the end of the only line in `/boot/firmware/cmdline.txt`, then restart the computer.
    `sh packaging/install.sh --check` says if this is necessary.
+   Its folder `/tmp` is in memory, so save vault backups in another folder.
 3. Keep `/var/lib/scuro` and the build folder on an SSD. An SD card is slow, and the writes of a vault wear it out.
    If the system is on an SD card and the SSD is mounted at `/mnt/ssd`, run this once, before the install:
 
