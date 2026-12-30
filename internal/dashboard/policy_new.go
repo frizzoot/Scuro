@@ -39,6 +39,39 @@ type menuItem struct {
 	danger                  bool
 }
 
+type infoRole int
+
+const (
+	infoDefault infoRole = iota
+	infoPlain
+	infoHeading
+	infoMeta
+	infoWarn
+	infoDanger
+)
+
+type infoLine struct {
+	text string
+	role infoRole
+}
+
+func infoRoleStyle(r infoRole) string {
+	switch r {
+	case infoPlain:
+		return ""
+	case infoHeading:
+		return term.AnsiBold + term.AnsiBrightWhite
+	case infoMeta:
+		return term.AnsiDim
+	case infoWarn:
+		return term.AnsiYellow
+	case infoDanger:
+		return term.AnsiBold + term.AnsiRed
+	default:
+		return term.AnsiYellow
+	}
+}
+
 type menuState struct {
 	title string
 	items []menuItem
@@ -56,6 +89,7 @@ type menuState struct {
 	// the choices stay in view, and only the first choice can be taken
 	// until every line was shown.
 	info      []string
+	infoRoles []infoRole
 	infoTop   int          // first line shown
 	infoPage  int          // lines shown at once, 0 when all fit
 	infoSeen  bool         // every entry of info was shown whole
@@ -80,6 +114,18 @@ func (m *dashModel) askMenu(title string, items []menuItem, sel int, back dashMo
 func (m *dashModel) askMenuInfo(title string, info []string, items []menuItem, sel int, back dashMode, done func(int) *app.DashAction) {
 	m.askMenu(title, items, sel, back, done)
 	m.menu.info = info
+}
+
+// askMenuStyled is askMenuInfo with caller-assigned semantic roles for each line.
+func (m *dashModel) askMenuStyled(title string, lines []infoLine, items []menuItem, sel int, back dashMode, done func(int) *app.DashAction) {
+	info := make([]string, len(lines))
+	roles := make([]infoRole, len(lines))
+	for i, l := range lines {
+		info[i], roles[i] = l.text, l.role
+	}
+	m.askMenu(title, items, sel, back, done)
+	m.menu.info = info
+	m.menu.infoRoles = roles
 }
 
 func (m *dashModel) textKey(k dashKey) *app.DashAction {
@@ -220,7 +266,11 @@ func (m *dashModel) menuScreen(w, room int) []string {
 		var entry []int // the entry of info that each line shows
 		add := m.pageAdder(w, &info)
 		for i, text := range m.menu.info {
-			add(term.Clean(text), term.AnsiYellow)
+			style := term.AnsiYellow
+			if i < len(m.menu.infoRoles) {
+				style = infoRoleStyle(m.menu.infoRoles[i])
+			}
+			add(term.Clean(text), style)
 			for len(entry) < len(info) {
 				entry = append(entry, i)
 			}

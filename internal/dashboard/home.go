@@ -447,15 +447,31 @@ type homeOrigin struct {
 	machSec bool
 	listSec int
 	vm      string
+	// Details page state when jumping from Machine Details (e.g. Reach → Activity).
+	inInfo  bool
+	infoVM  string
+	infoSec int
+	infoTop int
+	// Previous Network Activity filters, restored on Back.
+	actVM      string
+	actDest    string
+	actStopped bool
+	actSel     int
 }
 
 const maxBack = 4
 
-// pushBack remembers the Home section showing before a jump.
+// pushBack remembers the screen or detail page showing before a jump.
 func (m *dashModel) pushBack() {
 	g, i := m.place()
-	o := homeOrigin{screen: g, sec: i, repSel: m.repSel, attnSel: m.viewSel[viewAttention], filter: m.filter, from: screenSections[g][i].name,
-		lastSec: m.lastSec, machSec: m.machSec, listSec: m.listSec}
+	from := screenSections[g][i].name
+	if m.mode == modeInfo {
+		from = term.Clean(m.infoVM) + " › " + detailNames[m.infoSec]
+	}
+	o := homeOrigin{screen: g, sec: i, repSel: m.repSel, attnSel: m.viewSel[viewAttention], filter: m.filter, from: from,
+		lastSec: m.lastSec, machSec: m.machSec, listSec: m.listSec,
+		inInfo: m.mode == modeInfo, infoVM: m.infoVM, infoSec: m.infoSec, infoTop: m.infoTop,
+		actVM: m.actVM, actDest: m.actDest, actStopped: m.actStopped, actSel: m.viewSel[viewNetActivity]}
 	if v, ok := m.selected(); ok {
 		o.vm = v.Name
 	}
@@ -468,12 +484,13 @@ func (m *dashModel) pushBack() {
 	}
 }
 
-// goBack returns to the section the last jump started from.
+// goBack returns to the section or detail page the last jump started from.
 func (m *dashModel) goBack() *app.DashAction {
 	n := len(m.backStack)
 	o := m.backStack[n-1]
 	m.backStack = m.backStack[:n-1]
 	m.lastSec, m.machSec, m.listSec = o.lastSec, o.machSec, o.listSec
+	m.actVM, m.actDest, m.actStopped, m.viewSel[viewNetActivity] = o.actVM, o.actDest, o.actStopped, o.actSel
 	m.restoreFilter(o)
 	if m.loaded {
 		m.setVMs(m.allVMs) // the view and filter as they were
@@ -483,6 +500,14 @@ func (m *dashModel) goBack() *app.DashAction {
 	}
 	a := m.gotoSection(o.screen, o.sec)
 	m.repSel, m.viewSel[viewAttention] = o.repSel, o.attnSel
+	if o.inInfo {
+		if i := slices.IndexFunc(m.vms, func(v helperipc.VMInfo) bool { return v.Name == o.infoVM }); i >= 0 {
+			m.sel = i
+		}
+		m.infoVM, m.infoSec, m.infoTop = o.infoVM, o.infoSec, o.infoTop
+		m.mode = modeInfo
+		return m.openInfo()
+	}
 	return a
 }
 

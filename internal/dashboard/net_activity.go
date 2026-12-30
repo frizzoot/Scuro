@@ -57,7 +57,9 @@ type netRow struct {
 	allow        bool   // the daemon can add a read-only rule for it
 }
 
-func (r netRow) key() string { return r.vm + "\x00" + r.dest + "\x00" + r.result + "\x00" + r.reason }
+func (r netRow) key() string {
+	return r.vm + "\x00" + r.instance + "\x00" + r.dest + "\x00" + r.result + "\x00" + r.reason
+}
 
 // siteRow is a row of the router's list of sites.
 func siteRow(vm, instance string, e helperipc.NetActivityRow, d *helperipc.VMDetail) netRow {
@@ -158,17 +160,19 @@ func netCounts(rs []netRow) string {
 	return strings.Join(out, " · ")
 }
 
-// netFilterNote says what the list holds when it is filtered.
+// netFilterNote lists all active filter constraints.
 func (m *dashModel) netFilterNote() string {
-	switch {
-	case m.actVM != "":
-		return "VM " + term.Clean(m.actVM)
-	case m.actDest != "":
-		return "destination " + term.Clean(m.actDest)
-	case m.actStopped:
-		return "Blocked and Failed"
+	var parts []string
+	if m.actVM != "" {
+		parts = append(parts, "VM "+term.Clean(m.actVM))
 	}
-	return ""
+	if m.actDest != "" {
+		parts = append(parts, "destination "+term.Clean(m.actDest))
+	}
+	if m.actStopped {
+		parts = append(parts, "Blocked and Failed")
+	}
+	return strings.Join(parts, " · ")
 }
 
 // netNotes are the lines about whole VMs: connections blocked before their
@@ -239,7 +243,13 @@ func (m *dashModel) netActivityScreen(w, room int) []string {
 	if len(rs) == 0 {
 		switch f := m.netFilterNote(); {
 		case f != "":
-			return append(top, line("No activity to show ("+f+"). Press f to show others", term.AnsiDim))
+			msg := f + " · 0 matches · x Clear"
+			if m.actVM != "" {
+				if v, ok := app.VMOfName(m.allVMs, m.actVM); ok && app.State(v) == helperipc.StateStopped {
+					msg = f + " · VM is stopped · x Clear"
+				}
+			}
+			return append(top, line(msg, term.AnsiDim))
 		case m.detailsMissing > 0:
 			return top
 		}
@@ -247,7 +257,7 @@ func (m *dashModel) netActivityScreen(w, room int) []string {
 	}
 	about := "Counted since each VM or the Scuro service started"
 	if f := m.netFilterNote(); f != "" {
-		about = "Showing " + f + " · " + about
+		about = "Showing " + f + " · x Clear · " + about
 	}
 	top = append(top, line(about, term.AnsiDim))
 	if room <= len(top)+1 { // no room for a heading and a row
@@ -294,14 +304,24 @@ func (m *dashModel) netDetail() *app.DashAction {
 	if i < 0 || i >= len(rs) {
 		return nil
 	}
-	r := rs[i]
-	info := []string{"VM: " + m.vmShown(r.vm), "Destination: " + r.dest, "Result: " + r.result}
-	if r.reason != "" {
-		info = append(info, "Reason: "+r.reason)
+	return m.netDetailFor(rs[i])
+}
+
+func (m *dashModel) netDetailFor(r netRow) *app.DashAction {
+	info := []infoLine{
+		{"VM: " + m.vmShown(r.vm), infoMeta},
+		{"Destination: " + r.dest, infoMeta},
+		{"Result: " + r.result, infoPlain},
 	}
-	info = append(info, "Last seen: "+m.set.clock(time.Unix(r.at, 0)), "Count: "+strconv.FormatUint(r.count, 10))
+	if r.reason != "" {
+		info = append(info, infoLine{"Reason: " + r.reason, infoPlain})
+	}
+	info = append(info,
+		infoLine{"Last seen: " + m.set.clock(time.Unix(r.at, 0)), infoMeta},
+		infoLine{"Count: " + strconv.FormatUint(r.count, 10), infoMeta},
+	)
 	if r.what != "" {
-		info = append(info, "", r.what)
+		info = append(info, infoLine{"", infoPlain}, infoLine{r.what, infoWarn})
 	}
 	items := []menuItem{{label: "Back", note: "Return to Network Activity"}}
 	if r.allow && !m.readOnly {
@@ -317,8 +337,8 @@ func (m *dashModel) netDetail() *app.DashAction {
 	if route != "" {
 		items = append(items, menuItem{label: "View Route", note: r.vm + " → " + r.dest + " in Network"})
 	}
-	items = append(items, menuItem{label: "Only This VM", note: "Show the Activity of " + r.vm}, menuItem{label: "Only This Destination", note: "Show the Activity for " + r.dest})
-	m.askMenuInfo("Network Activity Details", info, items, 0, modeView, func(j int) *app.DashAction {
+	items = append(items, menuItem{label: "Only This VM", note: "Filter to " + r.vm}, menuItem{label: "Only This Destination", note: "Filter to " + r.dest})
+	m.askMenuStyled("Network Activity Details", info, items, 0, modeView, func(j int) *app.DashAction {
 		switch items[j].label {
 		case "Allow Read-Only":
 			return m.allowReadPreview(r)
@@ -333,39 +353,61 @@ func (m *dashModel) netDetail() *app.DashAction {
 			}
 			return act
 		case "Only This VM":
-			m.showNetOnly(r.vm, "", false)
+			m.showNetOnly(r.vm, m.actDest, m.actStopped)
 		case "Only This Destination":
-			m.showNetOnly("", r.dest, false)
+			m.showNetOnly(m.actVM, r.dest, m.actStopped)
 		}
 		return nil
 	})
 	return nil
 }
 
-// showNetOnly sets the filter. A choice replaces the one before it.
+// showNetOnly sets the filter constraints.
 func (m *dashModel) showNetOnly(vm, dest string, stopped bool) {
 	m.actVM, m.actDest, m.actStopped, m.viewSel[viewNetActivity] = vm, dest, stopped, 0
 }
 
-// netFilter is f on Network Activity.
+// netFilter is f on Network Activity. Filters compose instead of replacing each other.
 func (m *dashModel) netFilter() {
 	rs := m.netRows()
-	items := []menuItem{{label: "All Activity", note: "All Running VMs, Every Destination"}, {label: "Blocked and Failed", note: "Leave Out What Was Allowed"}}
+	stoppedLabel, stoppedNote := "Blocked and Failed", "Leave Out What Was Allowed"
+	if m.actStopped {
+		stoppedLabel, stoppedNote = "Include Allowed", "Show Allowed Connections Too"
+	}
+	items := []menuItem{
+		{label: "All Activity", note: "Clear All Filters"},
+		{label: stoppedLabel, note: stoppedNote},
+	}
 	var vm, dest string
 	if i := m.viewSel[viewNetActivity]; i >= 0 && i < len(rs) {
 		vm, dest = rs[i].vm, rs[i].dest
-		items = append(items, menuItem{label: "Only This VM", note: vm}, menuItem{label: "Only This Destination", note: dest})
+		if m.actVM == vm {
+			items = append(items, menuItem{label: "All VMs", note: "Clear VM Filter (" + vm + ")"})
+		} else {
+			items = append(items, menuItem{label: "Only This VM", note: vm})
+		}
+		if m.actDest == dest {
+			items = append(items, menuItem{label: "All Destinations", note: "Clear Destination Filter (" + dest + ")"})
+		} else {
+			items = append(items, menuItem{label: "Only This Destination", note: dest})
+		}
 	}
 	m.askMenu("Show Which Activity?", items, 0, modeView, func(i int) *app.DashAction {
-		switch i {
-		case 0:
+		switch items[i].label {
+		case "All Activity":
 			m.showNetOnly("", "", false)
-		case 1:
-			m.showNetOnly("", "", true)
-		case 2:
-			m.showNetOnly(vm, "", false)
-		case 3:
-			m.showNetOnly("", dest, false)
+		case "Blocked and Failed":
+			m.showNetOnly(m.actVM, m.actDest, true)
+		case "Include Allowed":
+			m.showNetOnly(m.actVM, m.actDest, false)
+		case "Only This VM":
+			m.showNetOnly(vm, m.actDest, m.actStopped)
+		case "All VMs":
+			m.showNetOnly("", m.actDest, m.actStopped)
+		case "Only This Destination":
+			m.showNetOnly(m.actVM, dest, m.actStopped)
+		case "All Destinations":
+			m.showNetOnly(m.actVM, "", m.actStopped)
 		}
 		return nil
 	})
@@ -376,8 +418,21 @@ func (m *dashModel) netFilter() {
 func (m *dashModel) allowReadPreview(r netRow) *app.DashAction {
 	m.mode = modeView
 	m.allowSeq++
+	m.allowRow = r
 	return m.start(&app.DashAction{Req: helperipc.Request{Op: helperipc.OpAllowRead, Name: r.vm, AllowRead: r.dest, ExpectedInstance: r.instance, DryRun: true},
 		Argv: []string{m.vmShown(r.vm), strconv.Itoa(m.allowSeq)}, Busy: "checking the rule for " + term.Clean(r.vm)})
+}
+
+// allowReadBack returns from Review Read-Only Access to the event's details
+// if that exact boot/event is still present; otherwise returns to the list.
+func (m *dashModel) allowReadBack(orig netRow) *app.DashAction {
+	for _, r := range m.allNetRows() {
+		if r.key() == orig.key() {
+			return m.netDetailFor(r)
+		}
+	}
+	m.say("That event is no longer in the list (the VM may have restarted)", false)
+	return nil
 }
 
 // allowReadPreviewed opens the review of the daemon's preview, unless the
@@ -414,30 +469,40 @@ func (m *dashModel) allowReadPreviewed(r dashResult) *app.DashAction {
 	case len(a.SavedChanges) == 0:
 		when = "Now. The policy for the next start already allows it"
 	}
-	info := []string{"VM: " + vm, "Site: " + req.AllowRead, "Applies: " + when, ""}
-	items := []menuItem{{label: "Back", note: "Change Nothing"}}
+	info := []infoLine{
+		{"VM: " + vm, infoMeta},
+		{"Site: " + req.AllowRead, infoMeta},
+		{"Applies: " + when, infoMeta},
+		{"", infoPlain},
+	}
+	items := []menuItem{{label: "Back", note: "Return to Event Details"}}
 	if len(a.Changes) == 0 && !saveOnly {
-		info = append(info, "The policy of this VM already allows this. There is nothing to change.")
+		info = append(info, infoLine{"The policy of this VM already allows this. There is nothing to change.", infoPlain})
 	} else {
 		if len(a.Changes) > 0 {
-			info = append(info, "Changes:")
+			info = append(info, infoLine{"Changes:", infoHeading})
 			for _, c := range a.Changes {
-				info = append(info, "  "+term.Clean(c))
+				info = append(info, infoLine{"  " + term.Clean(c), infoPlain})
 			}
 		}
 		if !slices.Equal(a.SavedChanges, a.Changes) {
-			info = append(info, savedChangeLines(a)...)
+			info = append(info, savedChangeStyled(a)...)
 		}
-		info = append(info, "", "The VM can then read this site. Its requests still send their addresses and headers to the site.")
+		info = append(info,
+			infoLine{"", infoPlain},
+			infoLine{"Adds access: the VM can then read this site. Its requests still send their addresses and headers to the site.", infoWarn},
+		)
 		items = append(items, menuItem{label: action, note: "Exactly the Changes Shown"})
 	}
-	m.askMenuInfo("Review Read-Only Access", info, items, 0, modeView, func(i int) *app.DashAction {
+	orig := m.allowRow
+	m.askMenuStyled("Review Read-Only Access", info, items, 0, modeView, func(i int) *app.DashAction {
 		if i == 0 {
-			return nil
+			return m.allowReadBack(orig)
 		}
 		req.DryRun, req.ApplyBase = false, a.Base
 		return m.start(&app.DashAction{Req: req, Argv: []string{vm}, Busy: "allowing " + term.Clean(req.AllowRead) + " for " + term.Clean(vm)})
 	})
+	m.menu.esc = func() *app.DashAction { return m.allowReadBack(orig) }
 	return nil
 }
 

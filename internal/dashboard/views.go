@@ -338,8 +338,13 @@ func (m *dashModel) viewKey(k dashKey) *app.DashAction {
 		case viewVMRules:
 			return m.vmRulesKey(k)
 		case viewNetActivity:
-			if k.r == 'f' {
+			switch k.r {
+			case 'f':
 				m.netFilter()
+			case 'x':
+				if m.netFilterNote() != "" {
+					m.showNetOnly("", "", false)
+				}
 			}
 			return nil
 		}

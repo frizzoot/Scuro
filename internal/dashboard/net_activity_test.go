@@ -193,10 +193,22 @@ func TestAllowReadOnly(t *testing.T) {
 	if !strings.Contains(info, "Now, and at the next start") || strings.Count(info, rule[0]) != 1 {
 		t.Errorf("review:\n%s", info)
 	}
-	// Back changes nothing.
-	if got := press(m, "\r"); got != nil || m.mode != modeView {
-		t.Fatalf("Back: %+v", got)
+	// Back returns one step to Network Activity Details (and Esc returns to the list).
+	if got := press(m, "\r"); got != nil || m.mode != modeMenu || m.menu.title != "Network Activity Details" {
+		t.Fatalf("Back: %+v mode=%v title=%q", got, m.mode, m.menu.title)
 	}
+	press(m, "\x1b")
+	if m.mode != modeView {
+		t.Fatalf("Esc from details: %v", m.mode)
+	}
+	// If the VM restarted before Back, return to the list with an explanation.
+	a = preview()
+	m.result(dashResult{act: *a, resp: reply(review)})
+	m.netAct["web"].Instance = "boot-2"
+	if got := press(m, "\r"); got != nil || m.mode != modeView || !strings.Contains(m.status, "no longer in the list") {
+		t.Fatalf("Back after restart: %+v mode=%v status=%q", got, m.mode, m.status)
+	}
+	m.netAct["web"].Instance = "boot-1"
 	a = preview()
 	m.result(dashResult{act: *a, resp: reply(review)})
 	plainRender(m) // every line is shown before a choice counts
@@ -255,8 +267,8 @@ func preview0(m *dashModel) *app.DashAction {
 	return m.allowReadPreview(m.netRows()[0])
 }
 
-// Only This VM and Only This Destination replace the filter before.
-func TestNetFiltersReplaceEachOther(t *testing.T) {
+// Filters compose (VM + Destination + Blocked and Failed), and x clears them.
+func TestNetFiltersComposeAndClear(t *testing.T) {
 	m := detailModel()
 	m.details = map[string]*helperipc.VMDetail{"web": m.info}
 	m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
@@ -267,9 +279,33 @@ func TestNetFiltersReplaceEachOther(t *testing.T) {
 		t.Fatalf("VM: %q %q", m.actVM, m.actDest)
 	}
 	press(m, "f")
-	press(m, "\x1b[B\x1b[B\x1b[B\r") // Only This Destination
-	if m.actVM != "" || m.actDest == "" {
-		t.Fatalf("destination: %q %q", m.actVM, m.actDest)
+	press(m, "\x1b[B\r") // Blocked and Failed (composes with VM)
+	if m.actVM == "" || !m.actStopped {
+		t.Fatalf("composed VM + stopped: %q %v", m.actVM, m.actStopped)
+	}
+	if note := m.netFilterNote(); !strings.Contains(note, "VM web") || !strings.Contains(note, "Blocked and Failed") {
+		t.Fatalf("filter note = %q", note)
+	}
+	press(m, "x") // Clear all filters
+	if m.actVM != "" || m.actDest != "" || m.actStopped {
+		t.Fatalf("x did not clear filters: %q %q %v", m.actVM, m.actDest, m.actStopped)
+	}
+}
+
+// Details › Reach jumps to Network Activity filtered to that VM, and Esc unwinds cleanly.
+func TestReachToNetActivityAndBack(t *testing.T) {
+	m := detailModel()
+	m.actStopped = true // prior filter should be restored on Esc
+	m.openInfo()
+	m.infoSec = detReach
+	m.infoTop = 3
+	a := press(m, "A")
+	if a == nil || a.Req.Op != opDetails || m.mode != modeView || m.viewSec != viewNetActivity || m.actVM != "web" || m.actStopped {
+		t.Fatalf("A from Reach: act=%+v mode=%v sec=%v actVM=%q actStopped=%v", a, m.mode, m.viewSec, m.actVM, m.actStopped)
+	}
+	press(m, "\x1b")
+	if m.mode != modeInfo || m.infoSec != detReach || m.infoVM != "web" || !m.actStopped {
+		t.Fatalf("Esc did not unwind to Reach: mode=%v sec=%v vm=%q actStopped=%v", m.mode, m.infoSec, m.infoVM, m.actStopped)
 	}
 }
 

@@ -117,6 +117,10 @@ func (m *dashModel) infoKey(k dashKey) *app.DashAction {
 		return m.stepDetail(-1)
 	case k.code == keyRight || r == ']':
 		return m.stepDetail(1)
+	case r == 'A' && m.infoSec == detReach:
+		m.pushBack()
+		m.showNetOnly(m.infoVM, "", false)
+		return m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	case paging && m.infoSec != detOverview:
 		// A section can be longer than the window: these keys scroll it.
 		page := max(m.h-8, 1)
@@ -184,6 +188,10 @@ func (m *dashModel) logsKey(k dashKey) *app.DashAction {
 		return m.stepDetail(-1)
 	case k.code == keyRight || r == ']':
 		return m.stepDetail(1)
+	case r == 'A' && m.infoSec == detReach:
+		m.pushBack()
+		m.showNetOnly(m.infoVM, "", false)
+		return m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	case k.code == keyUp || r == 'k':
 		m.logScroll(1)
 	case k.code == keyDown || r == 'j':

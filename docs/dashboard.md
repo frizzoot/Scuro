@@ -147,6 +147,7 @@ Up and Down show the previous or next VM in the same section, so you can compare
 | View | `PgUp/PgDn, Home/End` | Scroll | Scroll a Section Longer Than the Window |
 | View | `End` | Latest | Newest Console Output (Logs) |
 | Manage | `a` | Actions | Menu of Everything That Fits This VM |
+| Reach | `A` | Net Activity | Open Network Activity Filtered to This VM |
 | Connect | `o` | Open Terminal | Log In Over SSH in This Terminal. A Stopped VM Starts First |
 | Lifecycle | `b` | Start | Start a Stopped Saved VM |
 | Lifecycle | `p` | Pause/Resume | Pause a Running VM or Resume a Paused VM |
@@ -240,7 +241,8 @@ The tables show permissions. They do not test a connection.
 | Forwards | `d` | Close | Close the Selected Forward |
 | Peers, Interfaces | `Enter` | Details | The Selected Paired Host or Host Interface |
 | Network Activity | `Enter` | Details | What the Result Means, With the VM's Rules and Route. A Site Without a Rule Can Get a Read-Only One |
-| Network Activity | `f` | Show | All Activity, Blocked and Failed, One VM or One Destination |
+| Network Activity | `f` | Show | Combine Filters: Blocked and Failed, One VM, or One Destination |
+| Network Activity | `x` | Clear | Clear Active Network Activity Filters |
 | Network Activity | `r` | Refresh | Read Again. Many Blocked Connections Are Expected |
 <!-- end of keys -->
 
