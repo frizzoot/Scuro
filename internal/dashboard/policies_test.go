@@ -306,6 +306,7 @@ func TestLoosenedProtectionIsFlagged(t *testing.T) {
 }
 
 func TestMakeCopyAndEditAndPostEditReview(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	m := polModel(t, polBase, polBase, true)
 	polVM(m, "web", "d1", "i1", true)
 	m.polFiles[0].Writable = false
@@ -317,16 +318,21 @@ func TestMakeCopyAndEditAndPostEditReview(t *testing.T) {
 	plainRender(m) // mark info lines seen before confirming
 	// Choose "Make Copy and Edit" (index 3).
 	writeAct := press(m, "\x1b[B\x1b[B\x1b[B\r")
-	if writeAct == nil || writeAct.Req.Op != opPolicyWrite || len(writeAct.Argv) < 4 || writeAct.Argv[3] != "edit" {
-		t.Fatalf("Make Copy and Edit action: %+v", writeAct)
+	if writeAct == nil || writeAct.Req.Op != opPolicyWrite || len(writeAct.Argv) != 3 || !m.polEditAfterWrite {
+		t.Fatalf("Make Copy and Edit action: %+v editAfter=%v", writeAct, m.polEditAfterWrite)
 	}
-	// A failed copy must never open the editor.
-	if next := m.result(dashResult{act: *writeAct, err: errors.New("disk full")}); next != nil {
-		t.Fatalf("failed copy opened editor: %+v", next)
+	// A failed copy must never open the editor and must clear polEditAfterWrite.
+	if next := m.result(dashResult{act: *writeAct, err: errors.New("disk full")}); next != nil || m.polEditAfterWrite {
+		t.Fatalf("failed copy opened editor: %+v editAfter=%v", next, m.polEditAfterWrite)
 	}
-	// A successful copy chains directly into opPolicyEdit on the created copy.
-	editAct := m.result(dashResult{act: *writeAct, resp: &helperipc.Response{Log: "/tmp/personal/web-copy.json"}})
-	if editAct == nil || editAct.Req.Op != opPolicyEdit || editAct.Argv[0] != "/tmp/personal/web-copy.json" {
+	// Exercise the actual runPolicyWrite writer on Make Copy and Edit.
+	m.polEditAfterWrite = true
+	writtenPath, err := runPolicyWrite(writeAct.Argv)
+	if err != nil {
+		t.Fatalf("runPolicyWrite(%v) failed: %v", writeAct.Argv, err)
+	}
+	editAct := m.result(dashResult{act: *writeAct, resp: &helperipc.Response{Log: writtenPath}})
+	if editAct == nil || editAct.Req.Op != opPolicyEdit || editAct.Argv[0] != writtenPath {
 		t.Fatalf("successful copy did not chain to editor: %+v", editAct)
 	}
 	// Unchanged editor exit must not prompt for apply.

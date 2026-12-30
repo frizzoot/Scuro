@@ -295,6 +295,9 @@ func TestNetFiltersComposeAndClear(t *testing.T) {
 // Details › Reach jumps to Network Activity filtered to that VM, and Esc unwinds cleanly.
 func TestReachToNetActivityAndBack(t *testing.T) {
 	m := detailModel()
+	m.loaded = true
+	m.allVMs[0].Definition, m.allVMs[0].Instance = "def-1", "inst-1"
+	m.setVMs(m.allVMs)
 	m.actStopped = true // prior filter should be restored on Esc
 	m.openInfo()
 	m.infoSec = detReach
@@ -306,6 +309,45 @@ func TestReachToNetActivityAndBack(t *testing.T) {
 	press(m, "\x1b")
 	if m.mode != modeInfo || m.infoSec != detReach || m.infoVM != "web" || !m.actStopped {
 		t.Fatalf("Esc did not unwind to Reach: mode=%v sec=%v vm=%q actStopped=%v", m.mode, m.infoSec, m.infoVM, m.actStopped)
+	}
+
+	// Removed VM: Back returns to Machines with an explanation instead of opening another VM.
+	press(m, "A")
+	m.allVMs = m.allVMs[1:]
+	m.setVMs(m.allVMs)
+	press(m, "\x1b")
+	if m.mode != modeList || m.info != nil || !strings.Contains(m.status, "no longer in the list") {
+		t.Fatalf("Back after remove: mode=%v info=%v status=%q", m.mode, m.info, m.status)
+	}
+
+	// Replaced VM: Back returns to Machines without showing cached predecessor details.
+	m = detailModel()
+	m.loaded = true
+	m.allVMs[0].Definition, m.allVMs[0].Instance = "def-1", "inst-1"
+	m.setVMs(m.allVMs)
+	m.openInfo()
+	m.infoSec = detReach
+	press(m, "A")
+	m.allVMs[0].Definition = "def-2"
+	m.setVMs(m.allVMs)
+	press(m, "\x1b")
+	if m.mode != modeList || m.info != nil || !strings.Contains(m.status, "was replaced") {
+		t.Fatalf("Back after replace: mode=%v info=%v status=%q", m.mode, m.info, m.status)
+	}
+
+	// Restarted VM: Back returns to Machines without retaining previous-boot details.
+	m = detailModel()
+	m.loaded = true
+	m.allVMs[0].Definition, m.allVMs[0].Instance = "def-1", "inst-1"
+	m.setVMs(m.allVMs)
+	m.openInfo()
+	m.infoSec = detReach
+	press(m, "A")
+	m.allVMs[0].Instance = "inst-2"
+	m.setVMs(m.allVMs)
+	press(m, "\x1b")
+	if m.mode != modeList || m.info != nil || !strings.Contains(m.status, "restarted") {
+		t.Fatalf("Back after restart: mode=%v info=%v status=%q", m.mode, m.info, m.status)
 	}
 }
 

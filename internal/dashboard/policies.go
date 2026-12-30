@@ -620,13 +620,15 @@ func (m *dashModel) readOnlyFile(f app.PolFile, back dashMode) *app.DashAction {
 			if !m.mayChange() {
 				return nil
 			}
+			m.polEditAfterWrite = false
 			return m.start(&app.DashAction{Req: helperipc.Request{Op: opPolicyWrite}, Argv: []string{copyName, string(f.Text), dir},
 				Busy: "copying " + term.Clean(f.File), Done: "Copied " + term.Clean(f.File) + " to", Local: true})
 		case 3:
 			if !m.mayChange() {
 				return nil
 			}
-			return m.start(&app.DashAction{Req: helperipc.Request{Op: opPolicyWrite}, Argv: []string{copyName, string(f.Text), dir, "edit"},
+			m.polEditAfterWrite = true
+			return m.start(&app.DashAction{Req: helperipc.Request{Op: opPolicyWrite}, Argv: []string{copyName, string(f.Text), dir},
 				Busy: "copying " + term.Clean(f.File), Done: "Copied " + term.Clean(f.File) + " to", Local: true})
 		}
 		return nil

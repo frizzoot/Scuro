@@ -275,16 +275,17 @@ type dashModel struct {
 	routeVM   string // Routes shows only this VM's routes, when set
 	// Network Activity shows only this VM's rows, this destination's, or what
 	// was blocked or failed, when set.
-	actVM, actDest string
-	actStopped     bool
-	allowSeq       int    // names the newest preview of a read-only rule
-	allowRow       netRow // event whose Allow Read-Only preview is open
-	polEditedPath  string // path changed by $EDITOR, to offer Review for unambiguous VM
-	fw             *firewall.Settings
-	fwErr          error
-	peers          []peer.Peer
-	peersLoaded    bool
-	peersErr       error
+	actVM, actDest    string
+	actStopped        bool
+	allowSeq          int    // names the newest preview of a read-only rule
+	allowRow          netRow // event whose Allow Read-Only preview is open
+	polEditedPath     string // path changed by $EDITOR, to offer Review for unambiguous VM
+	polEditAfterWrite bool   // open newly copied personal policy in $EDITOR when opPolicyWrite succeeds
+	fw                *firewall.Settings
+	fwErr             error
+	peers             []peer.Peer
+	peersLoaded       bool
+	peersErr          error
 
 	stor        *app.StorageData
 	stLoaded    bool
@@ -973,6 +974,8 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		}
 	case opPolicyWrite:
 		m.busy = ""
+		editAfter := m.polEditAfterWrite
+		m.polEditAfterWrite = false
 		if r.err != nil {
 			m.say(term.Clean(r.err.Error()), true)
 			return nil
@@ -982,7 +985,7 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			m.mode = modePolicies // VM Rules stays: Policy Files selects the file when opened
 		}
 		m.sayResult(r.act.Done+" "+app.HomeShort(r.resp.Log), false)
-		if len(r.act.Argv) >= 4 && r.act.Argv[3] == "edit" && r.resp.Log != "" {
+		if editAfter && r.resp.Log != "" {
 			name := filepath.Base(r.resp.Log)
 			return &app.DashAction{Req: helperipc.Request{Op: opPolicyEdit}, Argv: []string{r.resp.Log}, Local: true,
 				Busy: "editing " + name, Done: "Saved " + name}

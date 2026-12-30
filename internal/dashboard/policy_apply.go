@@ -437,7 +437,7 @@ func (m *dashModel) policyReview(p *polPrep) {
 				info = append(info, savedChangeStyled(a)...)
 			}
 			if !a.OnlyRemoves {
-				addWarn("Adds access: read every change before applying.")
+				addWarn("May add access: read every change before applying.")
 			}
 		} else {
 			addPlain("Replaces the complete saved policy. The VM stays stopped, and keeps its image. A saved policy does not guarantee that the VM starts.")
@@ -687,7 +687,7 @@ func savedChangeStyled(a *helperipc.ApplyResult) []infoLine {
 		out = append(out, infoLine{"  " + term.Clean(c), infoPlain})
 	}
 	if !a.SavedOnlyRemoves {
-		out = append(out, infoLine{"Adds access at the next start: read every change before saving.", infoWarn})
+		out = append(out, infoLine{"May add access at the next start: read every change before saving.", infoWarn})
 	}
 	return out
 }
