@@ -66,8 +66,9 @@ type message struct {
 	was       string // what a cleared item said before
 	err       bool
 	steps     []recStep
-	projects  []string // the projects the target belonged to at the time, or that the action named
-	hostWide  bool     // about the whole host: shown in every project selection
+	details   [][2]string // optional structured key-value details (e.g. vault verification)
+	projects  []string    // the projects the target belonged to at the time, or that the action named
+	hostWide  bool        // about the whole host: shown in every project selection
 }
 
 // vmOps are the requests whose Name is a VM's hostname. Only their records
@@ -98,6 +99,9 @@ func (m *dashModel) remember(text string, role statusRole) {
 		m.actionTarget(&rec, f)
 		if secretOps[f.act.Req.Op] {
 			rec.text = secretText(f.act.Req.Op, rec.result)
+		}
+		if f.act.Req.Op == opVaultVerify {
+			rec.details = vaultVerifyActivityDetails(f.vaultVerify, f.err)
 		}
 	}
 	m.record(rec)
@@ -748,6 +752,7 @@ func (m *dashModel) recordScreen(w, body int) []string {
 	if r.vm != "" && !m.recordOpens(r) {
 		rows = append(rows, [2]string{"Opens", m.recordGone(r)})
 	}
+	rows = append(rows, r.details...)
 	for _, row := range rows {
 		for i, l := range wrapText(term.Clean(row[1]), max(w-13, 20)) {
 			label := ""

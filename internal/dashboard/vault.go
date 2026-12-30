@@ -55,25 +55,48 @@ func vaultProtectionCell(v helperipc.VaultInfo) (string, string) {
 }
 
 // vaultUpgradeNote returns a plain-language detail line for the selected vault
-// when it has an error or an active upgrade state.
-func vaultUpgradeNote(v helperipc.VaultInfo) (string, bool) {
+// when it has an error or an active upgrade state, omitting unavailable action
+// hints in read-only mode or while the VM/vault is busy.
+func (m *dashModel) vaultUpgradeNote(v helperipc.VaultInfo) (string, bool) {
+	canAct := !m.readOnly && !v.InUse && !v.Busy
 	switch {
 	case v.Error != "":
 		return "Problem: " + term.Clean(v.Error), true
 	case v.UpgradeError != "":
-		return "Upgrade failed: " + term.Clean(v.UpgradeError) + ". Press u to plan again", true
+		msg := "Upgrade failed: " + term.Clean(v.UpgradeError)
+		switch {
+		case canAct:
+			msg += ". Press u to plan again"
+		case v.Busy:
+			msg += ". Wait for the current vault operation to finish"
+		case v.InUse:
+			msg += ". Stop the VM to plan again"
+		}
+		return msg, true
 	case v.Upgrade == helperipc.VaultUpgradeReady:
-		changes := term.Clean(strings.Join(v.UpgradeChanges, ", "))
-		if changes != "" {
-			return "Ready for next boot (" + changes + "). Press Enter then B to start the previous boot once", false
+		msg := "Upgrade ready"
+		if changes := term.Clean(strings.Join(v.UpgradeChanges, ", ")); changes != "" {
+			msg += " (" + changes + ")"
 		}
-		return "Ready for next boot. Press Enter then B to start the previous boot once", false
+		msg += ". The next start uses the new boot"
+		if canAct {
+			msg += ". If needed, press Enter then B to start the previous boot once"
+		}
+		return msg, false
 	case v.Upgrade == helperipc.VaultUpgradePlanned:
-		changes := term.Clean(strings.Join(v.UpgradeChanges, ", "))
-		if changes != "" {
-			return "Upgrade planned (" + changes + "). Press u again to apply", true
+		msg := "Upgrade planned"
+		if changes := term.Clean(strings.Join(v.UpgradeChanges, ", ")); changes != "" {
+			msg += " (" + changes + ")"
 		}
-		return "Upgrade planned. Press u again to apply", true
+		switch {
+		case canAct:
+			msg += ". Press u again to apply"
+		case v.Busy:
+			msg += ". Wait for the current vault operation to finish"
+		case v.InUse:
+			msg += ". Stop the VM before applying"
+		}
+		return msg, true
 	}
 	return "", false
 }
@@ -162,7 +185,7 @@ func (m *dashModel) vaultScreen(w, room int) []string {
 		var b bytes.Buffer
 		app.WriteVaultDetails(&b, *m.vaultDetail)
 		for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
-			p.lines = append(p.lines, m.vaultDetailLine(line, w))
+			p.lines = append(p.lines, m.vaultDetailLines(line, w)...)
 		}
 		p.gap()
 		p.text("A backup keeps the encrypted data and the matching TPM state. Store its private recovery key separately. Keep the original boot images and volumes.", term.AnsiDim)
@@ -170,10 +193,14 @@ func (m *dashModel) vaultScreen(w, room int) []string {
 	return m.pageWindow(p.lines, room, w, &m.vaultTop)
 }
 
-func (m *dashModel) vaultDetailLine(line string, w int) string {
+func (m *dashModel) vaultDetailLines(line string, w int) []string {
 	idx := strings.Index(line, "  ")
 	if idx <= 0 {
-		return m.fit([]seg{{" " + line, ""}}, w, false, "")
+		var out []string
+		for _, chunk := range wrapText(line, max(w-2, 10)) {
+			out = append(out, m.fit([]seg{{" " + chunk, ""}}, w, false, ""))
+		}
+		return out
 	}
 	label := line[:idx]
 	rest := line[idx:]
@@ -200,7 +227,57 @@ func (m *dashModel) vaultDetailLine(line string, w int) string {
 			style = term.AnsiYellow
 		}
 	}
-	return m.fit([]seg{{" " + label + pad, term.AnsiDim}, {val, style}}, w, false, "")
+	prefix := " " + label + pad
+	prefixW := textCells(prefix)
+	valW := w - prefixW - 1
+	if valW < 12 {
+		// Too narrow for side-by-side wrapping: put label on its own line and wrap value below.
+		out := []string{m.fit([]seg{{" " + label, term.AnsiDim}}, w, false, "")}
+		for _, chunk := range wrapText(val, max(w-3, 10)) {
+			out = append(out, m.fit([]seg{{"   " + chunk, style}}, w, false, ""))
+		}
+		return out
+	}
+	chunks := wrapText(val, valW)
+	if len(chunks) == 0 {
+		return []string{m.fit([]seg{{prefix, term.AnsiDim}}, w, false, "")}
+	}
+	indent := strings.Repeat(" ", prefixW)
+	out := make([]string, 0, len(chunks))
+	for i, chunk := range chunks {
+		if i == 0 {
+			out = append(out, m.fit([]seg{{prefix, term.AnsiDim}, {chunk, style}}, w, false, ""))
+		} else {
+			out = append(out, m.fit([]seg{{indent, ""}, {chunk, style}}, w, false, ""))
+		}
+	}
+	return out
+}
+
+func (m *dashModel) inVaultContext() bool {
+	return (m.mode == modeStorage && m.stSec == stVaults) || m.mode == modeVault
+}
+
+func vaultVerifyActivityDetails(info *vaultVerifyInfo, err error) [][2]string {
+	if err != nil {
+		msg := term.Clean(err.Error())
+		if strings.Contains(msg, vaultKeyMismatchPrefix) {
+			return [][2]string{{"Reason", "Wrong recovery key for this backup"}, {"Detail", msg}}
+		}
+		return [][2]string{{"Reason", "Could not verify this backup"}, {"Detail", msg}}
+	}
+	if info == nil {
+		return nil
+	}
+	rows := [][2]string{
+		{"Vault", term.Clean(info.Name)},
+		{"Size", fmt.Sprintf("%d MiB", info.MiB)},
+		{"Recovery", term.Clean(info.Fingerprint)},
+	}
+	if info.Boot != nil {
+		rows = append(rows, app.BootRows(info.Boot, 0)...)
+	}
+	return rows
 }
 
 func (m *dashModel) showVaultVerifyResult(info *vaultVerifyInfo, err error) {

@@ -185,9 +185,25 @@ func TestVaultUpgradeStatesAndStyledDetails(t *testing.T) {
 
 	m.stSel[stVaults] = 1
 	out = plainScreen(m)
-	if !strings.Contains(out, "Ready for next boot (kernel). Press Enter then B to start the previous boot once") {
+	if !strings.Contains(out, "Upgrade ready (kernel). The next start uses the new boot.") || !strings.Contains(out, "If needed, press Enter then B to start the previous boot") {
 		t.Errorf("Ready vault detail note missing:\n%s", out)
 	}
+
+	// Read-only mode and busy/in-use vaults must not advertise unavailable keys.
+	m.readOnly = true
+	for i, forbidden := range []string{"Press u", "press Enter then B", "Press u"} {
+		m.stSel[stVaults] = i
+		if got := plainScreen(m); strings.Contains(got, forbidden) {
+			t.Errorf("read-only vault %d advertised %q:\n%s", i, forbidden, got)
+		}
+	}
+	m.readOnly = false
+	m.stor.Vaults[0].Busy = true
+	m.stSel[stVaults] = 0
+	if got := plainScreen(m); strings.Contains(got, "Press u") || !strings.Contains(got, "Wait for the current vault operation to finish") {
+		t.Errorf("busy planned vault guidance wrong:\n%s", got)
+	}
+	m.stor.Vaults[0].Busy = false
 
 	m.stSel[stVaults] = 2
 	out = plainScreen(m)
@@ -195,14 +211,27 @@ func TestVaultUpgradeStatesAndStyledDetails(t *testing.T) {
 		t.Errorf("Failed vault detail note missing:\n%s", out)
 	}
 
-	// Vault details page renders styled key-value details cleanly.
+	// Vault details page wraps long manifest digests and upgrade errors at 60 and 80 cols without truncation.
+	digest := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789tail99"
+	errTail := "re-measure after stopping the VM and checking kernel-end-marker"
 	m.mode = modeVault
 	m.vaultName = "ready-vm"
-	m.vaultDetail = &m.stor.Vaults[1]
-	det := plainScreen(m)
-	for _, want := range []string{"Vault: ready-vm", "Protection", "Encrypted", "Upgrade", "Ready for the next start (kernel)"} {
-		if !strings.Contains(det, want) {
-			t.Errorf("vaultScreen missing %q:\n%s", want, det)
+	m.vaultDetail = &helperipc.VaultInfo{
+		Name:           "ready-vm",
+		MiB:            4096,
+		Mode:           helperipc.VaultSealed,
+		Upgrade:        helperipc.VaultUpgradeReady,
+		UpgradeChanges: []string{"kernel"},
+		UpgradeError:   "measured boot policy mismatch detected during plan: " + errTail,
+		Boot:           &vaultbackup.Boot{Image: "debian", ManifestDigest: digest, Cmdline: "console=ttyS0"},
+	}
+	for _, width := range []int{60, 80} {
+		m.w, m.h = width, 40
+		det := plainScreen(m)
+		for _, want := range []string{"Vault: ready-vm", "Protection", "Encrypted", "tail99", "kernel-end-marker"} {
+			if !strings.Contains(det, want) {
+				t.Errorf("vaultScreen at %d cols truncated %q:\n%s", width, want, det)
+			}
 		}
 	}
 }
@@ -283,5 +312,39 @@ func TestVaultVerifyResultModal(t *testing.T) {
 	}
 	if strings.Contains(out, "/home/alice/.secret/id.key") {
 		t.Errorf("verification modal leaked private identity path:\n%s", out)
+	}
+	press(m, "\x1b")
+
+	// 5. Navigating away to Machines and opening a filter prompt must not be interrupted
+	// when verification completes; full details remain accessible in Activity.
+	m.mode = modeList
+	press(m, "/")
+	if m.mode != modeText {
+		t.Fatalf("expected filter prompt modeText, got %v", m.mode)
+	}
+	m.result(dashResult{
+		act:  verifyAct,
+		resp: &helperipc.Response{Log: "Vault web, public recovery key fingerprint fp123", Vaults: []helperipc.VaultInfo{{Name: "web"}}},
+		vaultVerify: &vaultVerifyInfo{
+			Name:        "web",
+			MiB:         2048,
+			Fingerprint: "fp123",
+			Boot:        &vaultbackup.Boot{Image: "debian", ManifestDigest: "sha256:abc", Cmdline: "console=ttyS0"},
+		},
+	})
+	if m.mode != modeText {
+		t.Fatalf("verify completion interrupted active filter prompt: mode=%v", m.mode)
+	}
+	// Open the recorded Activity entry and confirm the structured verification details are shown.
+	if len(m.msgs) == 0 {
+		t.Fatal("expected Activity entry for background vault verify")
+	}
+	m.mode = modeMessages
+	m.actDetail = m.msgs[len(m.msgs)-1].id
+	actOut := plainScreen(m)
+	for _, want := range []string{"Vault web", "2048 MiB", "fp123", "debian", "sha256:abc"} {
+		if !strings.Contains(actOut, want) {
+			t.Errorf("Activity entry missing verification detail %q:\n%s", want, actOut)
+		}
 	}
 }

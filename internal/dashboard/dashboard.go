@@ -1320,7 +1320,9 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		m.sayResult(msg, warn)
 	}
 	if r.act.Req.Op == opVaultVerify {
-		m.showVaultVerifyResult(r.vaultVerify, r.err)
+		if m.inVaultContext() {
+			m.showVaultVerifyResult(r.vaultVerify, r.err)
+		}
 		return nil
 	}
 	// Activity follows a project renamed here, and lets go of one deleted

@@ -478,7 +478,7 @@ func (m *dashModel) storageScreen(w, room int) []string {
 			rows = append(rows, []tcell{{v.Name, term.AnsiBold}, {term.HumanBytes(uint64(v.MiB) << 20), ""}, {prot, pst}, {m.ownerLabel(v.OwnerUID), ""}, {use, ust}, {vm, vst}})
 		}
 		sel := max(min(m.stSel[stVaults], len(d.Vaults)-1), 0)
-		note, warn := vaultUpgradeNote(d.Vaults[sel])
+		note, warn := m.vaultUpgradeNote(d.Vaults[sel])
 		return m.withDetail(w, room, note, warn, func(room int) []string {
 			return m.table(cols, rows, sel, w, room)
 		})
