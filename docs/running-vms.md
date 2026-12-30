@@ -384,6 +384,9 @@ VM, and turning it off ends open sessions.
 - `-t SECONDS` ends the command (status 124). If `scuro exec` is interrupted or the connection
   drops, the guest agent kills the command and everything it started.
 - `-no-stdin` sends EOF immediately. Use it for background commands and for commands that read piped input to EOF even when you pass their input as arguments. For example, use it when running Pi with a prompt argument from a terminal.
+- `scuro exec -max-bytes N NAME -- COMMAND` stops the session if guest stdout exceeds N bytes.
+  Scuro counts bytes before terminal filtering or JSON capture. A stream can receive the first
+  N bytes. Exceeding the limit returns an error, including with `-json`. Stderr is independent.
 - `scuro exec -check NAME` checks the guest's command context through the same authorized connection as exec, without running a command. A guest agent older than the host cannot answer the check: the error says so, and `-wait` stops at once instead of waiting. Rebuild the image to update its guest agent. A VM that stopped and a VM that another boot replaced each get their own error.
 - If the connection closes before the exit status arrives, `scuro exec` fails and says that the command may have finished. Check its effects before running it again. Scuro never runs a command again by itself.
 - On a terminal, the output passes the same filter as `scuro console`: text, colors and cursor movement stay, and
@@ -417,7 +420,7 @@ already holds a link, a pipe or a device under a name that arrives, the copy
 stops instead of writing through it. Name the link itself as the destination
 to write to the file behind it. A file that is larger than the free space is
 refused before it is written. With `-max-mib N`, a copy from a VM stops before its files are
-larger than N MiB together. Files that were already copied stay. This limit works only through the guest agent.
+larger than N MiB together. Files that were already copied stay. This limit works only through the guest agent. Scuro also bounds the incoming archive, allowing extra space for tar headers and padding.
 
 A guest agent copy replaces an existing file without a question. The new file
 takes its place when it is complete, with the same owner and permissions. If

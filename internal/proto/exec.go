@@ -74,11 +74,14 @@ func (e *ExecFrameWriter) WriteFrame(ch byte, data []byte) error {
 		return fmt.Errorf("%w: %d bytes", ErrExecFrame, len(data))
 	}
 	if n := execHeader + len(data); cap(e.buf) < n {
-		e.buf = make([]byte, 0, n)
+		e.buf = make([]byte, 0, min(execHeader+MaxExecChunk, max(n, 2*cap(e.buf))))
 	}
 	e.buf = binary.BigEndian.AppendUint32(append(e.buf[:0], ch), uint32(len(data)))
 	e.buf = append(e.buf, data...) // one write for the whole frame
-	_, err := e.W.Write(e.buf)
+	n, err := e.W.Write(e.buf)
+	if err == nil && n != len(e.buf) {
+		return io.ErrShortWrite
+	}
 	return err
 }
 
@@ -97,6 +100,12 @@ type ExecFrameReader struct {
 
 // ReadFrame reads one frame. Its data is valid until the next call.
 func (e *ExecFrameReader) ReadFrame() (byte, []byte, error) {
+	return e.ReadExecFrameInto(e.buf)
+}
+
+// ReadExecFrameInto uses the capacity of dst for this frame. A larger frame
+// grows the retained buffer. The returned slice aliases dst when it fits.
+func (e *ExecFrameReader) ReadExecFrameInto(dst []byte) (byte, []byte, error) {
 	h := e.header[:]
 	if _, err := io.ReadFull(e.R, h); err != nil {
 		return 0, nil, err
@@ -105,10 +114,11 @@ func (e *ExecFrameReader) ReadFrame() (byte, []byte, error) {
 	if n > MaxExecChunk || h[0] > ExecStdinEOF {
 		return 0, nil, ErrExecFrame
 	}
-	if uint32(cap(e.buf)) < n {
-		e.buf = make([]byte, n)
+	if cap(dst) < int(n) {
+		dst = make([]byte, n, min(MaxExecChunk, max(int(n), 2*cap(dst))))
 	}
-	data := e.buf[:n]
+	e.buf = dst
+	data := e.buf[:n:n]
 	if _, err := io.ReadFull(e.R, data); err != nil {
 		if err == io.EOF { // io.EOF means the end between two frames
 			err = io.ErrUnexpectedEOF

@@ -173,6 +173,29 @@ type Want struct {
 	// Room, when set, is how many bytes of files may still come. Unpack takes
 	// each file from it, so one Room can be the limit of several copies.
 	Room *int64
+	// MaxBytes bounds the incoming tar stream including headers and padding.
+	// Zero leaves the stream unlimited. Room separately bounds file contents.
+	MaxBytes int64
+}
+
+// StreamLimit allows room for each entry's tar and extended path headers,
+// padding, and the two end blocks. A single-file request needs one entry.
+func StreamLimit(payload int64, recursive bool) int64 {
+	entries := int64(1)
+	if recursive {
+		entries = MaxEntries
+	}
+	return payload + entries*(MaxNameLen+4096) + 1024
+}
+
+// A synthetic EOF at a byte limit would make tar accept a missing trailer.
+type archiveBudget struct{ io.LimitedReader }
+
+func (r *archiveBudget) Read(p []byte) (int, error) {
+	if r.N <= 0 {
+		return 0, errors.New("copy archive exceeds the stream limit")
+	}
+	return r.LimitedReader.Read(p)
 }
 
 // check refuses an entry that is not the requested file or folder.
@@ -212,6 +235,9 @@ func (w *Want) take(h *tar.Header, name string) error {
 func Unpack(r io.Reader, dest string, want *Want) error {
 	if dest == "" {
 		return errors.New("no destination")
+	}
+	if want != nil && want.MaxBytes != 0 {
+		r = &archiveBudget{io.LimitedReader{R: r, N: want.MaxBytes}}
 	}
 	tr := tar.NewReader(bufio.NewReaderSize(r, 32<<10))
 	asDir := strings.HasSuffix(dest, "/")

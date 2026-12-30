@@ -142,7 +142,11 @@ func agentGet(ctx context.Context, a cpArgs, vm, remote, dest string, room *int6
 	var ended, refused atomic.Bool
 	unpacked := make(chan error, 1)
 	go func() {
-		err := filecopy.Unpack(pr, dest, &filecopy.Want{Name: path.Base(path.Clean(remote)), Recursive: a.recursive, Room: room})
+		want := &filecopy.Want{Name: path.Base(path.Clean(remote)), Recursive: a.recursive, Room: room}
+		if room != nil {
+			want.MaxBytes = filecopy.StreamLimit(*room, a.recursive)
+		}
+		err := filecopy.Unpack(pr, dest, want)
 		if err != nil && !ended.Load() {
 			refused.Store(true) // this side stops the copy, so the rest need not arrive
 			conn.Close()

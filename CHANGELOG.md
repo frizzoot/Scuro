@@ -2,6 +2,9 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- `scuro exec -max-bytes N` stops the session if guest stdout exceeds N bytes.
+  Agent downloads with `scuro cp -max-mib` also bound incoming tar metadata.
+
 - Added an offline [Git repository recipe](docs/recipes.md#4-test-or-patch-a-git-repository-offline)
   using `workbench`, `git archive`, `scuro try`, and host-side patch review, and
   updated the Workbench coding-agent recipe to use the isolated builder VM on

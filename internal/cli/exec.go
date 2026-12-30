@@ -43,6 +43,7 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	var env stringList
 	fs.Var(&env, "env", "extra KEY=VALUE for the command (repeat)")
 	secs := fs.Int("t", 0, "stop the command after this many seconds (0: no limit)")
+	maxBytes := fs.Int64("max-bytes", 0, "stop if guest stdout exceeds this many bytes")
 	noStdin := fs.Bool("no-stdin", false, "send EOF to the command without reading local stdin")
 	asJSON := fs.Bool("json", false, "wait, then print the exit code and output as JSON")
 	wait := fs.Int("wait", 0, "with -check, wait this many seconds for the guest agent on this VM instance to accept commands")
@@ -51,6 +52,10 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return 2
 	}
 	rest := fs.Args()
+	if flagGiven(fs, "max-bytes") && (*maxBytes <= 0 || *check) {
+		term.UIErr(stderr, "Use -max-bytes with a command and a positive byte count")
+		return 2
+	}
 	if *wait < 0 || *wait > 3600 || !*check && *wait != 0 {
 		fmt.Fprint(stderr, execUsage)
 		return 2
@@ -98,7 +103,7 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	timeout := time.Duration(*secs) * time.Second
 	if !*asJSON {
-		code, timedOut, err := runExecSession(conn, stdin, guestOutput(stdout), guestOutput(stderr), timeout)
+		code, timedOut, err := runExecSession(conn, stdin, limitStdout(guestOutput(stdout), *maxBytes), guestOutput(stderr), timeout)
 		if err != nil {
 			term.UIErr(stderr, term.ErrText(err))
 			return 1
@@ -109,7 +114,7 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return exitStatus(code)
 	}
 	so, se := &capped{max: execMaxCapture}, &capped{max: execMaxCapture}
-	code, timedOut, err := runExecSession(conn, stdin, so, se, timeout)
+	code, timedOut, err := runExecSession(conn, stdin, limitStdout(so, *maxBytes), se, timeout)
 	if err != nil {
 		term.UIErr(stderr, term.ErrText(err))
 		return 1
@@ -121,6 +126,30 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		"name": name, "exit_code": exitStatus(code), "timed_out": timedOut,
 		"stdout": so.String(), "stderr": se.String(), "truncated": so.cut || se.cut,
 	})
+}
+
+// Count raw bytes before terminal filtering or JSON capture. The session
+// closes the connection on a sink error, including a limit reached mid-frame.
+type stdoutBudget struct {
+	dst       io.Writer
+	remaining int64
+}
+
+func limitStdout(dst io.Writer, limit int64) io.Writer {
+	if limit == 0 {
+		return dst
+	}
+	return &stdoutBudget{dst, limit}
+}
+
+func (b *stdoutBudget) Write(p []byte) (int, error) {
+	allowed := min(int64(len(p)), b.remaining)
+	n, err := b.dst.Write(p[:allowed])
+	b.remaining -= int64(n)
+	if err == nil && int64(n) == allowed && n < len(p) {
+		err = errors.New("output exceeded -max-bytes")
+	}
+	return n, err
 }
 
 // guestOutput is where the output of a command in a VM goes. A terminal gets it
@@ -185,11 +214,11 @@ func dialExecInstance(socket, name string, req *proto.ExecRequest, expected stri
 // command.
 func runExecSession(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, timeout time.Duration) (code int32, timedOut bool, err error) {
 	var mu sync.Mutex
-	done := false
+	done, expired := false, false
 	if timeout > 0 {
 		t := time.AfterFunc(timeout, func() {
 			mu.Lock()
-			timedOut = !done
+			expired = !done
 			mu.Unlock()
 			conn.Close()
 		})
@@ -220,7 +249,7 @@ func runExecSession(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, ti
 		ch, data, rerr := out.ReadFrame()
 		if rerr != nil {
 			mu.Lock()
-			to := timedOut
+			to := expired
 			mu.Unlock()
 			if to {
 				return 0, true, nil
