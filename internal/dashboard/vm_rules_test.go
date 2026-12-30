@@ -66,7 +66,7 @@ func TestVMRulesSection(t *testing.T) {
 func TestNetDetailAndFilter(t *testing.T) {
 	m := detailModel()
 	m.details = map[string]*helperipc.VMDetail{"web": m.info}
-	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
+	m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	out := plainRender(m)
 	if !strings.Contains(out, "Counted since each VM or the Scuro service started") {
 		t.Errorf("header:\n%s", out)
@@ -98,7 +98,7 @@ func TestNetDetailAndFilter(t *testing.T) {
 	if r, ok := m.selectedRoute(); !ok || r.To != "db" || r.Port != 5432 {
 		t.Errorf("selected %+v", r)
 	}
-	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
+	m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	press(m, "f")
 	press(m, "\x1b[B\x1b[B\x1b[B\r") // Only This Destination
 	for _, r := range m.netRows() {

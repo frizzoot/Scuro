@@ -56,9 +56,9 @@ func TestAttentionView(t *testing.T) {
 
 func TestNetActivityOfOldService(t *testing.T) {
 	m := testModel()
-	press(m, "5")
+	press(m, "3")
 	var a *app.DashAction
-	for i := 0; i < 3 && !strings.HasSuffix(m.position(), "Network Activity"); i++ {
+	for i := 0; i < 6 && !strings.HasSuffix(m.position(), "Network Activity"); i++ {
 		a = press(m, "]")
 	}
 	if a == nil || a.Req.Op != opDetails || !a.Local || m.mode != modeView {
@@ -92,12 +92,12 @@ func TestNetActivityOfOldService(t *testing.T) {
 func TestTrustAndDoctorViews(t *testing.T) {
 	m := testModel()
 	m.loaded = true
-	press(m, "6")
-	for i := 0; i < 5 && !strings.HasSuffix(m.position(), "Trust"); i++ {
+	press(m, "5")
+	for i := 0; i < 5 && !strings.HasSuffix(m.position(), "VM Protections"); i++ {
 		press(m, "]")
 	}
 	if m.mode != modeView || m.viewSec != viewTrust {
-		t.Fatalf("no Trust section: %v %q", m.mode, m.position())
+		t.Fatalf("no VM Protections section: %v %q", m.mode, m.position())
 	}
 	got := plainScreen(m)
 	for _, want := range []string{"CHANNEL", "web", "Secure", "Plaintext", "Not Checked"} {
@@ -105,7 +105,11 @@ func TestTrustAndDoctorViews(t *testing.T) {
 			t.Errorf("trust lacks %q:\n%s", want, got)
 		}
 	}
-	a := press(m, "]")
+	press(m, "6")
+	var a *app.DashAction
+	for i := 0; i < 5 && !strings.HasSuffix(m.position(), "Doctor"); i++ {
+		a = press(m, "]")
+	}
 	if a == nil || a.Req.Op != opDoctor || m.viewSec != viewDoctor {
 		t.Fatalf("Doctor did not run the checks: %+v", a)
 	}
@@ -139,7 +143,7 @@ func TestAttentionSelectsImageOnRefresh(t *testing.T) {
 
 func TestNetActivityShowsUnavailableReads(t *testing.T) {
 	m := testModel()
-	a := m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
+	a := m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	det, err := readDetails(func(req helperipc.Request) (*helperipc.Response, error) {
 		if req.Op == helperipc.OpList {
 			return &helperipc.Response{VMs: []helperipc.VMInfo{{Name: "web", State: helperipc.StateRunning}}}, nil

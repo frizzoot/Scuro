@@ -395,6 +395,9 @@ type dashModel struct {
 	fine  bool
 	// drawn is the last screen as rendered, row by row, for mouse presses.
 	drawn []string
+	// overlayStart is the first row in drawn covered by a bottom overlay or
+	// its divider (0 when none), so covered body rows are not clickable.
+	overlayStart int
 	// cpuHist and memHist are the host's last readings, for its graphs.
 	cpuHist, memHist []int
 }

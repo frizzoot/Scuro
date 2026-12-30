@@ -338,6 +338,9 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 		m.nv.sel = item
 		return nil
 	}
+	if m.mode == modeConfirm || m.mode == modeTypeConfirm || (m.overlayStart > 0 && row >= m.overlayStart) {
+		return nil
+	}
 	sel, top, bottom := selectionBlock(m.drawn)
 	if sel < 0 || row < top || row > bottom {
 		return nil

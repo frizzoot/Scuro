@@ -150,7 +150,7 @@ func TestMouseNavigationKeepsNewVMForm(t *testing.T) {
 	m := newVMModel(t, "abc")
 	m.w, m.h = 100, 30
 	click(m, 1, "Assets")
-	click(m, 2, "Stopped")
+	click(m, 2, "New VM")
 	press(m, "q")
 	if m.mode != modeLaunch || m.nv.label != "abc" {
 		t.Fatalf("navigation left the form in mode %v, label %q", m.mode, m.nv.label)

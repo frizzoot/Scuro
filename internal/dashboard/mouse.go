@@ -42,6 +42,48 @@ func (m *dashModel) clickSectionRow(x int) (act *app.DashAction, ok bool) {
 		}
 	}
 	row := string(plainRow(m.drawn[2]))
+	// In compact narrow mode ("← [Active] →"), the arrows step to adjacent sections.
+	if !details {
+		active := "[" + names[cur] + "]"
+		if at := strings.Index(row, active); at >= 0 && len(names) > 1 {
+			allShown := true
+			scan := 0
+			for _, n := range names {
+				idx := strings.Index(row[scan:], n)
+				if idx < 0 {
+					allShown = false
+					break
+				}
+				scan += idx + len(n)
+			}
+			if !allShown {
+				start := textCells(row[:at])
+				end := start + textCells(active)
+				if cur > 0 {
+					if prev := strings.Index(row[:at], "←"); prev >= 0 {
+						pCol := textCells(row[:prev])
+						if x >= pCol && x < start {
+							m.dropBack()
+							return m.gotoSection(g, cur-1), true
+						}
+					}
+				}
+				if x >= start && x < end {
+					return nil, true
+				}
+				if cur < len(names)-1 {
+					if next := strings.Index(row[at+len(active):], "→"); next >= 0 {
+						nCol := textCells(row[:at+len(active)+next])
+						if x >= end && x <= nCol+1 {
+							m.dropBack()
+							return m.gotoSection(g, cur+1), true
+						}
+					}
+				}
+				return nil, false
+			}
+		}
+	}
 	from := 0
 	for i, n := range names {
 		at := strings.Index(row[from:], n)

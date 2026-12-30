@@ -212,7 +212,11 @@ func (m *dashModel) pageKeys() []hk {
 		}
 		return append(out, k(0, "Esc Back"), help)
 	case modeInventory:
-		return []hk{sel, sec, k(0, "Enter Open"), k(1, "i Breakdown"), k(0, "p Project"), k(2, "r Refresh"), tab, help, quit}
+		ctrlPrio := 4
+		if m.controlErr != "" || (m.control != nil && app.ControlSummary(m.control) != "") {
+			ctrlPrio = 1
+		}
+		return []hk{sel, sec, k(0, "Enter Open"), k(1, "i Breakdown"), k(0, "p Project"), k(2, "r Refresh"), k(ctrlPrio, "! Controls"), tab, help, quit}
 	case modeView:
 		if m.viewSec == viewProjects {
 			if m.projectPath != "" {
@@ -258,7 +262,11 @@ func (m *dashModel) pageKeys() []hk {
 		}
 		return []hk{sel, sec, k(1, "r Refresh"), tab, help, quit}
 	case modeHost:
-		return []hk{k(0, "↑↓ Scroll"), sec, k(2, "PgUp/PgDn Page"), tab, help, quit}
+		ctrlPrio := 4
+		if m.controlErr != "" || (m.control != nil && app.ControlSummary(m.control) != "") {
+			ctrlPrio = 1
+		}
+		return []hk{k(0, "↑↓ Scroll"), sec, k(1, "r Refresh"), k(2, "PgUp/PgDn Page"), k(ctrlPrio, "! Controls"), tab, help, quit}
 	case modeConfirm:
 		if _, fits := m.questionLines(); !fits {
 			return []hk{k(0, "Esc Cancel")}
@@ -349,25 +357,29 @@ func (m *dashModel) pageKeys() []hk {
 	// narrower lines keep the most used ones. "a Actions" opens the menu of
 	// everything that fits the selected VM.
 	v, ok := m.selected()
+	ctrlPrio := 6
+	if m.controlErr != "" || (m.control != nil && app.ControlSummary(m.control) != "") {
+		ctrlPrio = 1
+	}
 	if !ok {
-		out := []hk{k(1, "←→ Section")}
+		out := []hk{k(1, "←→ Show")}
 		if !ro {
 			out = append(out, k(0, "n New"))
 		}
-		return append(out, k(1, "/ Filter"), k(2, "f Forwards"), k(2, "m Activity"), k(3, hintTab), help, quit)
+		return append(out, k(1, "/ Filter"), k(2, "f Forwards"), k(2, "m Activity"), k(ctrlPrio, "! Controls"), k(3, hintTab), help, quit)
 	}
 	if ro {
-		return []hk{sel, k(2, "←→ Section"), k(0, "Enter Details"), k(0, "a Actions"), k(2, "l Log"), k(2, "f Forwards"), k(2, "/ Filter"),
-			k(1, "m Activity"), tab, help, quit}
+		return []hk{sel, k(2, "←→ Show"), k(0, "Enter Details"), k(0, "a Actions"), k(2, "l Log"), k(2, "f Forwards"), k(2, "/ Filter"),
+			k(1, "m Activity"), k(ctrlPrio, "! Controls"), tab, help, quit}
 	}
-	out := []hk{sel, k(6, "←→ Section"), k(0, "Enter Details"), k(0, "a Actions"), k(1, "n New")}
+	out := []hk{sel, k(5, "←→ Show"), k(0, "Enter Details"), k(0, "a Actions"), k(1, "n New")}
 	if sshPortFor(v.HostPorts) != 0 && (app.State(v) == helperipc.StateRunning || app.State(v) == helperipc.StateStopped) {
 		out = append(out, k(2, "o "+connectLabel(v)))
 	}
 	out = append(out, vmKeys(2, 3, app.State(v))...)
 	out = appendVMSpecificKeys(append(out, k(4, "c Clone")), v)
 	return append(out, k(5, "l Log"), k(6, "f Forwards"), k(2, "/ Filter"),
-		k(0, "m Activity"), k(6, hintTab), help, quit)
+		k(0, "m Activity"), k(ctrlPrio, "! Controls"), k(6, hintTab), help, quit)
 }
 
 // vmKeys are the lifecycle keys of the action table that belong in the key

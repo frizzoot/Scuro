@@ -472,6 +472,8 @@ func (m *dashModel) hostKey(k dashKey) *app.DashAction {
 		m.hostTop = 1 << 20 // hostScreen brings it back to the last line
 	case keyRune:
 		switch k.r {
+		case 'r':
+			return m.hostAction()
 		}
 	}
 	return nil

@@ -18,10 +18,10 @@ Press a number key to open a screen. Press Tab or Shift-Tab for the next or prev
 | --- | --- | --- |
 | `1` | Home | Inventory (one row per kind of resource), Projects, Attention, Activity (what this dashboard did and saw this session) |
 | `2` | Machines | the VM list, showing Active, All or Stopped |
-| `3` | Network | Routes, Host Access, Forwards, Peers, Interfaces |
+| `3` | Network | Routes, Host Access, Forwards, Peers, Interfaces, Network Activity |
 | `4` | Assets | Images, Kernels, Vaults, Disks |
-| `5` | Access | VM Rules, Policy Files, Secrets, Network Activity |
-| `6` | Host | Overview, GPUs, Drives, Trust, Doctor, and Controls. Press `!` to open Controls. |
+| `5` | Access | VM Rules, Policy Files, Secrets, VM Protections |
+| `6` | Host | Overview, GPUs, Drives, Doctor, and Controls. Press `!` to open Controls. |
 | `7` | Settings | Dashboard preferences |
 
 The header has three rows. The first row shows the title, the host, your user and the time of the last read. The second row shows the screens. The third row shows the sections of the screen, or where you are in a page (`Machines › web › Details`). The current screen and section are in square brackets.

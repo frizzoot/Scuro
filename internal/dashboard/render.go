@@ -239,21 +239,36 @@ func (m *dashModel) render() string {
 		add("")
 	}
 	lines = lines[:h-2]
+	m.overlayStart = 0
+	markOverlay := func(top int) {
+		if top < 3 {
+			top = 3
+		}
+		if top-1 >= 3 {
+			lines[top-1] = m.fit([]seg{{strings.Repeat("─", max(w, 1)), term.AnsiDim}}, w, false, "")
+			top--
+		}
+		if m.overlayStart == 0 || top < m.overlayStart {
+			m.overlayStart = top
+		}
+	}
 	if m.mode == modeTypeConfirm {
 		// The question and the name to type go just above the line where the
 		// name is typed, in as many lines as they need, so they are always
 		// read in full. When they do not fit, nothing is drawn and nothing can
 		// be confirmed (see typeLines).
 		if q, fits := m.typeLines(w); fits {
+			top := len(lines) - len(q)
 			for i, l := range q {
 				style := term.AnsiBold + term.AnsiRed
 				if i >= len(q)-1 || strings.HasPrefix(l, "Name: ") {
 					style = term.AnsiBold + term.AnsiBrightWhite
 				}
-				if at := len(lines) - len(q) + i; at >= 3 {
+				if at := top + i; at >= 3 {
 					lines[at] = m.fit([]seg{{" " + l, style}}, w, false, "")
 				}
 			}
+			markOverlay(top)
 		}
 	}
 	var question, questionStyle string
@@ -265,9 +280,14 @@ func (m *dashModel) render() string {
 		question = "Resize to confirm"
 		if wrapped, fits := m.questionLines(); fits {
 			question = wrapped[len(wrapped)-1]
-			for i, l := range wrapped[:len(wrapped)-1] {
-				at := len(lines) - (len(wrapped) - 1) + i
-				lines[at] = m.fit([]seg{{" " + l, questionStyle}}, w, false, "")
+			above := len(wrapped) - 1
+			if above > 0 {
+				top := len(lines) - above
+				for i, l := range wrapped[:above] {
+					at := top + i
+					lines[at] = m.fit([]seg{{" " + l, questionStyle}}, w, false, "")
+				}
+				markOverlay(top)
 			}
 		}
 	}
@@ -308,10 +328,14 @@ func (m *dashModel) render() string {
 		if len(parts) > statusLines {
 			parts = append(parts[:statusLines-1], strings.Join(parts[statusLines-1:], " "))
 		}
-		for i, l := range parts[:len(parts)-1] {
-			if at := len(lines) - (len(parts) - 1) + i; at >= 0 {
-				lines[at] = m.fit([]seg{{" " + l, style}}, w, false, "")
+		if above := len(parts) - 1; above > 0 {
+			top := len(lines) - above
+			for i, l := range parts[:above] {
+				if at := top + i; at >= 3 {
+					lines[at] = m.fit([]seg{{" " + l, style}}, w, false, "")
+				}
 			}
+			markOverlay(top)
 		}
 		add(m.fit([]seg{{" " + parts[len(parts)-1], style}}, w, false, ""))
 	default:

@@ -15,7 +15,7 @@ func TestSectionsLiveWithTheirScreen(t *testing.T) {
 		"VM Rules": screenAccess, "Policy Files": screenAccess, "Secrets": screenAccess,
 		"Overview": screenHost, "GPUs": screenHost, "Drives": screenHost, "Interfaces": screenNetwork, "Kernels": screenAssets,
 		"Inventory": screenHome, "Controls": screenHost,
-		"Activity": screenHome, "Attention": screenHome, "Network Activity": screenAccess, "Trust": screenHost, "Doctor": screenHost,
+		"Activity": screenHome, "Attention": screenHome, "Network Activity": screenNetwork, "VM Protections": screenAccess, "Doctor": screenHost,
 	}
 	for g, secs := range screenSections {
 		for i, s := range secs {
@@ -154,7 +154,7 @@ func TestInventorySection(t *testing.T) {
 		if !ok && l.Resource == "Projects" {
 			p.screen, p.section = screenHome, "Projects"
 		}
-		if g, sec := m.place(); g != p.screen || screenSections[g][sec].name != p.section {
+		if g, sec := m.place(); g != p.screen || (screenSections[g][sec].key != p.section && screenSections[g][sec].name != p.section) {
 			t.Errorf("%s opened %s/%s", l.Resource, screenNames[g], screenSections[g][sec].name)
 		}
 	}
@@ -163,5 +163,93 @@ func TestInventorySection(t *testing.T) {
 	m.gotoScreen(screenNetwork)
 	if m.gotoScreen(screenMachines); m.mode != modeList || m.listSec != listStopped {
 		t.Errorf("Machines came back on mode %v view %d", m.mode, m.listSec)
+	}
+}
+
+func TestNarrowNetworkSectionBarAndMouse(t *testing.T) {
+	m := testModel()
+	m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
+	for _, w := range []int{60, 72, 80, 120} {
+		m.w, m.h = w, 24
+		out := plainScreen(m)
+		row2 := strings.Split(out, "\n")[2]
+		if !strings.Contains(row2, "[Network Activity]") {
+			t.Errorf("width %d clipped active section: %q", w, row2)
+		}
+	}
+	// At 60 cols compact mode ("← [Network Activity]"), clicking ← steps back to Interfaces.
+	m.w, m.h = 60, 24
+	m.drawn = strings.Split(m.render(), "\n")
+	row2 := string(plainRow(m.drawn[2]))
+	arrow := strings.Index(row2, "←")
+	if arrow < 0 {
+		t.Fatalf("expected compact ← indicator at 60 cols: %q", row2)
+	}
+	if _, ok := m.clickSectionRow(textCells(row2[:arrow])); !ok {
+		t.Fatalf("click on compact ← was not handled")
+	}
+	if got := m.position(); got != "Network › Interfaces" {
+		t.Fatalf("after clicking ←: got %q, want Network › Interfaces", got)
+	}
+}
+
+func TestBreadcrumbsForSubPagesAndProjectNewVM(t *testing.T) {
+	m := testModel()
+	m.gotoSection(screenAssets, sectionIndex(screenAssets, "vaults"))
+	m.mode = modeVault
+	m.vaultName = "web"
+	if !m.inPage() || m.position() != "Assets › Vaults › web" {
+		t.Fatalf("vault breadcrumb: inPage=%v pos=%q", m.inPage(), m.position())
+	}
+	m.gotoSection(screenHome, sectionIndex(screenHome, "activity"))
+	m.actDetail = 1
+	if !m.inPage() || m.position() != "Home › Activity › Details" {
+		t.Fatalf("activity breadcrumb: inPage=%v pos=%q", m.inPage(), m.position())
+	}
+	m.actDetail = 0
+	m.gotoSection(screenHome, sectionIndex(screenHome, "projects"))
+	m.projectPath = "/p/app/scuro.json"
+	m.projectDetail = &app.ProjectResult{Name: "app", Path: m.projectPath}
+	if !m.inPage() || m.position() != "Home › Projects › app" {
+		t.Fatalf("project breadcrumb: inPage=%v pos=%q", m.inPage(), m.position())
+	}
+	m.openNewVM(m.projectPath, "app", modeView)
+	if !m.inPage() || m.position() != "Home › Projects › app › New VM" {
+		t.Fatalf("project New VM breadcrumb: inPage=%v pos=%q", m.inPage(), m.position())
+	}
+	press(m, "\x1b")
+	if m.mode != modeView || m.viewSec != viewProjects || m.projectPath != "/p/app/scuro.json" {
+		t.Fatalf("Esc from project New VM did not return to project: mode=%v sec=%v path=%q", m.mode, m.viewSec, m.projectPath)
+	}
+}
+
+func TestHostRefreshAndOverlayBlocksClicks(t *testing.T) {
+	m := testModel()
+	m.gotoSection(screenHost, sectionIndex(screenHost, "overview"))
+	if a := press(m, "r"); a == nil || a.Req.Op != opHost {
+		t.Fatalf("r on Host Overview did not refresh host: %+v", a)
+	}
+	m.gotoSection(screenMachines, sectionIndex(screenMachines, "all"))
+	m.w, m.h = 60, 20
+	m.say(strings.Repeat("long status message ", 8), false)
+	m.drawn = strings.Split(m.render(), "\n")
+	if m.overlayStart <= 3 {
+		t.Fatalf("expected overlayStart > 3 for multi-line status, got %d", m.overlayStart)
+	}
+	if !strings.Contains(string(plainRow(m.drawn[m.overlayStart])), "─") {
+		t.Fatalf("expected divider at overlayStart row %d: %q", m.overlayStart, m.drawn[m.overlayStart])
+	}
+	prevSel := m.sel
+	m.mouseKey(dashKey{code: keyClick, x: 5, y: m.overlayStart + 1})
+	if m.sel != prevSel {
+		t.Fatalf("click inside overlay changed selection from %d to %d", prevSel, m.sel)
+	}
+	m.mode = modeTypeConfirm
+	m.tc.question = "Remove image workbench permanently?"
+	m.tc.want = "workbench"
+	m.w, m.h = 40, 6
+	plainScreen(m)
+	if _, fits := m.typeLines(m.w); fits {
+		t.Fatalf("expected 40x6 to report fits=false for typeConfirm")
 	}
 }

@@ -571,9 +571,11 @@ func (m *dashModel) gotoKey(r rune) *app.DashAction {
 	return m.gotoScreen(int(r - '1'))
 }
 
-// section is one page of a screen: the mode that draws it and, for the two
-// modes that hold several lists, which list.
+// section is one page of a screen: a stable internal key independent of its
+// rendered label, the mode that draws it and, for the two modes that hold
+// several lists, which list.
 type section struct {
+	key  string
 	name string
 	mode dashMode
 	sub  int // netSec for modeNet, stSec for modeStorage
@@ -584,17 +586,17 @@ type section struct {
 // are views of one list and are drawn as a filter, not as tabs (see
 // machineFilterSegs).
 var screenSections = [numScreens][]section{
-	screenHome: {{"Inventory", modeInventory, 0}, {"Projects", modeView, viewProjects}, {"Attention", modeView, viewAttention},
-		{"Activity", modeMessages, 0}},
+	screenHome: {{"inventory", "Inventory", modeInventory, 0}, {"projects", "Projects", modeView, viewProjects}, {"attention", "Attention", modeView, viewAttention},
+		{"activity", "Activity", modeMessages, 0}},
 	// Active is running and paused VMs: each keeps its own state in the list.
-	screenMachines: {{"Active", modeList, listRunning}, {"All", modeList, listAll}, {"Stopped", modeList, listStopped}},
-	screenNetwork: {{"Routes", modeNet, secRoutes}, {"Host Access", modeNet, secHost}, {"Forwards", modeNet, secForwards}, {"Peers", modeNet, secPeers},
-		{"Interfaces", modeNet, secLinks}},
-	screenAssets: {{"Images", modeStorage, stImages}, {"Kernels", modeStorage, stKernels}, {"Vaults", modeStorage, stVaults}, {"Disks", modeStorage, stDisks}},
-	screenAccess: {{"VM Rules", modeView, viewVMRules}, {"Policy Files", modePolicies, 0}, {"Secrets", modeSecrets, 0}, {"Network Activity", modeView, viewNetActivity}},
-	screenHost: {{"Overview", modeHost, 0}, {"GPUs", modeStorage, stGPUs}, {"Drives", modeStorage, stDrives},
-		{"Trust", modeView, viewTrust}, {"Doctor", modeView, viewDoctor}, {"Controls", modeSettings, 1}},
-	screenSettings: {{"Dashboard", modeSettings, 0}},
+	screenMachines: {{"active", "Active", modeList, listRunning}, {"all", "All", modeList, listAll}, {"stopped", "Stopped", modeList, listStopped}},
+	screenNetwork: {{"routes", "Routes", modeNet, secRoutes}, {"host-access", "Host Access", modeNet, secHost}, {"forwards", "Forwards", modeNet, secForwards}, {"peers", "Peers", modeNet, secPeers},
+		{"interfaces", "Interfaces", modeNet, secLinks}, {"net-activity", "Network Activity", modeView, viewNetActivity}},
+	screenAssets: {{"images", "Images", modeStorage, stImages}, {"kernels", "Kernels", modeStorage, stKernels}, {"vaults", "Vaults", modeStorage, stVaults}, {"disks", "Disks", modeStorage, stDisks}},
+	screenAccess: {{"vm-rules", "VM Rules", modeView, viewVMRules}, {"policies", "Policy Files", modePolicies, 0}, {"secrets", "Secrets", modeSecrets, 0}, {"trust", "VM Protections", modeView, viewTrust}},
+	screenHost: {{"overview", "Overview", modeHost, 0}, {"gpus", "GPUs", modeStorage, stGPUs}, {"drives", "Drives", modeStorage, stDrives},
+		{"doctor", "Doctor", modeView, viewDoctor}, {"controls", "Controls", modeSettings, 1}},
+	screenSettings: {{"dashboard", "Dashboard", modeSettings, 0}},
 }
 
 // baseMode is the section-level mode a mode belongs to: a page opened from a

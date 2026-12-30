@@ -113,8 +113,9 @@ func TestHomeReportTimeAndFreshness(t *testing.T) {
 	m := homeModel(t)
 	clock := m.set.clock(m.rep.At)
 	out := plainScreen(m)
-	if !strings.Contains(out, "Report "+clock) || !strings.Contains(strings.Split(out, "\n")[0], clock) {
-		t.Fatalf("report time:\n%s", out)
+	rows := strings.Split(out, "\n")
+	if !strings.Contains(rows[0], clock) || strings.Contains(rows[2], "Report "+clock) {
+		t.Fatalf("report time should appear in row 1 without duplicating in row 3:\n%s", out)
 	}
 	// A failed refresh shows at once, above the older rows, on both sections.
 	m.result(dashResult{act: *reportAction(), resp: &helperipc.Response{}, err: errors.New("daemon down")})
