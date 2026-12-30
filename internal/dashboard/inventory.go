@@ -117,7 +117,10 @@ func (m *dashModel) inventoryScreen(w, room int) []string {
 		}
 		cells = append(cells, []tcell{{l.Resource, style}, {l.CountText(), style}, {l.Scope, term.AnsiDim}, {l.Detail, detail}})
 	}
-	var extra []string // the build notice and the parts not read, when there is room
+	var extra []string // the host limits summary, build notice, and parts not read, when there is room
+	if m.rep.Limits != nil {
+		extra = append(extra, m.fit([]seg{{" " + formatHostLimitsLine(m.rep.Limits), term.AnsiDim}}, w, false, ""))
+	}
 	extra = append(extra, m.fit([]seg{{" " + term.Clean(app.BuildNotice(m.rep)), term.AnsiDim}}, w, false, ""))
 	for _, miss := range m.rep.Missing {
 		extra = append(extra, m.fit([]seg{{" " + term.Clean(miss), term.AnsiYellow}}, w, false, ""))

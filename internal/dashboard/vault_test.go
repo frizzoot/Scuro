@@ -1,10 +1,13 @@
 package dashboard
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
+	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/vaultbackup"
 )
 
 func TestVaultDashboardDetailsAndBackup(t *testing.T) {
@@ -158,5 +161,190 @@ func TestQGoesBackFromVaultPage(t *testing.T) {
 	press(m, "q")
 	if !m.quit {
 		t.Fatal("q on a screen must quit")
+	}
+}
+
+func TestVaultUpgradeStatesAndStyledDetails(t *testing.T) {
+	m := storageModel()
+	m.w, m.h = 120, 24
+	m.mode = modeStorage
+	m.stSec = stVaults
+	m.stor.Vaults = []helperipc.VaultInfo{
+		{Name: "planned-vm", MiB: 2048, Mode: helperipc.VaultSealed, Upgrade: helperipc.VaultUpgradePlanned, UpgradeChanges: []string{"kernel", "image"}},
+		{Name: "ready-vm", MiB: 4096, Mode: helperipc.VaultSealed, Upgrade: helperipc.VaultUpgradeReady, UpgradeChanges: []string{"kernel"}},
+		{Name: "failed-vm", MiB: 1024, Mode: helperipc.VaultSealed, UpgradeError: "measured boot mismatch"},
+	}
+
+	m.stSel[stVaults] = 0
+	out := plainScreen(m)
+	for _, want := range []string{"Upgrade planned", "Ready for next boot", "Upgrade failed", "Upgrade planned (kernel, image). Press u again to apply"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Assets › Vaults missing %q:\n%s", want, out)
+		}
+	}
+
+	m.stSel[stVaults] = 1
+	out = plainScreen(m)
+	if !strings.Contains(out, "Upgrade ready (kernel). The next start uses the new boot.") || !strings.Contains(out, "If needed, press Enter then B to start the previous boot") {
+		t.Errorf("Ready vault detail note missing:\n%s", out)
+	}
+
+	// Read-only mode and busy/in-use vaults must not advertise unavailable keys.
+	m.readOnly = true
+	for i, forbidden := range []string{"Press u", "press Enter then B", "Press u"} {
+		m.stSel[stVaults] = i
+		if got := plainScreen(m); strings.Contains(got, forbidden) {
+			t.Errorf("read-only vault %d advertised %q:\n%s", i, forbidden, got)
+		}
+	}
+	m.readOnly = false
+	m.stor.Vaults[0].Busy = true
+	m.stSel[stVaults] = 0
+	if got := plainScreen(m); strings.Contains(got, "Press u") || !strings.Contains(got, "Wait for the current vault operation to finish") {
+		t.Errorf("busy planned vault guidance wrong:\n%s", got)
+	}
+	m.stor.Vaults[0].Busy = false
+
+	m.stSel[stVaults] = 2
+	out = plainScreen(m)
+	if !strings.Contains(out, "Upgrade failed: measured boot mismatch. Press u to plan again") {
+		t.Errorf("Failed vault detail note missing:\n%s", out)
+	}
+
+	// Vault details page wraps long manifest digests and upgrade errors at 60 and 80 cols without truncation.
+	digest := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789tail99"
+	errTail := "re-measure after stopping the VM and checking kernel-end-marker"
+	m.mode = modeVault
+	m.vaultName = "ready-vm"
+	m.vaultDetail = &helperipc.VaultInfo{
+		Name:           "ready-vm",
+		MiB:            4096,
+		Mode:           helperipc.VaultSealed,
+		Upgrade:        helperipc.VaultUpgradeReady,
+		UpgradeChanges: []string{"kernel"},
+		UpgradeError:   "measured boot policy mismatch detected during plan: " + errTail,
+		Boot:           &vaultbackup.Boot{Image: "debian", ManifestDigest: digest, Cmdline: "console=ttyS0"},
+	}
+	for _, width := range []int{60, 80} {
+		m.w, m.h = width, 40
+		det := plainScreen(m)
+		for _, want := range []string{"Vault: ready-vm", "Protection", "Encrypted", "tail99", "kernel-end-marker"} {
+			if !strings.Contains(det, want) {
+				t.Errorf("vaultScreen at %d cols truncated %q:\n%s", width, want, det)
+			}
+		}
+	}
+}
+
+func TestVaultVerifyResultModal(t *testing.T) {
+	m := storageModel()
+	m.w, m.h = 120, 30
+	m.mode = modeStorage
+	m.stSec = stVaults
+
+	verifyAct := app.DashAction{Local: true, Req: helperipc.Request{Op: opVaultVerify}, Argv: []string{"/tmp/bak.tar", "/home/alice/.secret/id.key"}, Done: "Verified the backup"}
+
+	// 1. Verified with Boot metadata.
+	m.result(dashResult{
+		act:  verifyAct,
+		resp: &helperipc.Response{Log: "Vault web, public recovery key fingerprint fp123", Vaults: []helperipc.VaultInfo{{Name: "web"}}},
+		vaultVerify: &vaultVerifyInfo{
+			Name:        "web",
+			MiB:         2048,
+			Fingerprint: "fp123",
+			Boot:        &vaultbackup.Boot{Image: "debian", ManifestDigest: "sha256:abc", Cmdline: "console=ttyS0"},
+		},
+	})
+	if m.mode != modeMenu || m.menu.title != "Backup verified" {
+		t.Fatalf("verify success modal: mode=%v title=%q", m.mode, m.menu.title)
+	}
+	out := plainScreen(m)
+	for _, want := range []string{"Backup verified", "Vault: web", "Size: 2048 MiB", "Recovery key: fp123", "Image: debian", "Manifest: sha256:abc", "Boot Options: console=ttyS0", "Guest unlock is not tested"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("verify success modal missing %q:\n%s", want, out)
+		}
+	}
+	// Dismissing returns to Assets.
+	press(m, "\r")
+	if m.mode != modeStorage {
+		t.Fatalf("dismissing verify modal: mode=%v, want modeStorage", m.mode)
+	}
+
+	// 2. Subsequent wrong-key failure must not leak prior success info.
+	m.result(dashResult{
+		act:  verifyAct,
+		resp: &helperipc.Response{},
+		err:  errors.New(vaultKeyMismatchPrefix + " otherfp"),
+	})
+	if m.mode != modeMenu || m.menu.title != "Verification failed" {
+		t.Fatalf("key mismatch modal: mode=%v title=%q", m.mode, m.menu.title)
+	}
+	out = plainScreen(m)
+	if !strings.Contains(out, "Wrong recovery key for this backup.") {
+		t.Errorf("key mismatch copy missing:\n%s", out)
+	}
+	if strings.Contains(out, "Vault: web") || strings.Contains(out, "fp123") {
+		t.Errorf("key mismatch modal leaked prior verified vault info:\n%s", out)
+	}
+	press(m, "\x1b")
+
+	// 3. Verified without Boot metadata (older archive).
+	m.result(dashResult{
+		act:         verifyAct,
+		resp:        &helperipc.Response{Vaults: []helperipc.VaultInfo{{Name: "legacy"}}},
+		vaultVerify: &vaultVerifyInfo{Name: "legacy", MiB: 512, Fingerprint: "fp999"},
+	})
+	out = plainScreen(m)
+	if !strings.Contains(out, "Vault: legacy") || strings.Contains(out, "Image:") {
+		t.Errorf("verify without Boot unexpected output:\n%s", out)
+	}
+	press(m, "\x1b")
+
+	// 4. Corruption / read error has distinct copy and no identity path leak.
+	m.result(dashResult{
+		act:  verifyAct,
+		resp: &helperipc.Response{},
+		err:  sanitizeVaultErr(errors.New("open /home/alice/.secret/id.key: permission denied"), "/home/alice/.secret/id.key"),
+	})
+	out = plainScreen(m)
+	if !strings.Contains(out, "Could not verify this backup.") || strings.Contains(out, "Wrong recovery key") {
+		t.Errorf("corruption/read error modal copy wrong:\n%s", out)
+	}
+	if strings.Contains(out, "/home/alice/.secret/id.key") {
+		t.Errorf("verification modal leaked private identity path:\n%s", out)
+	}
+	press(m, "\x1b")
+
+	// 5. Navigating away to Machines and opening a filter prompt must not be interrupted
+	// when verification completes; full details remain accessible in Activity.
+	m.mode = modeList
+	press(m, "/")
+	if m.mode != modeText {
+		t.Fatalf("expected filter prompt modeText, got %v", m.mode)
+	}
+	m.result(dashResult{
+		act:  verifyAct,
+		resp: &helperipc.Response{Log: "Vault web, public recovery key fingerprint fp123", Vaults: []helperipc.VaultInfo{{Name: "web"}}},
+		vaultVerify: &vaultVerifyInfo{
+			Name:        "web",
+			MiB:         2048,
+			Fingerprint: "fp123",
+			Boot:        &vaultbackup.Boot{Image: "debian", ManifestDigest: "sha256:abc", Cmdline: "console=ttyS0"},
+		},
+	})
+	if m.mode != modeText {
+		t.Fatalf("verify completion interrupted active filter prompt: mode=%v", m.mode)
+	}
+	// Open the recorded Activity entry and confirm the structured verification details are shown.
+	if len(m.msgs) == 0 {
+		t.Fatal("expected Activity entry for background vault verify")
+	}
+	m.mode = modeMessages
+	m.actDetail = m.msgs[len(m.msgs)-1].id
+	actOut := plainScreen(m)
+	for _, want := range []string{"Vault web", "2048 MiB", "fp123", "debian", "sha256:abc"} {
+		if !strings.Contains(actOut, want) {
+			t.Errorf("Activity entry missing verification detail %q:\n%s", want, actOut)
+		}
 	}
 }
