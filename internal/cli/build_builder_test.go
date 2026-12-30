@@ -255,6 +255,21 @@ func TestBuilderScriptsSyntaxAndSize(t *testing.T) {
 	}
 }
 
+func TestBuilderGuestOutputPrefix(t *testing.T) {
+	var buf bytes.Buffer
+	w, flush := builderGuestOutput(&buf)
+	for _, chunk := range []string{"hel", "lo\n\nworld", " line"} {
+		if _, err := io.WriteString(w, chunk); err != nil {
+			t.Fatalf("Write(%q): %v", chunk, err)
+		}
+	}
+	flush()
+	want := "    [vm] hello\n\n    [vm] world line\n"
+	if buf.String() != want {
+		t.Fatalf("prefixed output = %q, want %q", buf.String(), want)
+	}
+}
+
 func testBuilderResolved(t *testing.T) *imagebuild.Resolved {
 	t.Helper()
 	return &imagebuild.Resolved{
