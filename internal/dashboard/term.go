@@ -321,6 +321,9 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 		}
 		return nil
 	}
+	if m.mode == modeConfirm || m.mode == modeTypeConfirm || (m.overlayStart > 0 && row >= m.overlayStart) {
+		return nil
+	}
 	if m.mode == modeLaunch && !m.nv.review {
 		// The New VM form has blank and note lines between its items,
 		// which the list finder below would take for the end of the list.
@@ -336,9 +339,6 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 			return m.key(dashKey{code: keyEnter})
 		}
 		m.nv.sel = item
-		return nil
-	}
-	if m.mode == modeConfirm || m.mode == modeTypeConfirm || (m.overlayStart > 0 && row >= m.overlayStart) {
 		return nil
 	}
 	sel, top, bottom := selectionBlock(m.drawn)

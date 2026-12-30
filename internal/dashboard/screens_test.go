@@ -252,4 +252,15 @@ func TestHostRefreshAndOverlayBlocksClicks(t *testing.T) {
 	if _, fits := m.typeLines(m.w); fits {
 		t.Fatalf("expected 40x6 to report fits=false for typeConfirm")
 	}
+	// Clicking an overlay covering New VM's Create and Start button must not click through.
+	nv := newVMModel(t, "demo")
+	nv.w, nv.h = 60, 14
+	nv.say(strings.Repeat("long status message ", 8), false)
+	nv.drawn = strings.Split(nv.render(), "\n")
+	if nv.overlayStart <= 3 {
+		t.Fatalf("expected overlayStart > 3 on New VM, got %d", nv.overlayStart)
+	}
+	if a := nv.mouseKey(dashKey{code: keyClick, x: 10, y: nv.overlayStart + 1}); a != nil {
+		t.Fatalf("click on New VM status overlay triggered action: %+v", a)
+	}
 }

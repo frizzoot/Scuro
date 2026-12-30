@@ -52,10 +52,10 @@ rows fit the window and the cursor stands after the text.
 | --- | --- | --- |
 | `1` | Home | Inventory (one row per kind of resource), Projects, Attention, Activity (what this dashboard did and saw this session) |
 | `2` | Machines | the VM list, showing Active, All or Stopped |
-| `3` | Network | Routes, Host Access, Forwards, Peers, Interfaces |
+| `3` | Network | Routes, Host Access, Forwards, Peers, Interfaces, Network Activity |
 | `4` | Assets | Images, Kernels, Vaults, Disks |
-| `5` | Access | VM Rules, Policy Files, Secrets, Network Activity |
-| `6` | Host | Overview, GPUs, Drives, Trust, Doctor, and Controls. Press `!` to open Controls. |
+| `5` | Access | VM Rules, Policy Files, Secrets, VM Protections |
+| `6` | Host | Overview, GPUs, Drives, Doctor, and Controls. Press `!` to open Controls. |
 | `7` | Settings | Dashboard preferences |
 
 The **Machines** screen has one list with three filters (`Show ● Active ○ All ○ Stopped`).
@@ -685,7 +685,7 @@ In read-only mode, you can see the sections and vault details. You can verify a 
 
 ## Access screen
 
-`5` has four sections: **VM Rules**, **Policy Files**, **Secrets** and **Network Activity**.
+`5` has four sections: **VM Rules**, **Policy Files**, **Secrets** and **VM Protections**.
 
 ### VM Rules section
 
@@ -857,9 +857,9 @@ Unavailable typed metadata disables credential changes. There is no fallback
 that silently converts or overwrites a typed record. See [secrets](../../docs/secrets.md)
 for storage protection, format compatibility and CLI file/JSON import.
 
-### Network Activity section
+### Network Activity section (Network › Network Activity)
 
-The last section of Access shows what your running VMs did with sites outside, newest first:
+The last section of Network shows what your running VMs did with sites outside, newest first:
 when it was last seen, the VM, the destination, the result, how often, and the reason. The
 result is **Blocked** (by the policy, a limit or this host), **Failed** (allowed, and it did not
 work) or **Allowed** (a connection opened, which does not say what the site answered). Routes to
@@ -917,13 +917,12 @@ Left and Right switch between the sections of the Host screen:
 
 | Section | Rows | Columns |
 | --- | --- | --- |
-| Overview | the panels above | |
+| Overview | the panels above (`r` refreshes) | |
 | GPUs | graphics cards on the host | PCI address, model, PCIe link, id, IOMMU group, driver, state and a short note |
 | Drives | the host's physical drives (read-only) | name, size, type (NVMe, SSD, HDD, Removable) and model, under a line with the space left for images and disks |
-| Trust | every VM of the list | name, state, channel, TPM, end-to-end encryption, scratch, inspection, and the last attestation of this session |
 | Doctor | the checks of `scuro doctor` | group (Required, Image Builds, Optional), level (OK, Warning, Error) and the check |
 
-Trust shows each VM's protections as the VM reports them now: green when the protection holds,
+**VM Protections** (under Access) shows each VM's protections as the VM reports them now: green when the protection holds,
 yellow when it is off or not proven. ATTEST is `Not Checked` until `t` on the Machines screen
 attests the VM in this session. Doctor runs the same checks as `scuro doctor`, every 60 seconds
 while shown. Each check shows a corrective action. Run `scuro doctor` to see the commands.

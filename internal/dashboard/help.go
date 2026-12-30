@@ -535,6 +535,9 @@ var helpTopics = map[string][]helpEntry{
 		{"Forwards", "n", "New", "Forward a VM Port to This Machine"},
 		{"Forwards", "d", "Close", "Close the Selected Forward"},
 		{"Peers, Interfaces", "Enter", "Details", "The Selected Paired Host or Host Interface"},
+		{"Network Activity", "Enter", "Details", "What the Result Means, With the VM's Rules and Route. A Site Without a Rule Can Get a Read-Only One"},
+		{"Network Activity", "f", "Show", "All Activity, Blocked and Failed, One VM or One Destination"},
+		{"Network Activity", "r", "Refresh", "Read Again. Many Blocked Connections Are Expected"},
 	},
 	"Assets": {
 		{"Vaults", "Enter", "Details", "Protection, Usage and Recorded Boot"},
@@ -569,12 +572,10 @@ var helpTopics = map[string][]helpEntry{
 		{"Secrets", "e", "Change Value", "Replace the Stored Value"},
 		{"Secrets", "u", "Used By", "The VMs Whose Policies Name the Open Secret"},
 		{"Secrets", "d", "Remove", "Remove the Open Secret"},
-		{"Network Activity", "Enter", "Details", "What the Result Means, With the VM's Rules and Route. A Site Without a Rule Can Get a Read-Only One"},
-		{"Network Activity", "f", "Show", "All Activity, Blocked and Failed, One VM or One Destination"},
-		{"Network Activity", "r", "Refresh", "Read Again. Many Blocked Connections Are Expected"},
 	},
 	"Host": {
 		{"Overview", "↑↓, PgUp/PgDn", "Scroll", "Scroll When the Panels Do Not Fit"},
+		{"Overview", "r", "Refresh", "Read Host Hardware and VM Usage Again"},
 		{"GPUs", "t", "Take for VMs", "Hand the GPU to VMs. The Desktop Can Stop"},
 		{"GPUs", "g", "Give Back to Host", "Return the GPU to the Host"},
 		{"Controls", "Enter", "Review", "Review the Selected Action Before Confirming"},
