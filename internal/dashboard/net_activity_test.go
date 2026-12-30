@@ -35,7 +35,7 @@ func activityModel(t *testing.T) *dashModel {
 			{Host: "", Port: 80, Kind: "refused", Code: "name_not_allowed", Count: 1, LastSeen: at(99992), LastSeq: 37},
 			{Host: "later.example", Port: 443, Kind: "refused", Code: "from_the_future", Count: 1, LastSeen: at(99991), LastSeq: 36},
 		}}
-	act := m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
+	act := m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	m.result(dashResult{act: *act, resp: &helperipc.Response{}, det: vmDetails{
 		info: map[string]*helperipc.VMDetail{"web": m.info}, net: map[string]*helperipc.NetActivity{"web": a}}})
 	return m
@@ -234,7 +234,7 @@ func TestAllowReadOnly(t *testing.T) {
 	if m.mode == modeMenu {
 		t.Error("a late preview took the screen")
 	}
-	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
+	m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	old := preview()
 	m.busy = ""
 	preview()
@@ -259,7 +259,7 @@ func preview0(m *dashModel) *app.DashAction {
 func TestNetFiltersReplaceEachOther(t *testing.T) {
 	m := detailModel()
 	m.details = map[string]*helperipc.VMDetail{"web": m.info}
-	m.gotoSection(screenAccess, sectionIndex(screenAccess, "Network Activity"))
+	m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 	plainRender(m)
 	press(m, "f")
 	press(m, "\x1b[B\x1b[B\r") // Only This VM

@@ -32,28 +32,28 @@ func readInventory(be app.Backend, force bool) (*app.ReportData, error) {
 }
 
 // inventoryPlace is where each row of the summary leads: a screen and the
-// name of one of its sections.
+// stable key of one of its sections.
 var inventoryPlace = map[string]struct {
 	screen  int
 	section string
 }{
-	"Machines":      {screenMachines, "All"},
-	"Routes":        {screenNetwork, "Routes"},
-	"Host Access":   {screenNetwork, "Host Access"},
-	"Forwards":      {screenNetwork, "Forwards"},
-	"Images":        {screenAssets, "Images"},
-	"Policies":      {screenAccess, "Policy Files"},
-	"Secrets":       {screenAccess, "Secrets"},
-	"Vaults":        {screenAssets, "Vaults"},
-	"Disks":         {screenAssets, "Disks"},
-	"GPUs":          {screenHost, "GPUs"},
-	"Guest Kernels": {screenAssets, "Kernels"},
+	"Machines":      {screenMachines, "all"},
+	"Routes":        {screenNetwork, "routes"},
+	"Host Access":   {screenNetwork, "host-access"},
+	"Forwards":      {screenNetwork, "forwards"},
+	"Images":        {screenAssets, "images"},
+	"Policies":      {screenAccess, "policies"},
+	"Secrets":       {screenAccess, "secrets"},
+	"Vaults":        {screenAssets, "vaults"},
+	"Disks":         {screenAssets, "disks"},
+	"GPUs":          {screenHost, "gpus"},
+	"Guest Kernels": {screenAssets, "kernels"},
 }
 
-// sectionIndex finds a section of screen g by name (-1: none).
-func sectionIndex(g int, name string) int {
+// sectionIndex finds a section of screen g by stable key or label (-1: none).
+func sectionIndex(g int, id string) int {
 	for i, s := range screenSections[g] {
-		if s.name == name {
+		if s.key == id || s.name == id {
 			return i
 		}
 	}

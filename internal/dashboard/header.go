@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"scuro/internal/app"
@@ -65,6 +66,11 @@ func (m *dashModel) position() string {
 	}
 	switch m.headerMode() {
 	case modeLaunch:
+		if m.runBack == modeView && m.viewSec == viewProjects && m.projectPath != "" {
+			if name := m.openProjectName(); name != "" {
+				return p + " › " + term.Clean(name) + " › New VM"
+			}
+		}
 		p = screenNames[g] + " › New VM"
 	case modeVault:
 		p += " › " + term.Clean(m.vaultName)
@@ -78,8 +84,36 @@ func (m *dashModel) position() string {
 		if s, ok := m.pickedSecret(); ok {
 			p += " › " + term.Clean(s.Name)
 		}
+	case modeView:
+		if m.viewSec == viewProjects && m.projectPath != "" {
+			if name := m.openProjectName(); name != "" {
+				p += " › " + term.Clean(name)
+			}
+		}
+	case modeMessages:
+		if m.actDetail != 0 {
+			p += " › Details"
+		}
 	}
 	return p
+}
+
+// openProjectName returns the display name of the currently open project, if any.
+func (m *dashModel) openProjectName() string {
+	if m.projectDetail != nil && m.projectDetail.Name != "" {
+		return m.projectDetail.Name
+	}
+	for _, list := range [][]app.ProjectResult{m.projects, m.homeIndex, m.opened} {
+		for _, p := range list {
+			if p.Path == m.projectPath && p.Name != "" {
+				return p.Name
+			}
+		}
+	}
+	if m.projectPath != "" {
+		return filepath.Base(m.projectPath)
+	}
+	return ""
 }
 
 // The header is always three rows, so nothing jumps when you change screen:
@@ -262,14 +296,6 @@ func (m *dashModel) contextLine(w int) string {
 			}
 		}
 	case len(screenSections[g]) > 1:
-		for i, s := range screenSections[g] {
-			if i == cur {
-				left = append(left, seg{"[" + s.name + "]", term.AnsiBold + term.AnsiBrightCyan})
-			} else {
-				left = append(left, seg{" " + s.name + " ", term.AnsiDim + term.AnsiCyan})
-			}
-			left = append(left, seg{" ", ""})
-		}
 		right = append(m.sectionAge(), seg{m.sectionCount(), term.AnsiDim})
 		if g == screenHome && m.isHomeSection() {
 			// The project selection stays in view: it goes last to drop.
@@ -278,14 +304,13 @@ func (m *dashModel) contextLine(w int) string {
 				scope = append([]seg{{c, term.AnsiDim}, {" · ", term.AnsiDim}}, scope...)
 			}
 			right = append(m.sectionAge(), scope...)
-			if segWidth(left)+segWidth(right)+2 > w {
+			full := sectionTabsSegs(screenSections[g], cur, " ")
+			if 1+segWidth(full)+segWidth(right)+2 > w {
 				right = []seg{{m.scopeLabel(), term.AnsiBold + term.AnsiBrightCyan}}
 			}
-			if segWidth(left)+segWidth(right)+2 > w {
-				// Too narrow for every section name: the one showing is
-				// enough, and the selection is never what gives way.
-				left = []seg{{"[" + screenSections[g][cur].name + "]", term.AnsiBold + term.AnsiBrightCyan}, {" ", ""}}
-			}
+			left = m.sectionBarSegs(g, cur, w, right, true)
+		} else {
+			left = m.sectionBarSegs(g, cur, w, right, false)
 		}
 	default:
 		// A screen of one section: nothing to choose, just its count.
@@ -300,6 +325,57 @@ func (m *dashModel) contextLine(w int) string {
 	return m.padBetween(append([]seg{{strings.Repeat(" ", indent), ""}}, left...), right, w)
 }
 
+func sectionTabsSegs(secs []section, cur int, pad string) []seg {
+	var left []seg
+	for i, s := range secs {
+		if i == cur {
+			left = append(left, seg{"[" + s.name + "]", term.AnsiBold + term.AnsiBrightCyan})
+		} else {
+			left = append(left, seg{pad + s.name + pad, term.AnsiDim + term.AnsiCyan})
+		}
+		left = append(left, seg{" ", ""})
+	}
+	return left
+}
+
+// sectionBarSegs renders the section tabs for screen g, tightening spacing and
+// then falling back to a compact active-section bar ("← [Name] →") when the
+// terminal is too narrow to show every section label without clipping.
+func (m *dashModel) sectionBarSegs(g, cur, w int, reserve []seg, keepReserve bool) []seg {
+	secs := screenSections[g]
+	need := func(left []seg, withReserve bool) int {
+		n := 1 + segWidth(left)
+		if withReserve && len(reserve) > 0 {
+			n += segWidth(reserve) + 2
+		}
+		return n
+	}
+	for _, pad := range []string{" ", ""} {
+		cand := sectionTabsSegs(secs, cur, pad)
+		if need(cand, len(reserve) > 0) <= w {
+			return cand
+		}
+	}
+	if !keepReserve {
+		for _, pad := range []string{" ", ""} {
+			cand := sectionTabsSegs(secs, cur, pad)
+			if need(cand, false) <= w {
+				return cand
+			}
+		}
+	}
+	var compact []seg
+	if cur > 0 {
+		compact = append(compact, seg{"← ", term.AnsiDim + term.AnsiCyan})
+	}
+	compact = append(compact, seg{"[" + secs[cur].name + "]", term.AnsiBold + term.AnsiBrightCyan})
+	if cur < len(secs)-1 {
+		compact = append(compact, seg{" →", term.AnsiDim + term.AnsiCyan})
+	}
+	compact = append(compact, seg{" ", ""})
+	return compact
+}
+
 // headerMode is the mode the header describes: help shows where it was opened.
 func (m *dashModel) headerMode() dashMode {
 	if m.mode == modeHelp {
@@ -308,12 +384,17 @@ func (m *dashModel) headerMode() dashMode {
 	return m.mode
 }
 
-// inPage: a page opened from a list is showing (one VM, one policy ...), and
-// the row says where you are instead of listing the sections.
+// inPage: a page opened from a list is showing (one VM, one policy, New VM,
+// Vault details, open Project or Activity details), and the row says where you
+// are instead of listing the sections.
 func (m *dashModel) inPage() bool {
 	switch m.headerMode() {
-	case modeInfo, modeLogs, modePolicy, modeSecret:
+	case modeInfo, modeLogs, modePolicy, modeSecret, modeLaunch, modeVault:
 		return true
+	case modeView:
+		return m.viewSec == viewProjects && m.projectPath != ""
+	case modeMessages:
+		return m.actDetail != 0
 	}
 	return false
 }
@@ -344,7 +425,9 @@ func (m *dashModel) sectionCount() string {
 	case modeMessages:
 		return m.actCount()
 	case modeInventory:
-		if at := m.reportAt(); !at.IsZero() {
+		// Row 1 already shows Refreshed HH:MM:SS from reportAt() when it fits;
+		// only repeat the report time here when row 1 could not display it.
+		if at := m.reportAt(); !at.IsZero() && m.w < 50 {
 			return "Report " + m.set.clock(at)
 		}
 		return ""
