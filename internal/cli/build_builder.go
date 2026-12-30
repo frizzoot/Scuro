@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -309,7 +310,8 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 	}()
 	wasInterrupted := func() bool { mu.Lock(); defer mu.Unlock(); return interrupted }
 
-	builderStep(b.Log, "Starting isolated builder VM %s", name)
+	builderStep(b.Log, "[host] Starting isolated builder VM %s", name)
+	builderNote(b.Log, "Base image: debian · mirror-only egress · disposable vault")
 	req := ChangeRun("", string(policyText), "debian", nil).Req
 	req.Forget = true
 	resp, err := app.DaemonCall(req)
@@ -338,6 +340,8 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 	cleanup := func() {
 		cleanOnce.Do(func() {
 			cancel()
+			builderStep(b.Log, "[host] Removing disposable builder VM %s", name)
+			job.log = io.Discard
 			clean = job.remove()
 			if clean.Err == nil && job.vaultID == "" {
 				clean.Vault = "unknown"
@@ -354,8 +358,12 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 		if wasInterrupted() {
 			return errors.New("build interrupted")
 		}
-		builderStep(b.Log, "Installing packages for %s in %s", r.Spec.Name, name)
-		code, timedOut, err := builderExec(ctx, job, prepReq, guestOutput(stdout), guestOutput(stderr), ops.prepareTimeout)
+		builderStep(b.Log, "[vm] Installing packages for %s (%s) inside %s", r.Spec.Name, r.Spec.Release, name)
+		vmOut, flushOut := builderGuestOutput(stdout)
+		vmErr, flushErr := builderGuestOutput(stderr)
+		code, timedOut, err := builderExec(ctx, job, prepReq, vmOut, vmErr, ops.prepareTimeout)
+		flushOut()
+		flushErr()
 		if wasInterrupted() {
 			return errors.New("build interrupted")
 		}
@@ -369,11 +377,16 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 			return fmt.Errorf("builder prepare exited with status %d", code)
 		}
 
-		builderStep(b.Log, "Exporting and sanitizing the root filesystem")
+		builderStep(b.Log, "[vm -> host] Streaming root filesystem from %s", name)
 		exportBuilder := *b
 		exportBuilder.Root = stageRoot
 		exportBuilder.Agent = agentPath
 		exportBuilder.Helper = helperPath
+		if origStep := exportBuilder.Log.Step; origStep != nil {
+			exportBuilder.Log.Step = func(format string, a ...any) {
+				origStep("[host] "+format, a...)
+			}
+		}
 		exportCtx, cancelExport := context.WithTimeout(ctx, ops.exportTimeout)
 		defer cancelExport()
 		dir, err := ops.assemble(exportCtx, exportBuilder, r, func(ectx context.Context, w io.Writer) (error, error) {
@@ -417,6 +430,73 @@ func builderStep(l imagebuild.Logger, format string, a ...any) {
 	}
 }
 
+func builderNote(l imagebuild.Logger, format string, a ...any) {
+	if l.Note != nil {
+		l.Note(format, a...)
+	}
+}
+
+// builderGuestOutput prefixes each line emitted by the disposable builder VM
+// with "[vm]" after sanitizing terminal control sequences.
+func builderGuestOutput(w io.Writer) (io.Writer, func()) {
+	if w == nil {
+		return io.Discard, func() {}
+	}
+	prefixed := &prefixedLineWriter{
+		w:      w,
+		prefix: []byte(term.Paint(w, term.AnsiDim, "    [vm] ")),
+		atBOL:  true,
+	}
+	if term.IsTTY(w) {
+		return newConsoleFilter(prefixed), prefixed.Flush
+	}
+	return prefixed, prefixed.Flush
+}
+
+type prefixedLineWriter struct {
+	mu     sync.Mutex
+	w      io.Writer
+	prefix []byte
+	atBOL  bool
+}
+
+func (p *prefixedLineWriter) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	total := len(b)
+	for len(b) > 0 {
+		nl := bytes.IndexByte(b, '\n')
+		var chunk []byte
+		hasNL := nl >= 0
+		if hasNL {
+			chunk = b[:nl+1]
+			b = b[nl+1:]
+		} else {
+			chunk = b
+			b = nil
+		}
+		if p.atBOL && !(hasNL && len(chunk) == 1) {
+			if _, err := p.w.Write(p.prefix); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := p.w.Write(chunk); err != nil {
+			return 0, err
+		}
+		p.atBOL = hasNL
+	}
+	return total, nil
+}
+
+func (p *prefixedLineWriter) Flush() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.atBOL {
+		_, _ = p.w.Write([]byte{'\n'})
+		p.atBOL = true
+	}
+}
+
 func builderExec(ctx context.Context, job *tryJob, req *proto.ExecRequest, stdout, stderr io.Writer, timeout time.Duration) (int, bool, error) {
 	conn, err := dialExecInstance(app.DaemonSocket, job.name, req, job.instance)
 	if err != nil {
@@ -441,7 +521,9 @@ func builderExportRoot(ctx context.Context, job *tryJob, w io.Writer, stderr io.
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	code, timedOut, err := runExecSession(conn, nil, w, guestOutput(stderr), timeout)
+	vmErr, flushErr := builderGuestOutput(stderr)
+	code, timedOut, err := runExecSession(conn, nil, w, vmErr, timeout)
+	flushErr()
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err(), nil
