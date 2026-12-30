@@ -315,19 +315,29 @@ func Run(e Env) []Result {
 		add(Bad, "No nameserver in /etc/resolv.conf. The router needs DNS")
 	}
 
-	// Only building images needs these.
+	// Only building or importing images needs these.
 	group = ImageBuilds
-	// The Debian image needs debootstrap. mkosi builds only the optional
-	// images, and scuro build names it when one of those needs it.
-	missing, hints = e.missingTools("debootstrap", "mkfs.erofs", "veritysetup")
-	if len(missing) == 0 {
-		found := "debootstrap mkfs.erofs veritysetup"
+	// Portable builds (scuro build -backend builder) and scuro import-oci need
+	// mkfs.erofs with --tar support and veritysetup on the host.
+	missing, hints = e.missingTools("mkfs.erofs", "veritysetup")
+	if len(missing) > 0 {
+		addH(Warn, pkgList(hints), "Missing portable image build tools: %s (needed by scuro build and scuro import-oci)", strings.Join(missing, " "))
+	} else if erofsPath := e.find("mkfs.erofs"); e.trusted(erofsPath) != nil {
+		add(Warn, "mkfs.erofs at %s is not trusted: %v", erofsPath, e.trusted(erofsPath))
+	} else if e.Run != nil && !strings.Contains(e.Run(erofsPath, "--help"), "--tar") {
+		addH(Warn, e.hint("mkfs.erofs"), "mkfs.erofs does not support --tar (needed by portable scuro build and scuro import-oci; upgrade erofs-utils)")
+	} else {
+		add(OK, "image build tools: mkfs.erofs (--tar) veritysetup")
+	}
+	// Source Debian builds need debootstrap; mkosi is only for optional source builds.
+	if e.find("debootstrap") != "" {
+		found := "debootstrap"
 		if e.find("mkosi") != "" {
 			found += " mkosi"
 		}
-		add(OK, "image tools: %s", found)
+		add(OK, "source image tools: %s", found)
 	} else {
-		addH(Warn, pkgList(hints), "Missing image tools: %s", strings.Join(missing, " "))
+		addH(OK, e.hint("debootstrap"), "debootstrap is not installed (only needed for source Debian builds; portable scuro build uses the builder VM)")
 	}
 
 	// Only some VMs and features need these.

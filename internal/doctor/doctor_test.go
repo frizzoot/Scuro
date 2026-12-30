@@ -32,7 +32,12 @@ func fakeHost(t *testing.T) Env {
 	}
 	return Env{Root: root, ToolDirs: []string{tools}, Owner: uint32(os.Getuid()), Kernel: "6.1.0", PackageManager: "dnf", Arch: "amd64", PageSize: 4096,
 		Trusted: func(string) error { return nil }, // the parents of a temporary directory are not
-		Run:     func(string, ...string) string { return "QEMU emulator version 9.0.0" }}
+		Run: func(name string, args ...string) string {
+			if filepath.Base(name) == "mkfs.erofs" {
+				return "Usage: mkfs.erofs [OPTIONS] FILE SOURCE\n  --tar=f  generate EROFS from a tar stream\n"
+			}
+			return "QEMU emulator version 9.0.0"
+		}}
 }
 
 // addGPU gives the fake host a graphics card.
@@ -175,7 +180,7 @@ func TestMissingThings(t *testing.T) {
 		}
 	}
 	warn := msgs(rs, Warn)
-	for _, want := range []string{"No IOMMU groups", "debootstrap", "Install the packages: debootstrap veritysetup"} {
+	for _, want := range []string{"No IOMMU groups", "veritysetup", "Install the packages: veritysetup"} {
 		if !strings.Contains(warn, want) {
 			t.Errorf("missing warning %q in:\n%s", want, warn)
 		}
@@ -185,6 +190,32 @@ func TestMissingThings(t *testing.T) {
 	}
 	if Worst(rs) != Bad {
 		t.Error("worst level is not Bad")
+	}
+}
+
+func TestDoctorImageBuildTools(t *testing.T) {
+	// Clean package install: mkfs.erofs (--tar) and veritysetup present, no debootstrap/mkosi.
+	e := fakeHost(t)
+	os.Remove(filepath.Join(e.Root, "tools/debootstrap"))
+	os.Remove(filepath.Join(e.Root, "tools/mkosi"))
+	rs := Run(e)
+	if Worst(rs) != OK {
+		t.Fatalf("clean package install should have no warnings:\n%s", msgs(rs, Warn))
+	}
+	ok := msgs(rs, OK)
+	if !strings.Contains(ok, "image build tools: mkfs.erofs (--tar) veritysetup") || !strings.Contains(ok, "only needed for source Debian builds") {
+		t.Fatalf("unexpected image build tool messages:\n%s", ok)
+	}
+
+	// Older mkfs.erofs without --tar warns clearly.
+	e.Run = func(name string, args ...string) string {
+		if filepath.Base(name) == "mkfs.erofs" {
+			return "Usage: mkfs.erofs [OPTIONS] FILE SOURCE\n"
+		}
+		return "QEMU emulator version 9.0.0"
+	}
+	if w := msgs(Run(e), Warn); !strings.Contains(w, "does not support --tar") {
+		t.Fatalf("expected --tar warning, got:\n%s", w)
 	}
 }
 

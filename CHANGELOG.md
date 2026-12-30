@@ -2,8 +2,21 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- `scuro doctor` now separates portable image build prerequisites
+  (`mkfs.erofs --tar` and `veritysetup`) from source-only Debian build tools
+  (`debootstrap`) so package installs do not report a false missing-tool warning.
+
 - `scuro exec -max-bytes N` stops the session if guest stdout exceeds N bytes.
   Agent downloads with `scuro cp -max-mib` also bound incoming tar metadata.
+
+- Performance improvements across VM lifecycle, image building, and data
+  transfer: faster clean guest poweroff and exponential polling backoff,
+  helper-side kernel metadata caching for root-owned images, single-pass
+  streaming `roottar` output and uncompressed local vsock builder export,
+  non-blocking `OpList` with `SkipHealth` for internal probes, journal-less
+  ephemeral scratch formatting and batched `mkext4` writes, single ML-DSA-65
+  key expansion on router signing, in-memory kernel bundle verification, and
+  router/agent splice buffer and deadline tuning.
 
 - Added an offline [Git repository recipe](docs/recipes.md#4-test-or-patch-a-git-repository-offline)
   using `workbench`, `git archive`, `scuro try`, and host-side patch review, and

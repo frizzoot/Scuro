@@ -454,8 +454,7 @@ func TestBuilderFailureModesAndCleanup(t *testing.T) {
 	}{
 		{name: "prepare failed", prepareCode: 1, wantErr: "builder prepare exited with status 1", wantAssemble: false},
 		{name: "producer failed", exportCode: builderExitProducer, wantErr: "root producer: guest tar failed", wantAssemble: true},
-		{name: "compressor failed", exportCode: builderExitCompressor, wantErr: "root compressor: guest gzip failed", wantAssemble: true},
-		{name: "both failed", exportCode: builderExitBoth, wantErr: "root compressor: guest gzip failed", wantAssemble: true},
+		{name: "unexpected export exit", exportCode: 99, wantErr: "root producer: guest export exited with status 99", wantAssemble: true},
 		{name: "vault cleanup failed", exportCode: 0, vaultRmErr: "busy", wantErr: "cannot remove the vault", wantAssemble: true, wantHint: "scuro vault rm -id BLDVAULTAAAAAAAAAAAAAAAAAA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
