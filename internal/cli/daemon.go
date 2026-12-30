@@ -203,12 +203,13 @@ func daemonCmd(args []string, stderr io.Writer) int {
 	if *noInspect {
 		log.Warn("read-only egress is off (-no-inspect). VMs whose policy has read_only egress rules cannot reach those destinations")
 	}
+	transport := vsock.NewHost()
 	rt.DialVM = func(ctx context.Context, cid uint32) (net.Conn, error) {
 		timeout := 5 * time.Second
 		if dl, ok := ctx.Deadline(); ok {
 			timeout = time.Until(dl)
 		}
-		return vsock.Dial(cid, proto.ServicePort, timeout)
+		return transport.Dial(cid, proto.ServicePort, timeout)
 	}
 	if *peers {
 		if code := startPeers(rt, d, socketHelper(*helperSock), *peersDir, *peerSSHDir, log); code != 0 {
@@ -223,22 +224,16 @@ func daemonCmd(args []string, stderr io.Writer) int {
 	d.ShutdownInstance = rt.ShutdownInstance
 	rt.StillRunning = d.StillRunning
 	d.Stats = rt.Stats
-	l, err := vsock.Listen(vsock.CIDAny, proto.PortConnect)
+	l, err := transport.Listen(proto.PortConnect)
 	if err != nil {
 		log.Error("router: vsock listen failed", "err", err, "hint", vsockHint(err))
 		return 1
 	}
-	peer := func(c net.Conn) (uint32, bool) {
-		vc, ok := c.(*vsock.Conn)
-		if !ok {
-			return 0, false
-		}
-		return vc.PeerCID(), true
-	}
+	peer := transport.PeerCID
 	defer l.Close()
 	var el net.Listener
 	if d.ID != nil {
-		el, err = vsock.Listen(vsock.CIDAny, proto.PortControl)
+		el, err = transport.Listen(proto.PortControl)
 		if err != nil {
 			log.Error("router: vsock listen for enrollment failed", "err", err, "hint", vsockHint(err))
 			return 1

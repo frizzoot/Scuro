@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"scuro/internal/channelkey"
@@ -560,33 +558,9 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	}
 	defer vsockDev.Close()
 
-	cmd := &exec.Cmd{
-		Path:   argv[0],
-		Args:   argv,
-		Env:    []string{},
-		Dir:    r.runDir,
-		Stderr: stderr,
-		// The first extra file becomes descriptor 3, which is vm.VsockFD.
-		ExtraFiles: []*os.File{vsockDev},
-		SysProcAttr: &syscall.SysProcAttr{
-			Credential:  &syscall.Credential{Uid: uint32(uid), Gid: uint32(uid), Groups: []uint32{uint32(s.cfg.KVMGid)}},
-			Setsid:      true,
-			Pdeathsig:   syscall.SIGKILL,
-			UseCgroupFD: true,
-			CgroupFD:    int(cgf.Fd()),
-		},
-	}
-	if spec != nil {
-		// The launcher starts as root in new namespaces, builds QEMU's
-		// root, then drops to the VM uid itself before exec'ing QEMU.
-		spec.Argv = argv
-		var sc *exec.Cmd
-		if sc, err = sandbox.Command(spec); err != nil {
-			return info, err
-		}
-		cmd.Path, cmd.Args = sc.Path, sc.Args
-		cmd.SysProcAttr.Credential = nil
-		cmd.SysProcAttr.Cloneflags = sc.SysProcAttr.Cloneflags
+	cmd, err := s.qemuCommand(argv, r, uid, stderr, vsockDev, cgf, spec)
+	if err != nil {
+		return info, err
 	}
 	// Measuring or resealing a vault must not advance the host's image floor.
 	if !maintenance {

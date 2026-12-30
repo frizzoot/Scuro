@@ -72,11 +72,7 @@ func spaceOf(dir string) (Space, bool) {
 			if syscall.Stat(p, &fi) != nil {
 				return Space{}, false
 			}
-			block := st.Frsize
-			if block == 0 {
-				block = st.Bsize
-			}
-			return Space{Free: st.Bavail * uint64(block), ID: uint64(fi.Dev)}, true
+			return Space{Free: st.Bavail * blockSize(&st), ID: uint64(fi.Dev)}, true
 		}
 		if p == "/" || p == "." {
 			return Space{}, false
