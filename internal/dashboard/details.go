@@ -105,6 +105,12 @@ func (m *dashModel) vmBack() dashMode {
 }
 
 func (m *dashModel) stepDetailVM(delta int) *app.DashAction {
+	cur := m.detailVM()
+	if !m.selectVM(cur) {
+		m.mode = modeList
+		m.say(term.Clean(cur)+" is no longer in the list", false)
+		return nil
+	}
 	if len(m.vms) <= 1 {
 		return nil
 	}

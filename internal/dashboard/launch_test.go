@@ -492,11 +492,11 @@ func TestNewVMInternetNoneStaysOffline(t *testing.T) {
 		t.Errorf("Image Sources on a blank form: %q", v)
 	}
 	// The Internet row says what the policy reaches, and so does its menu.
-	if v, note, _ := m.nvValue(nvInternet); v != "Only package sources allowed" || !strings.Contains(note, "deb.debian.org") {
+	if v, note, _ := m.nvValue(nvInternet); v != "Package Sources Only" || !strings.Contains(note, "deb.debian.org") {
 		t.Errorf("Internet on a blank form: %q %q", v, note)
 	}
 	nvRow(m, nvInternet)
-	if got := m.menu.items[m.menu.sel].label; got != "Only package sources allowed" {
+	if got := m.menu.items[m.menu.sel].label; got != "Package Sources Only" {
 		t.Errorf("Internet menu opens on %q", got)
 	}
 	pick(t, m, "None")
@@ -521,7 +521,7 @@ func TestNewVMInternetNoneStaysOffline(t *testing.T) {
 			!slices.Equal(p.Network.Egress[0].Ports, []int{443}) {
 			t.Fatalf("%s: %+v", how, p.Network.Egress)
 		}
-		if v, _, _ := m.nvValue(nvInternet); v != "Only package sources allowed" {
+		if v, _, _ := m.nvValue(nvInternet); v != "Package Sources Only" {
 			t.Errorf("%s: Internet reads %q", how, v)
 		}
 		if v, _, _ := m.nvValue(nvSettings); v != "Valid" {
@@ -533,7 +533,7 @@ func TestNewVMInternetNoneStaysOffline(t *testing.T) {
 	nvRow(m, nvInternet)
 	pick(t, m, "None")
 	nvRow(m, nvInternet)
-	pick(t, m, "Only package sources allowed")
+	pick(t, m, "Package Sources Only")
 	sourcesOnly("Internet choice")
 	// Any website, read-only, reaches them already.
 	nvRow(m, nvInternet)

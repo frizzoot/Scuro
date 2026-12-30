@@ -137,7 +137,7 @@ Press Enter or `i` to open the details of the selected VM. The details have five
 - **Resources**: vCPUs, memory, scratch disk, vault and GPU.
 - **Logs**: the console log.
 
-Up and Down show the previous or next VM in the same section, so you can compare two VMs.
+`<` and `>` show the previous or next VM in the same section, so you can compare two VMs.
 
 <!-- keys: Machine Details -->
 | Where | Key | Action | What it does |

@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -121,32 +122,50 @@ func TestConfirmationRequiresRoomForTheWholeQuestion(t *testing.T) {
 }
 
 func TestActivityTargetsIncludeResourceKindAndNeverJumpToSameNameVM(t *testing.T) {
+	// Exercise actual Argv shapes produced by storage.go, actions.go, and vault.go.
 	m := testModel()
 	cases := []struct {
-		op     string
-		name   string
-		vaults []helperipc.VaultInfo
-		want   string
+		act  app.DashAction
+		resp *helperipc.Response
+		want string
 	}{
-		{helperipc.OpImageRemove, "workbench", nil, "Image workbench"},
-		{opImageSign, "web", nil, "Image web"},
-		{helperipc.OpVaultRemove, "web", nil, "Vault web"},
-		{opVaultVerify, "", []helperipc.VaultInfo{{Name: "web"}}, "Vault web"},
-		{opVaultKeygen, "", nil, "Vault recovery keys"},
-		{helperipc.OpDiskRemove, "web", nil, "Disk web"},
-		{opGPUHandoff, "0000:01:00.0", nil, "GPU 0000:01:00.0"},
+		{app.DashAction{Req: helperipc.Request{Op: helperipc.OpImageRemove, Name: "workbench"}}, &helperipc.Response{}, "Image workbench"},
+		{app.DashAction{Req: helperipc.Request{Op: opImageSign}, Argv: []string{"web"}}, &helperipc.Response{}, "Image web"},
+		{app.DashAction{Req: helperipc.Request{Op: opVaultBackup}, Argv: []string{"web", "/tmp/pub", "/tmp/bak"}}, &helperipc.Response{}, "Vault web"},
+		{app.DashAction{Req: helperipc.Request{Op: opVaultRestore}, Argv: []string{"web", "/tmp/bak", "/tmp/id"}}, &helperipc.Response{}, "Vault web"},
+		{app.DashAction{Req: helperipc.Request{Op: opVaultVerify}, Argv: []string{"/tmp/bak", "/tmp/id"}}, &helperipc.Response{Vaults: []helperipc.VaultInfo{{Name: "web"}}}, "Vault web"},
+		{app.DashAction{Req: helperipc.Request{Op: opVaultKeygen}, Argv: []string{"/tmp/id"}}, &helperipc.Response{}, "Vault recovery keys"},
+		{app.DashAction{Req: helperipc.Request{Op: helperipc.OpDiskRemove, Name: "web"}}, &helperipc.Response{}, "Disk web"},
+		{app.DashAction{Req: helperipc.Request{Op: opGPUHandoff}, Argv: []string{"start", "0000:01:00.0"}}, &helperipc.Response{}, "GPU 0000:01:00.0"},
 	}
 	for _, tc := range cases {
 		rec := message{}
-		m.actionTarget(&rec, &dashResult{
-			act:  app.DashAction{Req: helperipc.Request{Op: tc.op, Name: tc.name}},
-			resp: &helperipc.Response{Vaults: tc.vaults},
-		})
+		m.actionTarget(&rec, &dashResult{act: tc.act, resp: tc.resp})
 		if rec.target != tc.want {
-			t.Errorf("%s: target=%q, want %q", tc.op, rec.target, tc.want)
+			t.Errorf("%s: target=%q, want %q", tc.act.Req.Op, rec.target, tc.want)
 		}
 		if rec.vm != "" {
-			t.Errorf("%s: non-VM action set rec.vm=%q (would jump to unrelated same-name VM)", tc.op, rec.vm)
+			t.Errorf("%s: non-VM action set rec.vm=%q (would jump to unrelated same-name VM)", tc.act.Req.Op, rec.vm)
+		}
+	}
+
+	// Failed vault verification must scrub the private recovery identity path from error/Activity.
+	secretPath := "/tmp/private-vault-dir/my-recovery.key"
+	act := app.DashAction{Local: true, Req: helperipc.Request{Op: opVaultVerify}, Argv: []string{"/tmp/no-such-archive.tar", secretPath}}
+	resp, err := runVaultAction(act)
+	if err == nil {
+		t.Fatal("expected runVaultAction to fail on missing files")
+	}
+	if strings.Contains(err.Error(), secretPath) || strings.Contains(err.Error(), "my-recovery.key") {
+		t.Fatalf("vault error leaked recovery identity path: %q", err.Error())
+	}
+	m.result(dashResult{act: act, resp: resp, err: err})
+	if strings.Contains(m.status, "my-recovery.key") {
+		t.Fatalf("status leaked recovery identity path: %q", m.status)
+	}
+	for _, msg := range m.msgs {
+		if strings.Contains(fmt.Sprintf("%+v", msg), "my-recovery.key") {
+			t.Fatalf("Activity leaked recovery identity path: %+v", msg)
 		}
 	}
 }

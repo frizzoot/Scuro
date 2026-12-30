@@ -137,6 +137,22 @@ func TestDetailScrollAndExplicitVMSwitch(t *testing.T) {
 	if !strings.Contains(res, "Hostname") || !strings.Contains(res, "web.scuro") || !strings.Contains(res, "VSOCK CID") {
 		t.Fatalf("Resources labels:\n%s", res)
 	}
+	// Clicking "> Next VM" in the footer switches to the next VM, not the previous one.
+	m = testModel()
+	m.w, m.h = 120, 24
+	press(m, "\r")
+	click(m, m.h-1, "> Next VM")
+	if m.infoVM != "gpu" {
+		t.Fatalf("clicking > Next VM switched to %q, want gpu", m.infoVM)
+	}
+	// If the VM being viewed in Logs disappears, > returns to Machines instead of selecting another VM.
+	m = testModel()
+	press(m, "l")
+	m.vms = m.vms[1:] // remove "web"
+	press(m, ">")
+	if m.mode != modeList || !strings.Contains(m.status, "no longer in the list") {
+		t.Fatalf("> in Logs after VM vanished: mode=%v status=%q", m.mode, m.status)
+	}
 }
 
 func TestDetailQuestionsReturnToTheDetails(t *testing.T) {

@@ -230,14 +230,22 @@ func (m *dashModel) actionTarget(rec *message, r *dashResult) {
 	case strings.HasPrefix(req.Op, "dashboard-project") && strings.HasSuffix(req.Name, ".json"):
 		rec.target, rec.projects = "Project "+term.Clean(m.projectName(req.Name)), []string{req.Name}
 	case req.Op == helperipc.OpImageRemove, req.Op == opImageSign:
-		if req.Name != "" {
-			rec.target = "Image " + term.Clean(req.Name)
+		name := req.Name
+		if name == "" && len(r.act.Argv) > 0 {
+			name = r.act.Argv[0]
+		}
+		if name != "" {
+			rec.target = "Image " + term.Clean(name)
 		}
 	case req.Op == opImagePrune:
 		rec.target = "Images"
 	case req.Op == helperipc.OpVaultRemove, req.Op == helperipc.OpVaultUpgrade, req.Op == opVaultBackup, req.Op == opVaultRestore:
-		if req.Name != "" {
-			rec.target = "Vault " + term.Clean(req.Name)
+		name := req.Name
+		if name == "" && len(r.act.Argv) > 0 {
+			name = r.act.Argv[0]
+		}
+		if name != "" {
+			rec.target = "Vault " + term.Clean(name)
 		}
 	case req.Op == opVaultKeygen:
 		rec.target = "Vault recovery keys"
@@ -252,8 +260,12 @@ func (m *dashModel) actionTarget(rec *message, r *dashResult) {
 			rec.target = "Disk " + term.Clean(req.Name)
 		}
 	case req.Op == opGPUHandoff:
-		if req.Name != "" {
-			rec.target = "GPU " + term.Clean(req.Name)
+		addr := req.Name
+		if addr == "" && len(r.act.Argv) >= 2 {
+			addr = r.act.Argv[1]
+		}
+		if addr != "" {
+			rec.target = "GPU " + term.Clean(addr)
 		}
 	case req.Op == opFirewallEdit:
 		rec.target = "Host firewall"

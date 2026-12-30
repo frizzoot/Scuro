@@ -295,9 +295,10 @@ func (m *dashModel) pageKeys() []hk {
 		v, _ := app.VMOfName(m.vms, m.infoVM)
 		section := k(0, "←→ Section")
 		scroll := k(1, "↑↓ Scroll")
-		switchVM := ks(2, "< > Switch VM", "<> VM")
+		prevVM := ks(2, "< Prev VM", "< Prev")
+		nextVM := ks(2, "> Next VM", "> Next")
 		if m.infoSec != detOverview {
-			out := []hk{scroll, section, switchVM, k(2, "PgUp/PgDn Page")}
+			out := []hk{scroll, section, prevVM, nextVM, k(2, "PgUp/PgDn Page")}
 			if m.infoSec == detSecurity && !ro && canAttest(v) {
 				out = append(out, k(1, "t Attest"))
 			}
@@ -307,14 +308,14 @@ func (m *dashModel) pageKeys() []hk {
 			return append(out, k(1, "a Actions"), k(2, "m Activity"), k(0, "Esc Back"), help)
 		}
 		if ro {
-			return []hk{scroll, section, switchVM, k(1, "a Actions"), k(2, "m Activity"), k(0, "Esc Back"), help}
+			return []hk{scroll, section, prevVM, nextVM, k(1, "a Actions"), k(2, "m Activity"), k(0, "Esc Back"), help}
 		}
-		out := []hk{scroll, section, switchVM, k(1, "a Actions")}
+		out := []hk{scroll, section, prevVM, nextVM, k(1, "a Actions")}
 		out = append(out, vmKeys(2, 3, app.State(v))...)
 		out = appendVMSpecificKeys(append(out, k(4, "c Clone")), v)
 		return append(out, k(3, "m Activity"), k(0, "Esc Back"), help)
 	case modeLogs:
-		return []hk{k(1, "↑↓ Scroll"), k(2, "PgUp/PgDn Page"), k(2, "End Latest"), ks(2, "< > Switch VM", "<> VM"), k(0, "←→ Section"), k(0, "Esc Back"), help}
+		return []hk{k(1, "↑↓ Scroll"), k(2, "PgUp/PgDn Page"), k(2, "End Latest"), ks(2, "< Prev VM", "< Prev"), ks(2, "> Next VM", "> Next"), k(0, "←→ Section"), k(0, "Esc Back"), help}
 	case modeNet:
 		out := []hk{sel, k(0, "←→ Section")}
 		switch m.netSec {
