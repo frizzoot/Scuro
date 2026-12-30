@@ -229,6 +229,34 @@ func (m *dashModel) actionTarget(rec *message, r *dashResult) {
 		}
 	case strings.HasPrefix(req.Op, "dashboard-project") && strings.HasSuffix(req.Name, ".json"):
 		rec.target, rec.projects = "Project "+term.Clean(m.projectName(req.Name)), []string{req.Name}
+	case req.Op == helperipc.OpImageRemove, req.Op == opImageSign:
+		if req.Name != "" {
+			rec.target = "Image " + term.Clean(req.Name)
+		}
+	case req.Op == opImagePrune:
+		rec.target = "Images"
+	case req.Op == helperipc.OpVaultRemove, req.Op == helperipc.OpVaultUpgrade, req.Op == opVaultBackup, req.Op == opVaultRestore:
+		if req.Name != "" {
+			rec.target = "Vault " + term.Clean(req.Name)
+		}
+	case req.Op == opVaultKeygen:
+		rec.target = "Vault recovery keys"
+	case req.Op == opVaultVerify:
+		if answered && len(r.resp.Vaults) == 1 && r.resp.Vaults[0].Name != "" {
+			rec.target = "Vault " + term.Clean(r.resp.Vaults[0].Name)
+		} else {
+			rec.target = "Vault backup"
+		}
+	case req.Op == helperipc.OpDiskRemove:
+		if req.Name != "" {
+			rec.target = "Disk " + term.Clean(req.Name)
+		}
+	case req.Op == opGPUHandoff:
+		if req.Name != "" {
+			rec.target = "GPU " + term.Clean(req.Name)
+		}
+	case req.Op == opFirewallEdit:
+		rec.target = "Host firewall"
 	}
 	if p := r.act.Project; p != "" && !slices.Contains(rec.projects, p) {
 		rec.projects = append(rec.projects, p)

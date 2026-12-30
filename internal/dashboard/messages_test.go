@@ -119,3 +119,34 @@ func TestConfirmationRequiresRoomForTheWholeQuestion(t *testing.T) {
 		t.Fatalf("visible confirmation refused: %+v", a)
 	}
 }
+
+func TestActivityTargetsIncludeResourceKindAndNeverJumpToSameNameVM(t *testing.T) {
+	m := testModel()
+	cases := []struct {
+		op     string
+		name   string
+		vaults []helperipc.VaultInfo
+		want   string
+	}{
+		{helperipc.OpImageRemove, "workbench", nil, "Image workbench"},
+		{opImageSign, "web", nil, "Image web"},
+		{helperipc.OpVaultRemove, "web", nil, "Vault web"},
+		{opVaultVerify, "", []helperipc.VaultInfo{{Name: "web"}}, "Vault web"},
+		{opVaultKeygen, "", nil, "Vault recovery keys"},
+		{helperipc.OpDiskRemove, "web", nil, "Disk web"},
+		{opGPUHandoff, "0000:01:00.0", nil, "GPU 0000:01:00.0"},
+	}
+	for _, tc := range cases {
+		rec := message{}
+		m.actionTarget(&rec, &dashResult{
+			act:  app.DashAction{Req: helperipc.Request{Op: tc.op, Name: tc.name}},
+			resp: &helperipc.Response{Vaults: tc.vaults},
+		})
+		if rec.target != tc.want {
+			t.Errorf("%s: target=%q, want %q", tc.op, rec.target, tc.want)
+		}
+		if rec.vm != "" {
+			t.Errorf("%s: non-VM action set rec.vm=%q (would jump to unrelated same-name VM)", tc.op, rec.vm)
+		}
+	}
+}

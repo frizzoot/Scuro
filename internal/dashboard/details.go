@@ -104,48 +104,59 @@ func (m *dashModel) vmBack() dashMode {
 	return modeList
 }
 
+func (m *dashModel) stepDetailVM(delta int) *app.DashAction {
+	if len(m.vms) <= 1 {
+		return nil
+	}
+	prev := m.mode
+	m.mode = modeList
+	if delta < 0 {
+		m.key(dashKey{code: keyUp})
+	} else {
+		m.key(dashKey{code: keyDown})
+	}
+	m.infoTop = 0
+	if prev == modeLogs {
+		return m.gotoDetail(detLogs)
+	}
+	return m.openInfo()
+}
+
 func (m *dashModel) infoKey(k dashKey) *app.DashAction {
 	r := rune(0)
 	if k.code == keyRune {
 		r = k.r
 	}
-	paging := k.code == keyPgUp || k.code == keyPgDn || k.code == keyHome || k.code == keyEnd
+	page := max(m.h-8, 1)
 	switch {
-	case k.code == keyEsc || k.code == keyEnter || r == 'q' || r == 'i':
+	case k.code == keyEsc || r == 'q' || r == 'i':
 		m.mode = modeList
+	case k.code == keyEnter:
+		return nil
 	case k.code == keyLeft || r == '[':
 		return m.stepDetail(-1)
 	case k.code == keyRight || r == ']':
 		return m.stepDetail(1)
+	case r == '<':
+		return m.stepDetailVM(-1)
+	case r == '>':
+		return m.stepDetailVM(1)
 	case r == 'A' && m.infoSec == detReach:
 		m.pushBack()
 		m.showNetOnly(m.infoVM, "", false)
 		return m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
-	case paging && m.infoSec != detOverview:
-		// A section can be longer than the window: these keys scroll it.
-		page := max(m.h-8, 1)
-		switch k.code {
-		case keyPgUp:
-			m.infoTop = max(m.infoTop-page, 0)
-		case keyPgDn:
-			m.infoTop += page // clamped when drawn
-		case keyHome:
-			m.infoTop = 0
-		case keyEnd:
-			m.infoTop = 1 << 30
-		}
-	case k.code == keyUp || k.code == keyDown || paging || r == 'j' || r == 'k':
-		// Move to another VM without leaving the section.
-		m.mode = modeList
-		switch r {
-		case 'j':
-			k = dashKey{code: keyDown}
-		case 'k':
-			k = dashKey{code: keyUp}
-		}
-		m.key(k)
+	case k.code == keyUp || r == 'k':
+		m.infoTop = max(m.infoTop-1, 0)
+	case k.code == keyDown || r == 'j':
+		m.infoTop++
+	case k.code == keyPgUp:
+		m.infoTop = max(m.infoTop-page, 0)
+	case k.code == keyPgDn:
+		m.infoTop += page // clamped when drawn
+	case k.code == keyHome:
 		m.infoTop = 0
-		return m.openInfo()
+	case k.code == keyEnd:
+		m.infoTop = 1 << 30
 	default:
 		// Other keys act on this VM as in the list (stop, pause, ...), and a
 		// question they ask comes back here.
@@ -182,16 +193,18 @@ func (m *dashModel) logsKey(k dashKey) *app.DashAction {
 		r = k.r
 	}
 	switch {
-	case k.code == keyEsc || k.code == keyEnter || r == 'q' || r == 'l':
+	case k.code == keyEsc || r == 'q' || r == 'l':
 		m.mode = modeList
+	case k.code == keyEnter:
+		return nil
 	case k.code == keyLeft || r == '[':
 		return m.stepDetail(-1)
 	case k.code == keyRight || r == ']':
 		return m.stepDetail(1)
-	case r == 'A' && m.infoSec == detReach:
-		m.pushBack()
-		m.showNetOnly(m.infoVM, "", false)
-		return m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
+	case r == '<':
+		return m.stepDetailVM(-1)
+	case r == '>':
+		return m.stepDetailVM(1)
 	case k.code == keyUp || r == 'k':
 		m.logScroll(1)
 	case k.code == keyDown || r == 'j':
@@ -843,8 +856,8 @@ func (m *dashModel) resourcesPage(pg *detailPage, v helperipc.VMInfo, d *helperi
 	if v.Label != "" && v.Label != v.Name {
 		host.kv("Label", term.Clean(v.Label), "")
 	}
-	host.kv("Hostname", v.Name, "")
-	host.kv("Address", v.Name+".scuro", "")
+	host.kv("Name", v.Name, "")
+	host.kv("Hostname", v.Name+".scuro", "")
 	host.kv("Image", app.Dash(v.Image), term.AnsiCyan)
 	host.kv("Owner", app.Dash(v.Owner), "")
 	if !stopped {
@@ -859,7 +872,7 @@ func (m *dashModel) resourcesPage(pg *detailPage, v helperipc.VMInfo, d *helperi
 			host.list("GPU", v.GPUs, 1<<30, term.AnsiMagenta)
 		}
 		host.kv("Process", fmt.Sprintf("pid %d", v.PID), "")
-		host.kv("Address", fmt.Sprintf("cid %d", v.CID), "")
+		host.kv("VSOCK CID", fmt.Sprintf("cid %d", v.CID), "")
 	}
 
 	for _, x := range d.Volumes {
