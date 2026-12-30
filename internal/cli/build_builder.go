@@ -29,12 +29,8 @@ const (
 	builderPrepareTimeout = 30 * time.Minute
 	builderExportTimeout  = 30 * time.Minute
 
-	// Exit codes reported by builderExportScript so tar (producer) and gzip
-	// (compressor) failures are distinguished even when gzip writes a valid
-	// stream after tar fails.
-	builderExitProducer   = 41
-	builderExitCompressor = 42
-	builderExitBoth       = 43
+	// Exit code reported by builderExportScript when guest tar fails.
+	builderExitProducer = 41
 )
 
 const builderPrepareScript = `set -eu
@@ -460,10 +456,6 @@ func builderExportRoot(ctx context.Context, job *tryJob, w io.Writer, stderr io.
 		return nil, nil
 	case builderExitProducer:
 		return errors.New("guest tar failed"), nil
-	case builderExitCompressor:
-		return nil, errors.New("guest gzip failed")
-	case builderExitBoth:
-		return errors.New("guest tar failed"), errors.New("guest gzip failed")
 	default:
 		return fmt.Errorf("guest export exited with status %d", exitStatus(code)), nil
 	}

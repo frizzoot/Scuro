@@ -3,7 +3,6 @@ package cli
 import (
 	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -28,27 +27,23 @@ import (
 	"scuro/internal/roottar"
 )
 
-func builderTarGzFixture(t *testing.T) []byte {
+func builderTarFixture(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
+	tw := tar.NewWriter(&buf)
 	for _, dir := range []string{".", "etc", "usr", "usr/lib", "var", "var/lib", "var/lib/dpkg"} {
-		if err := tw.WriteHeader(&tar.Header{Name: dir, Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
+		if err := tw.WriteHeader(&tar.Header{Name: dir, Typeflag: tar.TypeDir, Mode: 0o755, Format: tar.FormatPAX}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	const status = "Package: curl\nStatus: install ok installed\nVersion: 8.14.1-2\nArchitecture: amd64\n"
-	if err := tw.WriteHeader(&tar.Header{Name: "var/lib/dpkg/status", Size: int64(len(status)), Mode: 0o644}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: "var/lib/dpkg/status", Size: int64(len(status)), Mode: 0o644, Format: tar.FormatPAX}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.WriteString(tw, status); err != nil {
 		t.Fatal(err)
 	}
 	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
@@ -194,7 +189,7 @@ func (d *fakeBuilderDaemon) serve(c net.Conn) {
 			_ = fw.WriteFrame(proto.ExecExit, proto.ExecStatus(prepCode))
 			return
 		}
-		// Export command: stream gzipped tar in chunks, then exit code.
+		// Export command: stream PAX tar in chunks, then exit code.
 		for off := 0; off < len(exportData); off += 1024 {
 			end := min(off+1024, len(exportData))
 			if err := fw.WriteFrame(proto.ExecStdout, exportData[off:end]); err != nil {
@@ -298,7 +293,7 @@ func testBuilderOps(t *testing.T, stateDir string, onAssemble func(context.Conte
 }
 
 func TestBuilderBuildEndToEnd(t *testing.T) {
-	fixture := builderTarGzFixture(t)
+	fixture := builderTarFixture(t)
 	for _, install := range []bool{true, false} {
 		name := "install"
 		if !install {
@@ -441,7 +436,7 @@ func TestBuilderPreflightBlocksBeforeVMStart(t *testing.T) {
 }
 
 func TestBuilderFailureModesAndCleanup(t *testing.T) {
-	fixture := builderTarGzFixture(t)
+	fixture := builderTarFixture(t)
 
 	for _, tc := range []struct {
 		name         string
@@ -454,8 +449,7 @@ func TestBuilderFailureModesAndCleanup(t *testing.T) {
 	}{
 		{name: "prepare failed", prepareCode: 1, wantErr: "builder prepare exited with status 1", wantAssemble: false},
 		{name: "producer failed", exportCode: builderExitProducer, wantErr: "root producer: guest tar failed", wantAssemble: true},
-		{name: "compressor failed", exportCode: builderExitCompressor, wantErr: "root compressor: guest gzip failed", wantAssemble: true},
-		{name: "both failed", exportCode: builderExitBoth, wantErr: "root compressor: guest gzip failed", wantAssemble: true},
+		{name: "unexpected export exit", exportCode: 99, wantErr: "root producer: guest export exited with status 99", wantAssemble: true},
 		{name: "vault cleanup failed", exportCode: 0, vaultRmErr: "busy", wantErr: "cannot remove the vault", wantAssemble: true, wantHint: "scuro vault rm -id BLDVAULTAAAAAAAAAAAAAAAAAA"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
