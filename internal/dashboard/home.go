@@ -447,15 +447,37 @@ type homeOrigin struct {
 	machSec bool
 	listSec int
 	vm      string
+	// Details page state when jumping from Machine Details (e.g. Reach → Activity).
+	inInfo   bool
+	infoVM   string
+	infoDef  string
+	infoInst string
+	infoSec  int
+	infoTop  int
+	// Previous Network Activity filters, restored on Back.
+	actVM      string
+	actDest    string
+	actStopped bool
+	actSel     int
 }
 
 const maxBack = 4
 
-// pushBack remembers the Home section showing before a jump.
+// pushBack remembers the screen or detail page showing before a jump.
 func (m *dashModel) pushBack() {
 	g, i := m.place()
-	o := homeOrigin{screen: g, sec: i, repSel: m.repSel, attnSel: m.viewSel[viewAttention], filter: m.filter, from: screenSections[g][i].name,
-		lastSec: m.lastSec, machSec: m.machSec, listSec: m.listSec}
+	from := screenSections[g][i].name
+	var infoDef, infoInst string
+	if m.mode == modeInfo {
+		from = term.Clean(m.infoVM) + " › " + detailNames[m.infoSec]
+		if v, ok := app.VMOfName(m.allVMs, m.infoVM); ok {
+			infoDef, infoInst = v.Definition, v.Instance
+		}
+	}
+	o := homeOrigin{screen: g, sec: i, repSel: m.repSel, attnSel: m.viewSel[viewAttention], filter: m.filter, from: from,
+		lastSec: m.lastSec, machSec: m.machSec, listSec: m.listSec,
+		inInfo: m.mode == modeInfo, infoVM: m.infoVM, infoDef: infoDef, infoInst: infoInst, infoSec: m.infoSec, infoTop: m.infoTop,
+		actVM: m.actVM, actDest: m.actDest, actStopped: m.actStopped, actSel: m.viewSel[viewNetActivity]}
 	if v, ok := m.selected(); ok {
 		o.vm = v.Name
 	}
@@ -468,12 +490,13 @@ func (m *dashModel) pushBack() {
 	}
 }
 
-// goBack returns to the section the last jump started from.
+// goBack returns to the section or detail page the last jump started from.
 func (m *dashModel) goBack() *app.DashAction {
 	n := len(m.backStack)
 	o := m.backStack[n-1]
 	m.backStack = m.backStack[:n-1]
 	m.lastSec, m.machSec, m.listSec = o.lastSec, o.machSec, o.listSec
+	m.actVM, m.actDest, m.actStopped, m.viewSel[viewNetActivity] = o.actVM, o.actDest, o.actStopped, o.actSel
 	m.restoreFilter(o)
 	if m.loaded {
 		m.setVMs(m.allVMs) // the view and filter as they were
@@ -483,6 +506,29 @@ func (m *dashModel) goBack() *app.DashAction {
 	}
 	a := m.gotoSection(o.screen, o.sec)
 	m.repSel, m.viewSel[viewAttention] = o.repSel, o.attnSel
+	if o.inInfo {
+		i := slices.IndexFunc(m.vms, func(v helperipc.VMInfo) bool { return v.Name == o.infoVM })
+		if i < 0 {
+			m.info = nil
+			m.say(term.Clean(o.infoVM)+" is no longer in the list", false)
+			return a
+		}
+		v := m.vms[i]
+		m.sel = i
+		if v.Definition != o.infoDef {
+			m.info = nil
+			m.say(term.Clean(o.infoVM)+" was replaced", false)
+			return a
+		}
+		if v.Instance != o.infoInst {
+			m.info = nil
+			m.say(term.Clean(o.infoVM)+" restarted or changed state", false)
+			return a
+		}
+		m.infoVM, m.infoSec, m.infoTop = o.infoVM, o.infoSec, o.infoTop
+		m.mode = modeInfo
+		return m.openInfo()
+	}
 	return a
 }
 

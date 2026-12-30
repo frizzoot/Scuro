@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -290,8 +291,64 @@ func TestLoosenedProtectionIsFlagged(t *testing.T) {
 	press(m, "\r")
 	pre := press(m, "a\r")
 	previewed(m, pre, helperipc.ApplyResult{Changes: []string{"~ boot.tpm off_insecure"}, Base: "s1"}, "")
-	if out := plainRender(m); !strings.Contains(out, "This turns off a protection") {
+	if out := plainRender(m); !strings.Contains(out, "Disables protection") {
 		t.Fatalf("review:\n%s", out)
+	}
+	// Structured roles: change lines stay neutral (never green), consequences are warned.
+	for i, text := range m.menu.info {
+		if strings.HasPrefix(text, "  ~ ") && m.menu.infoRoles[i] != infoPlain {
+			t.Errorf("change line %q got role %v, want infoPlain", text, m.menu.infoRoles[i])
+		}
+		if strings.HasPrefix(text, "Disables protection:") && m.menu.infoRoles[i] != infoWarn {
+			t.Errorf("consequence %q got role %v, want infoWarn", text, m.menu.infoRoles[i])
+		}
+	}
+}
+
+func TestMakeCopyAndEditAndPostEditReview(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m := polModel(t, polBase, polBase, true)
+	polVM(m, "web", "d1", "i1", true)
+	m.polFiles[0].Writable = false
+	m.polFiles[0].Dir = "/usr/share/scuro/policies"
+	press(m, "e")
+	if m.mode != modeMenu || m.menu.title != "Read-Only Policy File" {
+		t.Fatalf("expected Read-Only Policy File menu, got %v %q", m.mode, m.menu.title)
+	}
+	plainRender(m) // mark info lines seen before confirming
+	// Choose "Make Copy and Edit" (index 3).
+	writeAct := press(m, "\x1b[B\x1b[B\x1b[B\r")
+	if writeAct == nil || writeAct.Req.Op != opPolicyWrite || len(writeAct.Argv) != 3 || !m.polEditAfterWrite {
+		t.Fatalf("Make Copy and Edit action: %+v editAfter=%v", writeAct, m.polEditAfterWrite)
+	}
+	// A failed copy must never open the editor and must clear polEditAfterWrite.
+	if next := m.result(dashResult{act: *writeAct, err: errors.New("disk full")}); next != nil || m.polEditAfterWrite {
+		t.Fatalf("failed copy opened editor: %+v editAfter=%v", next, m.polEditAfterWrite)
+	}
+	// Exercise the actual runPolicyWrite writer on Make Copy and Edit.
+	m.polEditAfterWrite = true
+	writtenPath, err := runPolicyWrite(writeAct.Argv)
+	if err != nil {
+		t.Fatalf("runPolicyWrite(%v) failed: %v", writeAct.Argv, err)
+	}
+	editAct := m.result(dashResult{act: *writeAct, resp: &helperipc.Response{Log: writtenPath}})
+	if editAct == nil || editAct.Req.Op != opPolicyEdit || editAct.Argv[0] != writtenPath {
+		t.Fatalf("successful copy did not chain to editor: %+v", editAct)
+	}
+	// Unchanged editor exit must not prompt for apply.
+	scanUnchanged := m.result(dashResult{act: *editAct, resp: &helperipc.Response{Log: "unchanged"}})
+	if m.polEditedPath != "" || scanUnchanged == nil || scanUnchanged.Req.Op != opPolicyScan {
+		t.Fatalf("unchanged edit set polEditedPath=%q next=%+v", m.polEditedPath, scanUnchanged)
+	}
+	// Changed valid edit with unambiguous matching VM offers Review for this VM.
+	editAct.Argv = []string{m.polFiles[0].Path}
+	scanChanged := m.result(dashResult{act: *editAct, resp: &helperipc.Response{Log: "changed"}})
+	if m.polEditedPath != m.polFiles[0].Path {
+		t.Fatalf("changed edit did not record polEditedPath: %q", m.polEditedPath)
+	}
+	m.result(dashResult{act: *scanChanged, pol: m.polFiles, live: m.polLive})
+	if m.mode != modeMenu || m.menu.title != "Policy File Changed" || len(m.menu.items) != 2 || m.menu.items[1].label != "Review for this VM" {
+		t.Fatalf("expected Policy File Changed review prompt, got %v %q %+v", m.mode, m.menu.title, m.menu.items)
 	}
 }
 

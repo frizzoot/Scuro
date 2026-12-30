@@ -373,7 +373,14 @@ func (m *dashModel) showInMachines(name string, from dashMode) *app.DashAction {
 // with Back first and selected.
 func (m *dashModel) policyReview(p *polPrep) {
 	a := p.apply
-	info := m.reviewHead(p)
+	var info []infoLine
+	addMeta := func(s string) { info = append(info, infoLine{s, infoMeta}) }
+	addHead := func(s string) { info = append(info, infoLine{s, infoHeading}) }
+	addPlain := func(s string) { info = append(info, infoLine{s, infoPlain}) }
+	addWarn := func(s string) { info = append(info, infoLine{s, infoWarn}) }
+	for _, h := range m.reviewHead(p) {
+		addMeta(h)
+	}
 	when := "At the next start. The VM stays stopped"
 	switch {
 	case a.Live && len(a.Changes) == 0 && a.SavedDiffers:
@@ -381,7 +388,7 @@ func (m *dashModel) policyReview(p *polPrep) {
 	case a.Live:
 		when = "Now, and at the next start"
 	}
-	info = append(info, "Applies: "+when)
+	addMeta("Applies: " + when)
 	// The earlier Partial is named only while this preview still shows it:
 	// the same VM, run as the same instance, the same rules, and a saved
 	// policy that still differs. A preview that shows it saved clears it.
@@ -389,12 +396,12 @@ func (m *dashModel) policyReview(p *polPrep) {
 		same := pending.def == p.vm.def && pending.inst == p.vm.inst && bytes.Equal(pending.text, p.text)
 		switch {
 		case same && a.Live && a.SavedDiffers:
-			info = append(info, "Earlier result: Partial. The rules are active now and were not saved for the next start.")
+			addWarn("Earlier result: Partial. The rules are active now and were not saved for the next start.")
 		case same, pending.def != p.vm.def, pending.inst != p.vm.inst:
 			delete(m.polPending, p.vm.name)
 		}
 	}
-	info = append(info, "")
+	addPlain("")
 	action := "Apply Now"
 	if !a.Live {
 		action = "Save for Next Start"
@@ -402,53 +409,96 @@ func (m *dashModel) policyReview(p *polPrep) {
 	items := []menuItem{{label: "Back", note: "Change Nothing"}}
 	switch {
 	case len(a.Changes) == 0 && a.Live && a.SavedDiffers:
-		info = append(info, "Its saved policy for the next start differs, so a restart would restore other rules.")
-		info = append(info, savedChangeLines(a)...)
+		addWarn("Its saved policy for the next start differs, so a restart would restore other rules.")
+		info = append(info, savedChangeStyled(a)...)
 		items = append(items, menuItem{label: "Save for Next Start", note: "Save These Rules Without Changing the Live Ones"})
 	case len(a.Changes) == 0 && a.Live:
-		info = append(info, "Already matches this VM: the running VM uses these rules, and they are saved for its next start.")
+		addPlain("Already matches this VM: the running VM uses these rules, and they are saved for its next start.")
 	case len(a.Changes) == 0:
-		info = append(info, "Already matches this VM: the saved policy is the same.")
+		addPlain("Already matches this VM: the saved policy is the same.")
 	case len(a.Changes) == 1 && a.Changes[0] == "~ policy text, with the same settings":
-		info = append(info, "Only the text differs from the saved policy: its layout, or the image it names for new VMs. The VM's settings are the same.")
+		addPlain("Only the text differs from the saved policy: its layout, or the image it names for new VMs. The VM's settings are the same.")
 		items = append(items, menuItem{label: action, note: "Save This Text as the VM's Policy"})
 	default:
-		info = append(info, "Changes:")
+		addHead("Changes:")
 		for _, c := range a.Changes {
-			info = append(info, "  "+c)
+			addPlain("  " + c)
 		}
 		if live, err := policy.Parse([]byte(p.vm.text)); err == nil {
 			for _, x := range diffPolicies(live, p.pol) {
 				if x.Loose {
-					info = append(info, "This turns off a protection: "+x.Text)
+					addWarn("Disables protection: " + x.Text)
 				}
 			}
 		}
 		if a.Live {
-			info = append(info, "Connections that the new rules no longer allow are closed.")
+			addWarn("Connections that the new rules no longer allow are closed.")
 			if !slices.Equal(a.SavedChanges, a.Changes) {
-				info = append(info, savedChangeLines(a)...)
+				info = append(info, savedChangeStyled(a)...)
 			}
 			if !a.OnlyRemoves {
-				info = append(info, "This may add access. Read every change before applying.")
+				addWarn("May add access: read every change before applying.")
 			}
 		} else {
-			info = append(info, "Replaces the complete saved policy. The VM stays stopped, and keeps its image. A saved policy does not guarantee that the VM starts.")
+			addPlain("Replaces the complete saved policy. The VM stays stopped, and keeps its image. A saved policy does not guarantee that the VM starts.")
 		}
 		items = append(items, menuItem{label: action, note: "Exactly the Changes Shown"})
 	}
 	if rows := m.reviewRoutes(p); len(rows) > 0 {
-		info = append(info, "", "Routes of "+p.vm.name+", checked against the policies of the VMs at their other ends:")
-		info = append(info, rows...)
-		info = append(info, "Applying changes this VM only. The VMs at the other ends keep their policies.")
+		addPlain("")
+		addHead("Routes of " + p.vm.name + ", checked against the policies of the VMs at their other ends:")
+		for _, r := range rows {
+			addPlain(r)
+		}
+		addMeta("Applying changes this VM only. The VMs at the other ends keep their policies.")
 	}
-	m.askMenuInfo("Review Policy Change", info, items, 0, p.back, func(i int) *app.DashAction {
+	m.askMenuStyled("Review Policy Change", info, items, 0, p.back, func(i int) *app.DashAction {
 		if i == 0 {
 			return m.reviewBack(p)
 		}
 		return m.policyCommit(p)
 	})
 	m.menu.esc = func() *app.DashAction { return m.reviewBack(p) }
+}
+
+// offerEditedPolicyReview prompts to review a changed, valid policy file when
+// exactly one manageable VM matches its hostname.
+func (m *dashModel) offerEditedPolicyReview(path string) {
+	if m.readOnly || (m.mode != modePolicies && m.mode != modePolicy) {
+		return
+	}
+	idx := slices.IndexFunc(m.polFiles, func(f app.PolFile) bool { return f.Path == path })
+	if idx < 0 || m.polFiles[idx].Pol == nil {
+		return
+	}
+	f := m.polFiles[idx]
+	var matches []polTarget
+	for _, t := range m.polTargets() {
+		if t.name == f.Pol.Name {
+			matches = append(matches, t)
+		}
+	}
+	if len(matches) != 1 {
+		return
+	}
+	target := matches[0]
+	back := m.mode
+	info := []infoLine{
+		{"File: " + app.HomeShort(f.Path), infoMeta},
+		{"Matching VM: " + target.shown(), infoMeta},
+		{"", infoPlain},
+		{"The policy file changed. Changing a file does not update any VM until you review and apply it.", infoPlain},
+	}
+	items := []menuItem{
+		{label: "Done", note: "Keep the File Only"},
+		{label: "Review for this VM", note: "Preview Changes for " + target.shown()},
+	}
+	m.askMenuStyled("Policy File Changed", info, items, 0, back, func(i int) *app.DashAction {
+		if i == 1 {
+			return m.preparePolicy(f, target, back, false, 0)
+		}
+		return nil
+	})
 }
 
 // reviewRoutes checks the routes of the copy against the policies of the
@@ -628,6 +678,20 @@ func (m *dashModel) fileTaken(file, dir string) bool {
 
 // savedChangeLines are the changes an apply to a running VM makes to the
 // policy saved for its next start, as the daemon reported them.
+func savedChangeStyled(a *helperipc.ApplyResult) []infoLine {
+	if len(a.SavedChanges) == 0 {
+		return nil
+	}
+	out := []infoLine{{"Changes at the next start:", infoHeading}}
+	for _, c := range a.SavedChanges {
+		out = append(out, infoLine{"  " + term.Clean(c), infoPlain})
+	}
+	if !a.SavedOnlyRemoves {
+		out = append(out, infoLine{"May add access at the next start: read every change before saving.", infoWarn})
+	}
+	return out
+}
+
 func savedChangeLines(a *helperipc.ApplyResult) []string {
 	if len(a.SavedChanges) == 0 {
 		return nil

@@ -607,16 +607,27 @@ func (m *dashModel) readOnlyFile(f app.PolFile, back dashMode) *app.DashAction {
 	items := []menuItem{{label: "Back", note: "Change Nothing"}, {label: "View VM Rules", note: "What Each VM Can Do Now"}}
 	if f.Pol != nil && dir != "" {
 		info = append(info, "Personal copy: "+app.HomeShort(filepath.Join(dir, copyName)))
-		items = append(items, menuItem{label: "Make Personal Copy", note: "The Original Stays As It Is"})
+		items = append(items,
+			menuItem{label: "Make Personal Copy", note: "The Original Stays As It Is"},
+			menuItem{label: "Make Copy and Edit", note: "Copy to Personal Folder and Open in Editor"},
+		)
 	}
 	m.askMenuInfo("Read-Only Policy File", info, items, 0, back, func(i int) *app.DashAction {
-		switch {
-		case i == 1:
+		switch i {
+		case 1:
 			return m.openVMRules("")
-		case i == 2:
+		case 2:
 			if !m.mayChange() {
 				return nil
 			}
+			m.polEditAfterWrite = false
+			return m.start(&app.DashAction{Req: helperipc.Request{Op: opPolicyWrite}, Argv: []string{copyName, string(f.Text), dir},
+				Busy: "copying " + term.Clean(f.File), Done: "Copied " + term.Clean(f.File) + " to", Local: true})
+		case 3:
+			if !m.mayChange() {
+				return nil
+			}
+			m.polEditAfterWrite = true
 			return m.start(&app.DashAction{Req: helperipc.Request{Op: opPolicyWrite}, Argv: []string{copyName, string(f.Text), dir},
 				Busy: "copying " + term.Clean(f.File), Done: "Copied " + term.Clean(f.File) + " to", Local: true})
 		}

@@ -180,6 +180,13 @@ func (m *dashModel) pageKeys() []hk {
 	case modeText:
 		return []hk{k(0, "Enter Continue"), k(0, "Esc Cancel")}
 	case modeMenu:
+		if m.menu.infoPage > 0 {
+			more := k(1, "PgUp/PgDn Scroll")
+			if !m.menu.infoSeen {
+				more = k(0, "PgDn Read more")
+			}
+			return []hk{more, k(0, "↑↓ Choose"), k(1, "Enter Select"), k(0, "Esc Back")}
+		}
 		return []hk{k(1, "↑↓ Select"), k(0, "Enter Choose"), k(0, "Esc Cancel")}
 	case modeStorage:
 		if m.stSec == stVaults {
@@ -258,7 +265,11 @@ func (m *dashModel) pageKeys() []hk {
 			return append(keys, ks(1, "o Show Routes", "o Routes"), k(3, "r Refresh"), tab, help, quit)
 		}
 		if m.viewSec == viewNetActivity {
-			return []hk{sel, sec, k(0, "Enter Details"), k(1, "f Show"), k(2, "r Refresh"), tab, help, quit}
+			keys := []hk{sel, sec, k(0, "Enter Details"), k(1, "f Show")}
+			if m.netFilterNote() != "" {
+				keys = append(keys, k(0, "x Clear"))
+			}
+			return append(keys, k(2, "r Refresh"), tab, help, quit)
 		}
 		return []hk{sel, sec, k(1, "r Refresh"), tab, help, quit}
 	case modeHost:
@@ -293,7 +304,7 @@ func (m *dashModel) pageKeys() []hk {
 				out = append(out, k(1, "t Attest"))
 			}
 			if m.infoSec == detReach {
-				out = append(out, k(2, "v VM Rules"))
+				out = append(out, k(2, "v VM Rules"), k(1, "A Net Activity"))
 			}
 			return append(out, k(1, "a Actions"), k(2, "m Activity"), k(0, "Esc Back"), help)
 		}
@@ -505,6 +516,7 @@ var helpTopics = map[string][]helpEntry{
 		{"View", "PgUp/PgDn, Home/End", "Scroll", "Scroll a Section Longer Than the Window"},
 		{"View", "End", "Latest", "Newest Console Output (Logs)"},
 		{"Manage", "a", "Actions", "Menu of Everything That Fits This VM"},
+		{"Reach", "A", "Net Activity", "Open Network Activity Filtered to This VM"},
 		{"Connect", "o", "Open Terminal", "Log In Over SSH in This Terminal. A Stopped VM Starts First"},
 	}, helpMachineActions()...), []helpEntry{
 		{"Manage", "c", "Clone", "Same Image and Policy, New Empty Storage"},
@@ -536,7 +548,8 @@ var helpTopics = map[string][]helpEntry{
 		{"Forwards", "d", "Close", "Close the Selected Forward"},
 		{"Peers, Interfaces", "Enter", "Details", "The Selected Paired Host or Host Interface"},
 		{"Network Activity", "Enter", "Details", "What the Result Means, With the VM's Rules and Route. A Site Without a Rule Can Get a Read-Only One"},
-		{"Network Activity", "f", "Show", "All Activity, Blocked and Failed, One VM or One Destination"},
+		{"Network Activity", "f", "Show", "Combine Filters: Blocked and Failed, One VM, or One Destination"},
+		{"Network Activity", "x", "Clear", "Clear Active Network Activity Filters"},
 		{"Network Activity", "r", "Refresh", "Read Again. Many Blocked Connections Are Expected"},
 	},
 	"Assets": {

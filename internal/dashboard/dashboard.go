@@ -275,14 +275,17 @@ type dashModel struct {
 	routeVM   string // Routes shows only this VM's routes, when set
 	// Network Activity shows only this VM's rows, this destination's, or what
 	// was blocked or failed, when set.
-	actVM, actDest string
-	actStopped     bool
-	allowSeq       int // names the newest preview of a read-only rule
-	fw             *firewall.Settings
-	fwErr          error
-	peers          []peer.Peer
-	peersLoaded    bool
-	peersErr       error
+	actVM, actDest    string
+	actStopped        bool
+	allowSeq          int    // names the newest preview of a read-only rule
+	allowRow          netRow // event whose Allow Read-Only preview is open
+	polEditedPath     string // path changed by $EDITOR, to offer Review for unambiguous VM
+	polEditAfterWrite bool   // open newly copied personal policy in $EDITOR when opPolicyWrite succeeds
+	fw                *firewall.Settings
+	fwErr             error
+	peers             []peer.Peer
+	peersLoaded       bool
+	peersErr          error
 
 	stor        *app.StorageData
 	stLoaded    bool
@@ -971,6 +974,8 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		}
 	case opPolicyWrite:
 		m.busy = ""
+		editAfter := m.polEditAfterWrite
+		m.polEditAfterWrite = false
 		if r.err != nil {
 			m.say(term.Clean(r.err.Error()), true)
 			return nil
@@ -980,6 +985,11 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			m.mode = modePolicies // VM Rules stays: Policy Files selects the file when opened
 		}
 		m.sayResult(r.act.Done+" "+app.HomeShort(r.resp.Log), false)
+		if editAfter && r.resp.Log != "" {
+			name := filepath.Base(r.resp.Log)
+			return &app.DashAction{Req: helperipc.Request{Op: opPolicyEdit}, Argv: []string{r.resp.Log}, Local: true,
+				Busy: "editing " + name, Done: "Saved " + name}
+		}
 		return &app.DashAction{Req: helperipc.Request{Op: opPolicyScan}, Local: true}
 	case opForwards:
 		m.fwds, m.fwdErr = r.fwds, ""
@@ -1130,6 +1140,11 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			m.nvImageDefaults()
 		} else {
 			m.nvRefreshAuto()
+		}
+		if m.polEditedPath != "" {
+			edited := m.polEditedPath
+			m.polEditedPath = ""
+			m.offerEditedPolicyReview(edited)
 		}
 		if c := m.polChooseFor; c != nil {
 			m.polChooseFor = nil
@@ -1359,6 +1374,9 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			return m.viewAction(viewProjects)
 		}
 	case opPolicyEdit, helperipc.OpApply, helperipc.OpAllowRead:
+		if r.act.Req.Op == opPolicyEdit && r.err == nil && r.resp.Log != "unchanged" && len(r.act.Argv) > 0 {
+			m.polEditedPath = r.act.Argv[0]
+		}
 		// The files and the VMs' policies as they are now, and the checks of
 		// the projects the VM is in.
 		var recheck []string
