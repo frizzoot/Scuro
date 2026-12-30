@@ -261,7 +261,9 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 					}
 					send(dashResult{act: a, resp: &helperipc.Response{}, rep: rep, err: err, projects: projects, projectIssues: issues})
 				case opHost:
-					send(dashResult{act: a, resp: &helperipc.Response{}, host: readHost(a.Argv, !a.Poll)})
+					h := readHost(a.Argv, !a.Poll)
+					h.Limits, h.LimitsErr = readHostLimits(be)
+					send(dashResult{act: a, resp: &helperipc.Response{}, host: h})
 				case opForwards:
 					// The re-read after a forward opens or stops is marked local.
 					f, err := app.ListForwards()
@@ -273,9 +275,12 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 					send(dashResult{act: a, resp: &helperipc.Response{}, err: runImageSign(a.Argv[0])})
 				case opImagePrune:
 					send(dashResult{act: a, resp: &helperipc.Response{}, err: pruneImages(be, a.Argv)})
-				case opVaultKeygen, opVaultBackup, opVaultVerify, opVaultRestore:
+				case opVaultKeygen, opVaultBackup, opVaultRestore:
 					resp, err := runVaultAction(a)
 					send(dashResult{act: a, resp: resp, err: err})
+				case opVaultVerify:
+					resp, info, err := runVaultVerifyAction(a)
+					send(dashResult{act: a, resp: resp, vaultVerify: info, err: err})
 				default:
 					send(dashResult{act: a, resp: &helperipc.Response{}, err: errors.New("Unknown operation")})
 				}

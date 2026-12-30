@@ -13,6 +13,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/term"
+	"scuro/internal/vaultbackup"
 )
 
 const (
@@ -21,6 +22,61 @@ const (
 	opVaultVerify  = "dashboard-vault-verify"
 	opVaultRestore = "dashboard-vault-restore"
 )
+
+// vaultKeyMismatchPrefix matches internal/vaultbackup/recovery.go so the
+// verification modal can distinguish a wrong recovery key from corruption or
+// unreadable files.
+const vaultKeyMismatchPrefix = "vault backup: this backup was made for the public recovery key with fingerprint"
+
+type vaultVerifyInfo struct {
+	Name        string
+	MiB         int
+	Fingerprint string
+	Boot        *vaultbackup.Boot
+}
+
+// vaultProtectionCell formats the PROTECTION column in Assets › Vaults,
+// surfacing upgrade state alongside encryption status.
+func vaultProtectionCell(v helperipc.VaultInfo) (string, string) {
+	switch {
+	case v.Error != "":
+		return "Unreadable", term.AnsiRed
+	case v.UpgradeError != "":
+		return "Upgrade failed", term.AnsiRed
+	case v.Upgrade == helperipc.VaultUpgradeReady:
+		return "Ready for next boot", term.AnsiGreen
+	case v.Upgrade == helperipc.VaultUpgradePlanned:
+		return "Upgrade planned", term.AnsiYellow
+	case v.Mode == helperipc.VaultSealed:
+		return "Encrypted", term.AnsiGreen
+	default:
+		return "Not encrypted", term.AnsiYellow
+	}
+}
+
+// vaultUpgradeNote returns a plain-language detail line for the selected vault
+// when it has an error or an active upgrade state.
+func vaultUpgradeNote(v helperipc.VaultInfo) (string, bool) {
+	switch {
+	case v.Error != "":
+		return "Problem: " + term.Clean(v.Error), true
+	case v.UpgradeError != "":
+		return "Upgrade failed: " + term.Clean(v.UpgradeError) + ". Press u to plan again", true
+	case v.Upgrade == helperipc.VaultUpgradeReady:
+		changes := term.Clean(strings.Join(v.UpgradeChanges, ", "))
+		if changes != "" {
+			return "Ready for next boot (" + changes + "). Press Enter then B to start the previous boot once", false
+		}
+		return "Ready for next boot. Press Enter then B to start the previous boot once", false
+	case v.Upgrade == helperipc.VaultUpgradePlanned:
+		changes := term.Clean(strings.Join(v.UpgradeChanges, ", "))
+		if changes != "" {
+			return "Upgrade planned (" + changes + "). Press u again to apply", true
+		}
+		return "Upgrade planned. Press u again to apply", true
+	}
+	return "", false
+}
 
 func (m *dashModel) selectedVault() (helperipc.VaultInfo, bool) {
 	if m.stor == nil || m.stSec != stVaults || len(m.stor.Vaults) == 0 {
@@ -106,12 +162,91 @@ func (m *dashModel) vaultScreen(w, room int) []string {
 		var b bytes.Buffer
 		app.WriteVaultDetails(&b, *m.vaultDetail)
 		for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
-			p.text(line, "")
+			p.lines = append(p.lines, m.vaultDetailLine(line, w))
 		}
 		p.gap()
 		p.text("A backup keeps the encrypted data and the matching TPM state. Store its private recovery key separately. Keep the original boot images and volumes.", term.AnsiDim)
 	}
 	return m.pageWindow(p.lines, room, w, &m.vaultTop)
+}
+
+func (m *dashModel) vaultDetailLine(line string, w int) string {
+	idx := strings.Index(line, "  ")
+	if idx <= 0 {
+		return m.fit([]seg{{" " + line, ""}}, w, false, "")
+	}
+	label := line[:idx]
+	rest := line[idx:]
+	val := strings.TrimSpace(rest)
+	pad := rest[:len(rest)-len(val)]
+	style := ""
+	switch label {
+	case "Name":
+		style = term.AnsiBold
+	case "Protection":
+		if val == "Encrypted" {
+			style = term.AnsiGreen
+		} else {
+			style = term.AnsiYellow
+		}
+	case "Unlock":
+		style = term.AnsiYellow
+	case "Problem", "Upgrade Problem":
+		style = term.AnsiRed
+	case "Upgrade":
+		if strings.HasPrefix(val, "Ready") {
+			style = term.AnsiGreen
+		} else {
+			style = term.AnsiYellow
+		}
+	}
+	return m.fit([]seg{{" " + label + pad, term.AnsiDim}, {val, style}}, w, false, "")
+}
+
+func (m *dashModel) showVaultVerifyResult(info *vaultVerifyInfo, err error) {
+	back := m.mode
+	if back != modeStorage && back != modeVault {
+		back = modeStorage
+	}
+	if err != nil {
+		msg := term.Clean(err.Error())
+		var lines []infoLine
+		if strings.Contains(msg, vaultKeyMismatchPrefix) {
+			lines = []infoLine{
+				{text: "Wrong recovery key for this backup.", role: infoWarn},
+				{text: msg, role: infoPlain},
+				{},
+				{text: "No vault data was changed. Check that the private identity matches the public recovery key used to create this backup.", role: infoPlain},
+			}
+		} else {
+			lines = []infoLine{
+				{text: "Could not verify this backup.", role: infoWarn},
+				{text: msg, role: infoPlain},
+				{},
+				{text: "The backup file may be missing, unreadable, or modified. No vault data was changed.", role: infoPlain},
+			}
+		}
+		m.askMenuStyled("Verification failed", lines, []menuItem{{label: "Close"}}, 0, back, func(int) *app.DashAction { return nil })
+		return
+	}
+	var lines []infoLine
+	if info != nil {
+		lines = append(lines,
+			infoLine{text: "Vault: " + term.Clean(info.Name), role: infoPlain},
+			infoLine{text: fmt.Sprintf("Size: %d MiB", info.MiB), role: infoPlain},
+			infoLine{text: "Recovery key: " + term.Clean(info.Fingerprint), role: infoPlain},
+		)
+		if info.Boot != nil {
+			for _, row := range app.BootRows(info.Boot, 0) {
+				lines = append(lines, infoLine{text: row[0] + ": " + row[1], role: infoPlain})
+			}
+		}
+	}
+	lines = append(lines,
+		infoLine{},
+		infoLine{text: "Archive integrity and recovery key verified. Guest unlock is not tested until a matching VM starts.", role: infoPlain},
+	)
+	m.askMenuStyled("Backup verified", lines, []menuItem{{label: "Close"}}, 0, back, func(int) *app.DashAction { return nil })
 }
 
 // vaultUpgradePrompt moves a vault to the build and settings its VM would boot
@@ -291,17 +426,31 @@ func runVaultAction(a app.DashAction) (*helperipc.Response, error) {
 		}
 		return &helperipc.Response{}, sanitizeVaultErr(app.RestoreVaultFile(a.Argv[0], a.Argv[1], a.Argv[2]), a.Argv[2])
 	case opVaultVerify:
-		if len(a.Argv) != 2 {
-			return nil, errors.New("invalid verification arguments")
-		}
-		b, err := app.VerifyVaultFile(a.Argv[0], a.Argv[1])
-		resp := &helperipc.Response{Log: fmt.Sprintf("Vault %s, public recovery key fingerprint %s", b.Name, b.RecipientFingerprint)}
-		if err == nil && b.Name != "" {
-			resp.Vaults = []helperipc.VaultInfo{{Name: b.Name}}
-		}
-		return resp, sanitizeVaultErr(err, a.Argv[1])
+		resp, _, err := runVaultVerifyAction(a)
+		return resp, err
 	}
 	return nil, errors.New("unknown vault operation")
+}
+
+func runVaultVerifyAction(a app.DashAction) (*helperipc.Response, *vaultVerifyInfo, error) {
+	if len(a.Argv) != 2 {
+		return nil, nil, errors.New("invalid verification arguments")
+	}
+	b, err := app.VerifyVaultFile(a.Argv[0], a.Argv[1])
+	if err != nil {
+		return &helperipc.Response{}, nil, sanitizeVaultErr(err, a.Argv[1])
+	}
+	resp := &helperipc.Response{Log: fmt.Sprintf("Vault %s, public recovery key fingerprint %s", b.Name, b.RecipientFingerprint)}
+	if b.Name != "" {
+		resp.Vaults = []helperipc.VaultInfo{{Name: b.Name}}
+	}
+	info := &vaultVerifyInfo{
+		Name:        b.Name,
+		MiB:         b.MiB,
+		Fingerprint: b.RecipientFingerprint,
+		Boot:        b.Boot,
+	}
+	return resp, info, nil
 }
 
 // sanitizeVaultErr strips private recovery identity file paths from error text

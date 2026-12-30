@@ -29,14 +29,40 @@ const opHost = "dashboard-host"
 
 // hostData is one read of the host.
 type hostData struct {
-	S     hostinfo.Static
-	U     hostinfo.Usage
-	GPUs  []hostinfo.GPU
-	Links []hostinfo.Link
-	Procs map[int]hostinfo.Proc
-	Data  hostinfo.Space // the file system that holds the VM images and disks
-	// DataOK: Data could be measured.
-	DataOK bool
+	S         hostinfo.Static
+	U         hostinfo.Usage
+	GPUs      []hostinfo.GPU
+	Links     []hostinfo.Link
+	Procs     map[int]hostinfo.Proc
+	Data      hostinfo.Space // the file system that holds the VM images and disks
+	DataOK    bool           // Data could be measured.
+	Limits    *helperipc.HostLimits
+	LimitsErr string
+}
+
+// readHostLimits queries OpLimits directly so Host › Overview shows fresh
+// global limits even before Home has loaded, and never masks a failed refresh.
+func readHostLimits(be app.Backend) (*helperipc.HostLimits, string) {
+	if be == nil {
+		return nil, "Unavailable"
+	}
+	resp, err := be(helperipc.Request{Op: helperipc.OpLimits})
+	if err != nil || resp == nil || resp.Error != "" || resp.Limits == nil {
+		return nil, "Unavailable"
+	}
+	return resp.Limits, ""
+}
+
+func formatHostLimitsLine(l *helperipc.HostLimits) string {
+	cpu := fmt.Sprintf("%d vCPUs (No limit)", l.VCPUsAllocated)
+	if l.VCPULimit > 0 {
+		cpu = fmt.Sprintf("%d of %d vCPUs", l.VCPUsAllocated, l.VCPULimit)
+	}
+	mem := fmt.Sprintf("%s (No limit)", term.SizeMiB(l.MemoryMiBAllocated))
+	if l.MemoryMiBLimit > 0 {
+		mem = fmt.Sprintf("%s of %s", term.SizeMiB(l.MemoryMiBAllocated), term.SizeMiB(l.MemoryMiBLimit))
+	}
+	return fmt.Sprintf("Host limits (Allocated): %s · %s", cpu, mem)
 }
 
 var hostReader = hostinfo.New("/")
@@ -271,6 +297,22 @@ func (m *dashModel) hostPanels() []panel {
 	}
 	if load.Unread > 0 {
 		av.kv("Unread", fmt.Sprintf("%d %s", load.Unread, term.Plural(load.Unread, "VM", "VMs")), term.AnsiDim)
+	}
+	switch {
+	case h.Limits != nil:
+		l := h.Limits
+		cpu := fmt.Sprintf("%d vCPUs · No limit", l.VCPUsAllocated)
+		if l.VCPULimit > 0 {
+			cpu = fmt.Sprintf("%d of %d vCPUs", l.VCPUsAllocated, l.VCPULimit)
+		}
+		mem := fmt.Sprintf("%s · No limit", term.SizeMiB(l.MemoryMiBAllocated))
+		if l.MemoryMiBLimit > 0 {
+			mem = fmt.Sprintf("%s of %s", term.SizeMiB(l.MemoryMiBAllocated), term.SizeMiB(l.MemoryMiBLimit))
+		}
+		av.kv("Allocated CPU", cpu, "")
+		av.kv("Allocated Mem", mem, "")
+	case h.LimitsErr != "":
+		av.kv("Allocated", h.LimitsErr, term.AnsiDim)
 	}
 
 	var sy panel

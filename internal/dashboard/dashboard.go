@@ -86,8 +86,9 @@ type dashResult struct {
 	liveErr       string         // opPolicyScan: why the VMs' policies could not be read
 
 	// Save and Start (runNewVM): each step's outcome, and the VM it saved.
-	steps  []recStep
-	target string
+	steps       []recStep
+	target      string
+	vaultVerify *vaultVerifyInfo // opVaultVerify: structured verification details
 }
 
 // errNoReply marks an error after which the request may have been carried
@@ -201,6 +202,7 @@ type dashModel struct {
 	detailsMissing int
 	doctor         []app.DoctorFinding // the checks of scuro doctor (Doctor)
 	doctorErr      string
+	doctorProblems bool // Doctor: show warnings and errors only
 	infoErr        string
 	confirm        *app.DashAction
 	prompt         string
@@ -1316,6 +1318,10 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			msg += " (" + term.Clean(strings.Split(w, "\n")[0]) + ")"
 		}
 		m.sayResult(msg, warn)
+	}
+	if r.act.Req.Op == opVaultVerify {
+		m.showVaultVerifyResult(r.vaultVerify, r.err)
+		return nil
 	}
 	// Activity follows a project renamed here, and lets go of one deleted
 	// here, as do the projects opened this session.

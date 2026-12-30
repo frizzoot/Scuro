@@ -284,13 +284,20 @@ func demoHostData(vms []demoVM) *hostData {
 		Data:   hostinfo.Space{Total: 2 << 40, Free: 1300 << 30},
 		DataOK: true,
 	}
+	lim := &helperipc.HostLimits{}
 	for _, v := range vms {
+		if v.info.PID > 0 {
+			lim.VMs++
+			lim.VCPUsAllocated += v.detail.VCPUs
+			lim.MemoryMiBAllocated += v.detail.MemoryMiB
+		}
 		if v.info.PID > 0 && v.info.Stats != nil {
 			h.Procs[v.info.PID] = hostinfo.Proc{VCPUs: v.detail.VCPUs, MemMiB: v.detail.MemoryMiB, RSSKiB: uint64(v.info.Stats.MemUsedMiB) << 10, CPU: v.info.Stats.CPUPercent * v.detail.VCPUs}
 		} else if v.info.PID > 0 {
 			h.Procs[v.info.PID] = hostinfo.Proc{VCPUs: v.detail.VCPUs, MemMiB: v.detail.MemoryMiB, RSSKiB: 1900 << 10}
 		}
 	}
+	h.Limits = lim
 	return h
 }
 
@@ -418,7 +425,15 @@ func demoBackend(vms []demoVM) app.Backend {
 			v, _ := find(req.Name)
 			return &helperipc.Response{Log: v.logs}, nil
 		case helperipc.OpLimits:
-			return &helperipc.Response{Limits: &helperipc.HostLimits{}}, nil
+			lim := &helperipc.HostLimits{}
+			for _, v := range vms {
+				if v.info.PID > 0 {
+					lim.VMs++
+					lim.VCPUsAllocated += v.detail.VCPUs
+					lim.MemoryMiBAllocated += v.detail.MemoryMiB
+				}
+			}
+			return &helperipc.Response{Limits: lim}, nil
 		case helperipc.OpNetwork:
 			return &helperipc.Response{Net: demoNet(vms)}, nil
 		case helperipc.OpPolicies:

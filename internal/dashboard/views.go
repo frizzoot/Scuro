@@ -187,7 +187,36 @@ func (m *dashModel) viewRows(v int) int {
 	case viewVMRules:
 		return len(m.ruleVMs())
 	}
-	return len(m.doctor)
+	return len(m.doctorRows())
+}
+
+// doctorRows returns the Doctor checks currently shown (all, or warnings and
+// errors only when doctorProblems is set).
+func (m *dashModel) doctorRows() []app.DoctorFinding {
+	if !m.doctorProblems {
+		return m.doctor
+	}
+	var out []app.DoctorFinding
+	for _, f := range m.doctor {
+		if f.Level != "OK" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (m *dashModel) doctorCounts() (ok, warn, errCount int) {
+	for _, f := range m.doctor {
+		switch f.Level {
+		case "OK":
+			ok++
+		case "Warning":
+			warn++
+		default:
+			errCount++
+		}
+	}
+	return ok, warn, errCount
 }
 
 // viewCount is the count at the right of the section row.
@@ -259,22 +288,53 @@ func (m *dashModel) viewScreen(w, room int) []string {
 	case m.doctor == nil:
 		return say(m.loading(), "")
 	}
+	okCount, warnCount, errCount := m.doctorCounts()
+	segs := []seg{
+		{fmt.Sprintf(" %d passed", okCount), term.AnsiGreen},
+		{" · ", term.AnsiDim},
+		{fmt.Sprintf("%d %s", warnCount, term.Plural(warnCount, "warning", "warnings")), func() string {
+			if warnCount > 0 {
+				return term.AnsiYellow
+			}
+			return term.AnsiDim
+		}()},
+		{" · ", term.AnsiDim},
+		{fmt.Sprintf("%d %s", errCount, term.Plural(errCount, "error", "errors")), func() string {
+			if errCount > 0 {
+				return term.AnsiRed
+			}
+			return term.AnsiDim
+		}()},
+	}
+	if m.doctorProblems {
+		segs = append(segs, seg{fmt.Sprintf(" · Problems only (%d passed hidden)", okCount), term.AnsiDim})
+	}
+	summary := m.fit(segs, w, false, "")
+	rows := m.doctorRows()
+	if len(rows) == 0 {
+		msg := "No host checks reported"
+		if m.doctorProblems && okCount > 0 {
+			msg = fmt.Sprintf("No warnings or errors (%d passed hidden — press f to show all)", okCount)
+		}
+		return []string{summary, m.fit([]seg{{" " + msg, term.AnsiDim}}, w, false, "")}
+	}
 	var cells [][]tcell
-	for _, f := range m.doctor {
+	for _, f := range rows {
 		cells = append(cells, []tcell{{f.Group, ""}, {f.Level, levelStyle(f.Level)}, {term.Clean(f.Message), ""}})
 	}
 	text := ""
 	hasHint := false
-	if sel < len(m.doctor) {
-		text = m.doctor[sel].Message
-		if h := m.doctor[sel].Hint; h != "" && m.doctor[sel].Level != "OK" {
+	if sel < len(rows) {
+		text = rows[sel].Message
+		if h := rows[sel].Hint; h != "" && rows[sel].Level != "OK" {
 			text += ". " + h
 			hasHint = true
 		}
 	}
-	return m.withDetail(w, room, text, hasHint, func(room int) []string {
+	body := m.withDetail(w, max(room-1, 1), text, hasHint, func(room int) []string {
 		return m.table([]tcol{{head: "GROUP", drop: 1}, {head: "LEVEL"}, {head: "CHECK", last: true}}, cells, sel, w, room)
 	})
+	return append([]string{summary}, body...)
 }
 
 // trustRow is one VM in the Trust section: each protection as the VM
@@ -345,6 +405,12 @@ func (m *dashModel) viewKey(k dashKey) *app.DashAction {
 				if m.netFilterNote() != "" {
 					m.showNetOnly("", "", false)
 				}
+			}
+			return nil
+		case viewDoctor:
+			if k.r == 'f' {
+				m.doctorProblems = !m.doctorProblems
+				m.viewSel[viewDoctor] = 0
 			}
 			return nil
 		}

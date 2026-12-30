@@ -313,10 +313,10 @@ To change more of what a VM may reach, apply a policy file to it: press `a` on a
 
 The Host screen shows the host and its resources.
 
-- **Overview**: the threads, memory and storage not promised to VMs, and the processor, memory, graphics cards, drives and network links of the host. Press `r` to refresh.
+- **Overview**: the threads, memory and storage not promised to VMs, host-wide allocated CPU and memory limits, and the processor, memory, graphics cards, drives and network links of the host. Press `r` to refresh.
 - **GPUs**: each graphics card and its state. VMs cannot use a card that is **Unsupported**. Press `t` to give a card to the VMs, and `g` to give it back to the host. See [GPUs](gpu.md).
 - **Drives**: the physical drives of the host.
-- **Doctor** shows the `scuro doctor` groups Required, Image builds and Optional features.
+- **Doctor** shows the `scuro doctor` groups Required, Image builds and Optional features, with a summary header and `f` to toggle warnings and errors only.
 - **Controls**: the incident controls. Press `!` on any screen to open them.
 
 Controls block the network of the workloads or pause the VMs. Choose a control and press Enter to see what it does, then press `y` to apply it. The default scope is your own workloads. The administrator can choose the whole host. The header shows each restriction while it is active. See [pause the workloads](running-vms.md#pause-the-workloads).
@@ -328,6 +328,8 @@ Controls block the network of the workloads or pause the VMs. Choose a control a
 | Overview | `r` | Refresh | Read Host Hardware and VM Usage Again |
 | GPUs | `t` | Take for VMs | Hand the GPU to VMs. The Desktop Can Stop |
 | GPUs | `g` | Give Back to Host | Return the GPU to the Host |
+| Doctor | `f` | Show | Toggle Between All Checks and Warnings or Errors Only |
+| Doctor | `r` | Refresh | Run the Host Checks Again |
 | Controls | `Enter` | Review | Review the Selected Action Before Confirming |
 | Controls | `Enter` | Change Scope | Whole Host Needs Administrator Access |
 | Controls | `y` | Apply | Apply the Reviewed Action |

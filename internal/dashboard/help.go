@@ -271,6 +271,13 @@ func (m *dashModel) pageKeys() []hk {
 			}
 			return append(keys, k(2, "r Refresh"), tab, help, quit)
 		}
+		if m.viewSec == viewDoctor {
+			filter := ks(1, "f Problems", "f Problems")
+			if m.doctorProblems {
+				filter = ks(1, "f All Checks", "f All")
+			}
+			return []hk{sel, sec, filter, k(1, "r Refresh"), tab, help, quit}
+		}
 		return []hk{sel, sec, k(1, "r Refresh"), tab, help, quit}
 	case modeHost:
 		ctrlPrio := 4
@@ -591,6 +598,8 @@ var helpTopics = map[string][]helpEntry{
 		{"Overview", "r", "Refresh", "Read Host Hardware and VM Usage Again"},
 		{"GPUs", "t", "Take for VMs", "Hand the GPU to VMs. The Desktop Can Stop"},
 		{"GPUs", "g", "Give Back to Host", "Return the GPU to the Host"},
+		{"Doctor", "f", "Show", "Toggle Between All Checks and Warnings or Errors Only"},
+		{"Doctor", "r", "Refresh", "Run the Host Checks Again"},
 		{"Controls", "Enter", "Review", "Review the Selected Action Before Confirming"},
 		{"Controls", "Enter", "Change Scope", "Whole Host Needs Administrator Access"},
 		{"Controls", "y", "Apply", "Apply the Reviewed Action"},

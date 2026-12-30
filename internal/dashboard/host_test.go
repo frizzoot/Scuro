@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -254,5 +255,70 @@ func TestCountsWhenReadsFail(t *testing.T) {
 	m.listErr = "Cannot reach the daemon"
 	if line := strings.Split(plainRender(m), "\n")[0]; strings.Contains(line, "Refreshed") || !strings.Contains(line, "Not Read") {
 		t.Errorf("header without a VM list: %q", line)
+	}
+}
+
+func TestHostLimitsOverviewAndInventory(t *testing.T) {
+	// Direct OpLimits reader handles success and failure without stale fallback.
+	beOK := func(req helperipc.Request) (*helperipc.Response, error) {
+		if req.Op != helperipc.OpLimits {
+			t.Fatalf("unexpected op %q", req.Op)
+		}
+		return &helperipc.Response{Limits: &helperipc.HostLimits{
+			VCPULimit: 16, MemoryMiBLimit: 32768,
+			VCPUsAllocated: 6, MemoryMiBAllocated: 12288, VMs: 2,
+		}}, nil
+	}
+	lim, limErr := readHostLimits(beOK)
+	if limErr != "" || lim == nil || lim.VCPULimit != 16 || lim.MemoryMiBAllocated != 12288 {
+		t.Fatalf("readHostLimits ok = (%+v, %q)", lim, limErr)
+	}
+	if l2, e2 := readHostLimits(func(helperipc.Request) (*helperipc.Response, error) {
+		return nil, errors.New("daemon unreachable")
+	}); l2 != nil || e2 != "Unavailable" {
+		t.Fatalf("readHostLimits err = (%+v, %q), want (nil, Unavailable)", l2, e2)
+	}
+
+	// Host › Overview shows configured limits even before Home (m.rep) has loaded.
+	m := hostModel()
+	m.mode = modeHost
+	m.rep = nil
+	m.w, m.h = 120, 38
+	m.host.Limits = lim
+	out := plainScreen(m)
+	for _, want := range []string{"Allocated CPU", "6 of 16 vCPUs", "Allocated Mem", "12 GiB of 32 GiB"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Host › Overview with limits missing %q:\n%s", want, out)
+		}
+	}
+
+	// Zero limits render as "No limit".
+	m.host.Limits = &helperipc.HostLimits{VCPUsAllocated: 4, MemoryMiBAllocated: 4096}
+	out = plainScreen(m)
+	for _, want := range []string{"4 vCPUs · No limit", "4 GiB · No limit"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Host › Overview with zero limits missing %q:\n%s", want, out)
+		}
+	}
+
+	// Failed limits refresh renders as Unavailable (never reuses stale limits).
+	m.host.Limits = nil
+	m.host.LimitsErr = "Unavailable"
+	out = plainScreen(m)
+	if !strings.Contains(out, "Allocated") || !strings.Contains(out, "Unavailable") {
+		t.Errorf("Host › Overview with failed limits missing Unavailable:\n%s", out)
+	}
+
+	// Home › Inventory shows host-wide limits even when a project scope is active.
+	m.mode = modeInventory
+	m.homeIndexRead = true
+	m.homeIndex = []app.ProjectResult{{Path: "/tmp/proj.json", Name: "Demo"}}
+	m.scope = homeScope{path: "/tmp/proj.json", name: "Demo"}
+	m.rep = &app.ReportData{
+		Limits: &helperipc.HostLimits{VCPULimit: 16, MemoryMiBLimit: 32768, VCPUsAllocated: 6, MemoryMiBAllocated: 12288},
+	}
+	inv := plainScreen(m)
+	if !strings.Contains(inv, "Host limits (Allocated): 6 of 16 vCPUs · 12 GiB of 32 GiB") {
+		t.Errorf("Home › Inventory missing host-wide limits line:\n%s", inv)
 	}
 }

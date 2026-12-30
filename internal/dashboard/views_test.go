@@ -174,3 +174,55 @@ func TestEmptyMachinesList(t *testing.T) {
 		t.Errorf("f with no VM: mode %v, status %q", m.mode, m.status)
 	}
 }
+
+func TestDoctorSummaryAndProblemsFilter(t *testing.T) {
+	m := testModel()
+	m.w, m.h = 120, 24
+	m.mode = modeView
+	m.viewSec = viewDoctor
+	m.doctor = []app.DoctorFinding{
+		{Group: "Required", Level: "OK", Message: "/dev/kvm available"},
+		{Group: "Required", Level: "OK", Message: "systemd available"},
+		{Group: "Image Builds", Level: "Warning", Message: "mkosi not installed", Hint: "Install mkosi to build custom images"},
+		{Group: "Optional", Level: "Error", Message: "IOMMU groups unavailable", Hint: "Enable VT-d for GPU passthrough"},
+	}
+	all := plainScreen(m)
+	for _, want := range []string{"2 passed · 1 warning · 1 error", "Required", "Image Builds", "Optional", "/dev/kvm available", "mkosi not installed", "f Problems"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("Doctor all view missing %q:\n%s", want, all)
+		}
+	}
+
+	// Toggle problems-only with f: hides OK checks, shows hidden count, preserves groups.
+	press(m, "f")
+	if !m.doctorProblems {
+		t.Fatal("f did not enable doctorProblems")
+	}
+	filtered := plainScreen(m)
+	for _, want := range []string{"2 passed · 1 warning · 1 error · Problems only (2 passed hidden)", "Image Builds", "Optional", "mkosi not installed", "IOMMU groups unavailable", "f All"} {
+		if !strings.Contains(filtered, want) {
+			t.Errorf("Doctor problems view missing %q:\n%s", want, filtered)
+		}
+	}
+	if strings.Contains(filtered, "/dev/kvm available") {
+		t.Errorf("Doctor problems view should hide OK rows:\n%s", filtered)
+	}
+
+	// When all checks pass and filter is on, show empty-problems message with hidden count.
+	m.doctor = []app.DoctorFinding{
+		{Group: "Required", Level: "OK", Message: "/dev/kvm available"},
+	}
+	empty := plainScreen(m)
+	if !strings.Contains(empty, "No warnings or errors (1 passed hidden") {
+		t.Errorf("Doctor all-OK filtered view missing empty message:\n%s", empty)
+	}
+
+	// Pressing f again returns to all checks.
+	press(m, "f")
+	if m.doctorProblems {
+		t.Fatal("second f did not disable doctorProblems")
+	}
+	if back := plainScreen(m); !strings.Contains(back, "/dev/kvm available") {
+		t.Errorf("Doctor restored view missing OK row:\n%s", back)
+	}
+}

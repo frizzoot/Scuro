@@ -472,15 +472,16 @@ func (m *dashModel) storageScreen(w, room int) []string {
 				rows = append(rows, []tcell{{app.Dash(v.Name), term.AnsiBold}, {"?", ""}, {"Needs attention", term.AnsiYellow}, {"-", ""}, {"", ""}, {term.Clean(v.Error), term.AnsiYellow}})
 				continue
 			}
-			prot, pst := "Encrypted", term.AnsiGreen
-			if v.Mode == helperipc.VaultPlain {
-				prot, pst = "Not encrypted", term.AnsiYellow
-			}
+			prot, pst := vaultProtectionCell(v)
 			use, ust := useColumn(v.InUse)
 			vm, vst := app.VMColumn(d.VMs, v.Name)
 			rows = append(rows, []tcell{{v.Name, term.AnsiBold}, {term.HumanBytes(uint64(v.MiB) << 20), ""}, {prot, pst}, {m.ownerLabel(v.OwnerUID), ""}, {use, ust}, {vm, vst}})
 		}
-		return m.table(cols, rows, m.stSel[stVaults], w, room)
+		sel := max(min(m.stSel[stVaults], len(d.Vaults)-1), 0)
+		note, warn := vaultUpgradeNote(d.Vaults[sel])
+		return m.withDetail(w, room, note, warn, func(room int) []string {
+			return m.table(cols, rows, sel, w, room)
+		})
 	}
 	if m.stSec == stGPUs {
 		return m.gpuTable(d.Cards, w, room)
