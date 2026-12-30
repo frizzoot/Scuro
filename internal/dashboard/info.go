@@ -376,6 +376,9 @@ func (m *dashModel) overviewLines(w, room int) []string {
 	if m.infoErr != "" {
 		out = append(out, "", m.fit([]seg{{" Policy details unavailable: " + m.infoErr, term.AnsiYellow}}, w, false, ""))
 	}
+	if !m.monitor {
+		return m.pageWindow(out, room, w, &m.infoTop)
+	}
 	if len(out) > room {
 		out = append(out[:max(room-1, 0)], m.fit([]seg{{" (Terminal too short: enlarge it to see everything)", term.AnsiDim}}, w, false, ""))
 	}

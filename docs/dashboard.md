@@ -137,14 +137,15 @@ Press Enter or `i` to open the details of the selected VM. The details have five
 - **Resources**: vCPUs, memory, scratch disk, vault and GPU.
 - **Logs**: the console log.
 
-Up and Down show the previous or next VM in the same section, so you can compare two VMs.
+`<` and `>` show the previous or next VM in the same section, so you can compare two VMs.
 
 <!-- keys: Machine Details -->
 | Where | Key | Action | What it does |
 | --- | --- | --- | --- |
 | View | `←→, [ ]` | Sections | Overview, Reach, Security, Resources and Logs |
-| View | `↑↓` | Switch | Previous or Next VM, Same Section |
-| View | `PgUp/PgDn, Home/End` | Scroll | Scroll a Section Longer Than the Window |
+| View | `↑↓, j k` | Scroll | Scroll Any Detail Section or Console Logs |
+| View | `PgUp/PgDn, Home/End` | Page | Scroll by Page or Jump to Top or Bottom |
+| View | `<, >` | Switch VM | Previous or Next VM, Same Section |
 | View | `End` | Latest | Newest Console Output (Logs) |
 | Manage | `a` | Actions | Menu of Everything That Fits This VM |
 | Reach | `A` | Net Activity | Open Network Activity Filtered to This VM |

@@ -278,7 +278,7 @@ func runVaultAction(a app.DashAction) (*helperipc.Response, error) {
 			return nil, errors.New("invalid recovery-key arguments")
 		}
 		fingerprint, err := app.WriteVaultKeys(a.Argv[0])
-		return &helperipc.Response{Log: "Public recovery key fingerprint " + fingerprint}, err
+		return &helperipc.Response{Log: "Public recovery key fingerprint " + fingerprint}, sanitizeVaultErr(err, a.Argv[0])
 	case opVaultBackup:
 		if len(a.Argv) != 3 {
 			return nil, errors.New("invalid backup arguments")
@@ -289,13 +289,39 @@ func runVaultAction(a app.DashAction) (*helperipc.Response, error) {
 		if len(a.Argv) != 3 {
 			return nil, errors.New("invalid restore arguments")
 		}
-		return &helperipc.Response{}, app.RestoreVaultFile(a.Argv[0], a.Argv[1], a.Argv[2])
+		return &helperipc.Response{}, sanitizeVaultErr(app.RestoreVaultFile(a.Argv[0], a.Argv[1], a.Argv[2]), a.Argv[2])
 	case opVaultVerify:
 		if len(a.Argv) != 2 {
 			return nil, errors.New("invalid verification arguments")
 		}
 		b, err := app.VerifyVaultFile(a.Argv[0], a.Argv[1])
-		return &helperipc.Response{Log: fmt.Sprintf("Vault %s, public recovery key fingerprint %s", b.Name, b.RecipientFingerprint)}, err
+		resp := &helperipc.Response{Log: fmt.Sprintf("Vault %s, public recovery key fingerprint %s", b.Name, b.RecipientFingerprint)}
+		if err == nil && b.Name != "" {
+			resp.Vaults = []helperipc.VaultInfo{{Name: b.Name}}
+		}
+		return resp, sanitizeVaultErr(err, a.Argv[1])
 	}
 	return nil, errors.New("unknown vault operation")
+}
+
+// sanitizeVaultErr strips private recovery identity file paths from error text
+// so they are never recorded in session history.
+func sanitizeVaultErr(err error, secretPaths ...string) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	for _, p := range secretPaths {
+		if p == "" {
+			continue
+		}
+		msg = strings.ReplaceAll(msg, p, "recovery identity file")
+		if short := app.HomeShort(p); short != "" && short != p {
+			msg = strings.ReplaceAll(msg, short, "recovery identity file")
+		}
+	}
+	if msg == err.Error() {
+		return err
+	}
+	return errors.New(msg)
 }

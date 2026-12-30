@@ -265,10 +265,14 @@ func TestInfoScreen(t *testing.T) {
 	if m.mode != modeInfo || a == nil || a.Req.Op != helperipc.OpInfo || a.Req.Name != "web" {
 		t.Fatalf("i: mode=%v act=%+v", m.mode, a)
 	}
-	// Down moves to the next VM and asks again.
-	a = press(m, "j")
+	// > moves to the next VM and asks again; j scrolls without switching VMs.
+	press(m, "j")
+	if m.infoVM != "web" {
+		t.Fatalf("j in info switched VM to %q", m.infoVM)
+	}
+	a = press(m, ">")
 	if m.mode != modeInfo || a == nil || a.Req.Name != "gpu" {
-		t.Fatalf("j in info: mode=%v act=%+v", m.mode, a)
+		t.Fatalf("> in info: mode=%v act=%+v", m.mode, a)
 	}
 	m.result(dashResult{act: *a, resp: &helperipc.Response{Info: &helperipc.VMDetail{
 		VCPUs: 2, MemoryMiB: 2048, Tier: "native", GPUMode: "vfio", GPUDevices: []string{"0000:01:00.0"},

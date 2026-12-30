@@ -123,7 +123,7 @@ const (
 	nvRows
 )
 
-var nvLabels = [nvRows]string{"Label", "Hostname", "Project", "Image", "Start From", "vCPUs", "Memory", "Vault", "Reuse Vault", "Scratch", "Internet", "Image Sources", "Host SSH", "GPU", "Export File", "Settings", "Capacity", "Save Stopped", "Create and Start"}
+var nvLabels = [nvRows]string{"Label", "Hostname", "Project", "Image", "Start From", "vCPUs", "Memory", "Vault", "Reuse Vault", "Scratch", "Internet", "Package Sources", "Host SSH", "GPU", "Export File", "Settings", "Capacity", "Save Stopped", "Create and Start"}
 
 var (
 	nvCPUs         = []int{1, 2, 4, 8, 16}
@@ -544,7 +544,7 @@ func (m *dashModel) nvNeedsWarning() string {
 		return ""
 	}
 	if missing := m.nvMissingSources(); len(missing) > 0 && !m.nvAddSources() {
-		return "The image installs from " + strings.Join(missing, ", ") + ", which the policy does not reach. See Image Sources"
+		return "The image installs from " + strings.Join(missing, ", ") + ", which the policy does not reach. See Package Sources"
 	}
 	if im.NeedsLogin && !m.nvHostLogin() {
 		return "The image makes a login for SSH, and Host SSH is Off"
@@ -805,7 +805,7 @@ func (m *dashModel) nvValue(row int) (value, note, style string) {
 		}
 		if added := m.nvAddedSources(); len(added) > 0 {
 			if f.internet == "none" {
-				return "Image Sources Only", strings.Join(added, ", ") + ", read-only, for the image", ""
+				return "Package Sources Only", strings.Join(added, ", ") + ", read-only HTTPS", ""
 			}
 			if note != "" {
 				note += "; "
@@ -1034,6 +1034,16 @@ func (m *dashModel) newVMKey(k dashKey) *app.DashAction {
 			m.nv.reviewTop = 0
 		case keyEnd:
 			m.nv.reviewTop = math.MaxInt
+		case keyRune:
+			switch k.r {
+			case 'q':
+				m.nv.review, m.nv.compare = false, false
+				m.nv.capacity = nil
+			case 'k':
+				m.nv.reviewTop--
+			case 'j':
+				m.nv.reviewTop++
+			}
 		}
 		return nil
 	}
@@ -1269,8 +1279,8 @@ func (m *dashModel) nvChange() *app.DashAction {
 			// The image's sources alone, read-only: None plus the
 			// Image Sources row, in one choice.
 			keys = slices.Insert(keys, 1, nvSourcesOnly)
-			labels = slices.Insert(labels, 1, "Image Sources Only")
-			notes = slices.Insert(notes, 1, strings.Join(im.NeedsSources, ", ")+", Read-Only")
+			labels = slices.Insert(labels, 1, "Package Sources Only")
+			notes = slices.Insert(notes, 1, strings.Join(im.NeedsSources, ", ")+", Read-Only HTTPS")
 			switch {
 			case f.internet == "none" && len(m.nvAddedSources()) > 0:
 				cur = 1

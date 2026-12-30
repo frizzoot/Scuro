@@ -292,14 +292,13 @@ func (m *dashModel) pageKeys() []hk {
 		}
 		return []hk{k(0, "Enter Save"), k(0, "Esc Cancel")}
 	case modeInfo:
-		// Up and Down move to the previous or next VM, in the same section.
-		prevNext := hk{text: "↑ Previous VM  ↓ Next VM", short: "↑↓ Switch VM"}
 		v, _ := app.VMOfName(m.vms, m.infoVM)
 		section := k(0, "←→ Section")
+		scroll := k(1, "↑↓ Scroll")
+		prevVM := ks(2, "< Prev VM", "< Prev")
+		nextVM := ks(2, "> Next VM", "> Next")
 		if m.infoSec != detOverview {
-			// A section shows everything, so it may scroll; the VM's actions
-			// are one key away in the menu.
-			out := []hk{prevNext, section, k(1, "PgUp/PgDn Scroll")}
+			out := []hk{scroll, section, prevVM, nextVM, k(2, "PgUp/PgDn Page")}
 			if m.infoSec == detSecurity && !ro && canAttest(v) {
 				out = append(out, k(1, "t Attest"))
 			}
@@ -309,14 +308,14 @@ func (m *dashModel) pageKeys() []hk {
 			return append(out, k(1, "a Actions"), k(2, "m Activity"), k(0, "Esc Back"), help)
 		}
 		if ro {
-			return []hk{prevNext, section, k(1, "a Actions"), k(2, "m Activity"), k(0, "Esc Back"), help}
+			return []hk{scroll, section, prevVM, nextVM, k(1, "a Actions"), k(2, "m Activity"), k(0, "Esc Back"), help}
 		}
-		out := []hk{prevNext, section, k(1, "a Actions")}
+		out := []hk{scroll, section, prevVM, nextVM, k(1, "a Actions")}
 		out = append(out, vmKeys(2, 3, app.State(v))...)
 		out = appendVMSpecificKeys(append(out, k(4, "c Clone")), v)
 		return append(out, k(3, "m Activity"), k(0, "Esc Back"), help)
 	case modeLogs:
-		return []hk{k(1, "↑↓ Scroll"), k(2, "PgUp/PgDn Page"), k(2, "End Latest"), k(0, "←→ Section"), k(0, "Esc Back"), help}
+		return []hk{k(1, "↑↓ Scroll"), k(2, "PgUp/PgDn Page"), k(2, "End Latest"), ks(2, "< Prev VM", "< Prev"), ks(2, "> Next VM", "> Next"), k(0, "←→ Section"), k(0, "Esc Back"), help}
 	case modeNet:
 		out := []hk{sel, k(0, "←→ Section")}
 		switch m.netSec {
@@ -512,8 +511,9 @@ var helpTopics = map[string][]helpEntry{
 	}...),
 	"Machine Details": append(append([]helpEntry{
 		{"View", "←→, [ ]", "Sections", "Overview, Reach, Security, Resources and Logs"},
-		{"View", "↑↓", "Switch", "Previous or Next VM, Same Section"},
-		{"View", "PgUp/PgDn, Home/End", "Scroll", "Scroll a Section Longer Than the Window"},
+		{"View", "↑↓, j k", "Scroll", "Scroll Any Detail Section or Console Logs"},
+		{"View", "PgUp/PgDn, Home/End", "Page", "Scroll by Page or Jump to Top or Bottom"},
+		{"View", "<, >", "Switch VM", "Previous or Next VM, Same Section"},
 		{"View", "End", "Latest", "Newest Console Output (Logs)"},
 		{"Manage", "a", "Actions", "Menu of Everything That Fits This VM"},
 		{"Reach", "A", "Net Activity", "Open Network Activity Filtered to This VM"},

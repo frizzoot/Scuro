@@ -95,17 +95,63 @@ func TestDetailSectionsAndKeys(t *testing.T) {
 	}
 }
 
-func TestDetailUpDownKeepsTheSection(t *testing.T) {
+func TestDetailScrollAndExplicitVMSwitch(t *testing.T) {
 	m := testModel() // web, gpu, old
 	press(m, "\r")
 	press(m, "]")
-	a := press(m, "\x1b[B") // Down
-	if m.mode != modeInfo || m.infoSec != detReach || m.infoVM != "gpu" || a == nil || a.Req.Name != "gpu" {
-		t.Fatalf("Down: mode %v section %d vm %q act %+v", m.mode, m.infoSec, m.infoVM, a)
+	// Down and j scroll without switching VMs; Enter does not exit Details.
+	if a := press(m, "\x1b[B"); a != nil || m.infoVM != "web" || m.infoSec != detReach {
+		t.Fatalf("Down switched VM or left section: vm=%q sec=%d act=%+v", m.infoVM, m.infoSec, a)
 	}
-	press(m, "k")
+	press(m, "\r")
+	if m.mode != modeInfo {
+		t.Fatalf("Enter exited Details: mode=%v", m.mode)
+	}
+	// > and < switch VMs deliberately while keeping the same section.
+	a := press(m, ">")
+	if m.mode != modeInfo || m.infoSec != detReach || m.infoVM != "gpu" || a == nil || a.Req.Name != "gpu" {
+		t.Fatalf(">: mode %v section %d vm %q act %+v", m.mode, m.infoSec, m.infoVM, a)
+	}
+	press(m, "<")
 	if m.infoVM != "web" || m.infoSec != detReach {
-		t.Fatalf("k: vm %q section %d", m.infoVM, m.infoSec)
+		t.Fatalf("<: vm %q section %d", m.infoVM, m.infoSec)
+	}
+	// Overview feeds its full page into pageWindow so 80x16 scrolls cleanly instead of truncating.
+	m = detailModel()
+	m.w, m.h = 80, 16
+	m.openInfo()
+	m.infoSec = detOverview
+	first := plainScreen(m)
+	if strings.Contains(first, "Terminal too short") {
+		t.Fatalf("Overview truncated instead of scrolling at 80x16:\n%s", first)
+	}
+	press(m, "j")
+	if m.infoTop != 1 {
+		t.Fatalf("j on Overview did not scroll: infoTop=%d", m.infoTop)
+	}
+	// Resources labels web.scuro as Hostname and cid as VSOCK CID.
+	m.w, m.h = 100, 35
+	m.infoSec = detResources
+	m.infoTop = 0
+	res := plainScreen(m)
+	if !strings.Contains(res, "Hostname") || !strings.Contains(res, "web.scuro") || !strings.Contains(res, "VSOCK CID") {
+		t.Fatalf("Resources labels:\n%s", res)
+	}
+	// Clicking "> Next VM" in the footer switches to the next VM, not the previous one.
+	m = testModel()
+	m.w, m.h = 120, 24
+	press(m, "\r")
+	click(m, m.h-1, "> Next VM")
+	if m.infoVM != "gpu" {
+		t.Fatalf("clicking > Next VM switched to %q, want gpu", m.infoVM)
+	}
+	// If the VM being viewed in Logs disappears, > returns to Machines instead of selecting another VM.
+	m = testModel()
+	press(m, "l")
+	m.vms = m.vms[1:] // remove "web"
+	press(m, ">")
+	if m.mode != modeList || !strings.Contains(m.status, "no longer in the list") {
+		t.Fatalf("> in Logs after VM vanished: mode=%v status=%q", m.mode, m.status)
 	}
 }
 
