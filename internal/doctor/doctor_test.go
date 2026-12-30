@@ -214,8 +214,8 @@ func TestDoctorImageBuildTools(t *testing.T) {
 		}
 		return "QEMU emulator version 9.0.0"
 	}
-	if w := msgs(Run(e), Warn); !strings.Contains(w, "does not support --tar") {
-		t.Fatalf("expected --tar warning, got:\n%s", w)
+	if w := msgs(Run(e), Warn); !strings.Contains(w, "does not support --tar") || !strings.Contains(w, "Upgrade erofs-utils to version 1.7 or newer with --tar support.") {
+		t.Fatalf("expected --tar warning and upgrade hint, got:\n%s", w)
 	}
 }
 

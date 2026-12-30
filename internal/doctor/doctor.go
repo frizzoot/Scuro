@@ -325,7 +325,7 @@ func Run(e Env) []Result {
 	} else if erofsPath := e.find("mkfs.erofs"); e.trusted(erofsPath) != nil {
 		add(Warn, "mkfs.erofs at %s is not trusted: %v", erofsPath, e.trusted(erofsPath))
 	} else if e.Run != nil && !strings.Contains(e.Run(erofsPath, "--help"), "--tar") {
-		addH(Warn, e.hint("mkfs.erofs"), "mkfs.erofs does not support --tar (needed by portable scuro build and scuro import-oci; upgrade erofs-utils)")
+		addH(Warn, "Upgrade erofs-utils to version 1.7 or newer with --tar support.", "mkfs.erofs does not support --tar (needed by portable scuro build and scuro import-oci)")
 	} else {
 		add(OK, "image build tools: mkfs.erofs (--tar) veritysetup")
 	}
