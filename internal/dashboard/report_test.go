@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"scuro/internal/app"
+	"scuro/internal/buildinfo"
 	"scuro/internal/firewall"
 	"scuro/internal/helperipc"
 )
@@ -45,7 +46,8 @@ func reportTestDeps() app.ReportDeps {
 		return nil, errors.New("unexpected request " + r.Op)
 	}
 	return app.ReportDeps{
-		Be: be,
+		Be:        be,
+		Installed: func(string) (buildinfo.Identity, error) { return buildinfo.Identity{}, errors.New("not installed") },
 		Forwards: func() ([]app.ForwardRow, error) {
 			return []app.ForwardRow{{Name: "web", Port: "80", State: "active/running", Listen: "127.0.0.1:8080", Key: "/secret/path.key"}}, nil
 		},

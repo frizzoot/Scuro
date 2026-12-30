@@ -391,8 +391,18 @@ func TestProjectDelete(t *testing.T) {
 		writeProjectFile(t, filepath.Join(dir, "big", fmt.Sprintf("f%04d", i)), "")
 	}
 	out, _ = projectRun(t, 0, "delete", "-dry-run", "big")
-	if !strings.Contains(out, "Kept, with more than 1000 other files: f0000") {
+	// The bounded directory read can omit any one of the 1001 files.
+	// Check the sorted preview without depending on filesystem order.
+	_, preview, found := strings.Cut(out, "Kept, with more than 1000 other files: ")
+	list, _, more := strings.Cut(preview, ", and more")
+	names := strings.Split(list, ", ")
+	if !found || !more || len(names) != 5 || !slices.IsSorted(names) {
 		t.Fatal(out)
+	}
+	for i, name := range names {
+		if (i > 0 && name == names[i-1]) || (name != fmt.Sprintf("f%04d", i) && name != fmt.Sprintf("f%04d", i+1)) {
+			t.Fatalf("unexpected preview: %v", names)
+		}
 	}
 	projectRun(t, 0, "delete", "-y", "big")
 	if entries, _ := os.ReadDir(filepath.Join(dir, "big")); len(entries) != app.MaxListedFiles+1 {

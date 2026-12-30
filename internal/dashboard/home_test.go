@@ -19,6 +19,8 @@ func homeModel(t *testing.T) *dashModel {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Attention tests need a kernel finding even on a fully provisioned host.
+	rep.Kernels = []app.KernelInfo{{Kind: "cpu", Error: "not found"}}
 	projects := []app.ProjectResult{
 		{Name: "app", Path: "/p/app/scuro.json", Members: []app.MemberState{{Name: "web", Kind: "vm"}, {Name: "db", Kind: "vm"}}},
 		{Name: "edge", Path: "/p/edge/scuro.json", Members: []app.MemberState{{Name: "web", Kind: "vm"}, {Name: "db", Kind: "file", File: "db.json"}}},

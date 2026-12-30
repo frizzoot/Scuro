@@ -467,3 +467,21 @@ func TestWriteFileRefusesANameThatWasReplaced(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveByteLimit(t *testing.T) {
+	data := evil(t, tar.Header{Name: "file", Mode: 0600}, "abc").Bytes()
+	dest := filepath.Join(t.TempDir(), "target")
+	write(t, dest, "old", 0600)
+	for _, limit := range []int64{512, 1024, int64(len(data)) - 1} {
+		err := Unpack(bytes.NewReader(data), dest, &Want{Name: "file", MaxBytes: limit})
+		if err == nil {
+			t.Fatalf("accepted truncated archive at %d", limit)
+		}
+		if got, err := os.ReadFile(dest); err != nil || string(got) != "old" {
+			t.Fatalf("%q %v", got, err)
+		}
+	}
+	if err := Unpack(bytes.NewReader(data), dest, &Want{Name: "file", MaxBytes: int64(len(data))}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -53,3 +53,26 @@ func BenchmarkExecFrame(b *testing.B) {
 		}
 	})
 }
+
+type shortFrameWriter struct{}
+
+func (shortFrameWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestExecFrameInto(t *testing.T) {
+	var wire bytes.Buffer
+	if err := WriteExecFrame(&wire, ExecStdout, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(wire.Bytes(), []byte{1, 0, 0, 0, 3, 'a', 'b', 'c'}) {
+		t.Fatal(wire.Bytes())
+	}
+	r := ExecFrameReader{R: &wire}
+	dst := make([]byte, 0, 12)
+	ch, p, err := r.ReadExecFrameInto(dst)
+	if err != nil || ch != ExecStdout || string(p) != "abc" || &p[0] != &dst[:1][0] || cap(p) != len(p) {
+		t.Fatalf("%d %q %v", ch, p, err)
+	}
+	if err := WriteExecFrame(shortFrameWriter{}, ExecStdout, p); err != io.ErrShortWrite {
+		t.Fatal(err)
+	}
+}

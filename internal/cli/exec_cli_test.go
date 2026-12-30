@@ -390,3 +390,24 @@ func TestExecWaitStopsAtOlderAgentAndStoppedBoot(t *testing.T) {
 		}
 	}
 }
+
+func TestExecStdoutBudget(t *testing.T) {
+	fakeAgentDaemon(t, true)
+	for _, tc := range []struct {
+		args   []string
+		code   int
+		output string
+	}{
+		{[]string{"-max-bytes", "3", "box", "cat"}, 3, "ABC"},
+		{[]string{"-max-bytes", "2", "box", "cat"}, 1, "AB"},
+		{[]string{"-json", "-max-bytes", "2", "box", "cat"}, 1, ""},
+		{[]string{"-max-bytes", "0", "box", "cat"}, 2, ""},
+		{[]string{"-max-bytes", "1", "-check", "box"}, 2, ""},
+	} {
+		var out, diag bytes.Buffer
+		code := execCmd(tc.args, strings.NewReader("abc"), &out, &diag)
+		if code != tc.code || out.String() != tc.output || code == 1 && !strings.Contains(diag.String(), "-max-bytes") {
+			t.Errorf("%v: %d %q %q", tc.args, code, out.String(), diag.String())
+		}
+	}
+}
