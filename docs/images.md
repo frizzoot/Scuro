@@ -69,7 +69,8 @@ Portable recipes use Debian main, the signed CPU kernel, and one of the
 shipped `base` or `workbench` workloads. A recipe can use the short workload
 name or its shipped relative path. Host files and trees, arbitrary workload
 paths, custom kernels, and an unpinned archive are refused. Previewing reports
-`builder_source` and `builder_policy`, and reports a missing or unverifiable
+`builder_source`, `builder_security_source` (for a Debian release with security
+updates) and `builder_policy`, and reports a missing or unverifiable
 CPU kernel as a warning.
 
 Each build starts a new disposable VM (`scuro-builder-...`) from the installed
@@ -78,7 +79,8 @@ secure guest channel. It permits read-only HTTPS to `deb.debian.org` and
 `snapshot.debian.org` only, with no SSH listeners, VM routes, or GPU. Changing
 the resulting VM's policy flags has no effect on the builder policy.
 
-Inside the builder VM, `mmdebstrap` assembles the pinned Debian packages and
+Inside the builder VM, `mmdebstrap` assembles the pinned Debian packages,
+including the updates and security updates of the release up to the same date, and
 streams the archive to the host. The host treats that stream as untrusted: it
 checks archive limits, strips privileged modes and special files, captures the
 package inventory, injects the host's verified `scuro-agent` and `workload.json`,

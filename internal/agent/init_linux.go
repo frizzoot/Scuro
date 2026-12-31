@@ -466,14 +466,14 @@ func PowerOff() {
 	}
 }
 
-// waitProcessesExit waits up to limit for all non-PID-1 user processes to
-// exit after SIGTERM so clean shutdowns do not burn a fixed sleep.
+// waitProcessesExit waits up to limit for all other user processes to exit
+// after SIGTERM, so that a clean shutdown does not always take the whole limit.
 func waitProcessesExit(limit time.Duration) {
 	deadline := time.Now().Add(limit)
 	for {
 		for children.collect() {
 		}
-		if err := syscall.Kill(-1, 0); errors.Is(err, syscall.ESRCH) {
+		if !userProcessesRun("/proc") {
 			return
 		}
 		rem := time.Until(deadline)
@@ -482,4 +482,41 @@ func waitProcessesExit(limit time.Duration) {
 		}
 		time.Sleep(min(25*time.Millisecond, rem))
 	}
+}
+
+// userProcessesRun reports whether a process other than this one and the
+// kernel's own threads runs. kill(-1, 0) cannot answer this for PID 1 of a
+// machine, because it finds the kernel threads too. A list that cannot be read
+// counts as running processes.
+func userProcessesRun(proc string) bool {
+	ents, err := os.ReadDir(proc)
+	if err != nil {
+		return true
+	}
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(proc, e.Name(), "stat"))
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+			continue // it ended since the list was read
+		}
+		if err != nil || !endedOrKernel(string(b)) {
+			return true
+		}
+	}
+	return false
+}
+
+// endedOrKernel reads a /proc/PID/stat line. The name of the process, in
+// parentheses, can hold any character.
+func endedOrKernel(stat string) bool {
+	const kernelThread = 0x00200000 // PF_KTHREAD
+	f := strings.Fields(stat[strings.LastIndexByte(stat, ')')+1:])
+	if len(f) < 7 {
+		return false
+	}
+	flags, err := strconv.ParseUint(f[6], 10, 64)
+	return f[0] == "Z" || f[0] == "X" || err == nil && flags&kernelThread != 0
 }

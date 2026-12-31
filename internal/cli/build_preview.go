@@ -96,7 +96,7 @@ type buildPreview struct {
 	Name, Backend, Architecture, Release, Snapshot string
 	BackendAvailable, Install                      bool
 	SourceDateEpoch                                int64
-	BuilderSource                                  string
+	BuilderSource, BuilderSecuritySource           string
 	BuilderPolicy                                  *policy.Policy
 	Packages, Warnings                             []string
 	Kernel                                         previewKernel
@@ -124,6 +124,9 @@ func (p buildPreview) write(out, errOut io.Writer) error {
 	}
 	if p.BuilderSource != "" {
 		fields["builder_source"] = p.BuilderSource
+		if p.BuilderSecuritySource != "" {
+			fields["builder_security_source"] = p.BuilderSecuritySource
+		}
 		fields["builder_policy"] = p.BuilderPolicy
 	}
 	if writeJSONObject(out, errOut, fields) != 0 {
@@ -199,6 +202,7 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 	}
 	if r.BuilderSource != "" {
 		p.Backend, p.BackendAvailable, p.BuilderSource = "builder", true, r.BuilderSource
+		p.BuilderSecuritySource = r.BuilderSecuritySource
 		p.BuilderPolicy, err = imagebuild.BuilderVMPolicy("scuro-builder")
 		if err != nil {
 			return p, err

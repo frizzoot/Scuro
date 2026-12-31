@@ -157,15 +157,18 @@ func (b *Builder) PreparePrograms() error {
 type Resolved struct {
 	Spec Spec
 	// BuilderSource and KernelProblem are populated by builder previews.
-	BuilderSource   string
-	BuilderWorkload *agent.Workload
-	KernelProblem   string
-	Kernel          string
-	kernelInfo      *kernelstore.Info // verified generation, nil for an explicit path
-	Workload        string
-	Files           []File // Src expanded
-	Trees           []string
-	NVIDIADir       string // build/nvidia/VERSION, when Spec.NVIDIA is set
+	BuilderSource string
+	// BuilderSecuritySource is the archive of the release's security updates
+	// from the same date. It is empty for a release without them.
+	BuilderSecuritySource string
+	BuilderWorkload       *agent.Workload
+	KernelProblem         string
+	Kernel                string
+	kernelInfo            *kernelstore.Info // verified generation, nil for an explicit path
+	Workload              string
+	Files                 []File // Src expanded
+	Trees                 []string
+	NVIDIADir             string // build/nvidia/VERSION, when Spec.NVIDIA is set
 	// SystemTree is the expanded system.tree, when the spec has one.
 	SystemTree string
 	// Needs is what the signed manifest declares (see Spec.Needs).

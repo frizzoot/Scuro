@@ -39,6 +39,7 @@ release="$1"
 source_url="$2"
 packages="$3"
 login_home="$4"
+security_url="$5"
 export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C.UTF-8
 if ! command -v mmdebstrap >/dev/null 2>&1; then
@@ -69,7 +70,13 @@ set -- \
 if [ -r /run/scuro-ca/ca-bundle.pem ]; then
 	set -- "$@" --aptopt='Acquire::https::CAInfo "/run/scuro-ca/ca-bundle.pem"'
 fi
-mmdebstrap "$@" "$release" "$root" "$source_url"
+# With a mirror given, mmdebstrap adds no suites of its own. Name the ones that
+# hold the updates of the release, as a source build does.
+set -- "$@" "$release" "$root" "deb $source_url $release main"
+if [ -n "$security_url" ]; then
+	set -- "$@" "deb $source_url $release-updates main" "deb $security_url $release-security main"
+fi
+mmdebstrap "$@"
 if ! grep -q '^scuro:' "$root/etc/passwd"; then
 	home=/tmp
 	shell=/usr/sbin/nologin
@@ -151,6 +158,7 @@ func builderPrepareRequest(r *imagebuild.Resolved) (*proto.ExecRequest, error) {
 		Argv: []string{
 			"/bin/sh", "-eu", "-c", builderPrepareScript, "scuro-builder",
 			r.Spec.Release, r.BuilderSource, strings.Join(r.Spec.Packages, ","), r.Spec.LoginHome,
+			r.BuilderSecuritySource,
 		},
 		Env: env,
 	}

@@ -52,6 +52,10 @@ Every item passes on the release revision, or the candidate is not built.
    in place for inspection. Run `scuro uninstall` afterwards on a host you can spare.
    Before the uninstall, run `sh tools/check/project-check.sh`. It checks the project commands on
    policy files and on saved VMs that it never starts, then removes what it made.
+   After a build of the `workbench` image with the isolated builder, run
+   `python3 tools/check/image-updates.py workbench images/workbench/policy.json`. It compares each
+   package of the image with the main, updates and security archives of its snapshot, and prints how
+   long the VM takes to stop.
 7. On a fresh GPU host with the package installed, run `scuro gpu setup`, then
    `sh tools/check/hardware-check.sh -gpu` over SSH (add `-card ADDR` when the host has several cards).
    The desktop on that card stops, so log out of it first. The check
