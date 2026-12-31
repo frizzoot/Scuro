@@ -455,11 +455,11 @@ func (m *dashModel) jump(item app.AttnItem) *app.DashAction {
 		return nil
 	}
 	m.pushBack()
-	if item.Kind == "Machine" && m.filter != "" {
+	if (item.Kind == "Machine" || item.Screen == screenMachines) && m.filter != "" {
 		m.filter = ""
 	}
 	a := m.gotoSection(item.Screen, s)
-	if a != nil && item.Screen != screenHome && item.Key != "" && !m.selectAttention(item) {
+	if a != nil && item.Screen != screenHome && m.mode != modeHost && item.Key != "" && !m.selectAttention(item) {
 		a.Attention = &item
 		m.pendingJump = &item
 	}

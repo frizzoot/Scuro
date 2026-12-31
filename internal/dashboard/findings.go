@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"scuro/internal/app"
+	"scuro/internal/buildinfo"
 	"scuro/internal/helperipc"
 	"scuro/internal/term"
 )
@@ -217,9 +218,9 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 	for _, c := range r.Cards {
 		switch c.State {
 		case helperipc.CardQuarantined:
-			add("Error", "GPU", c.Addr, "quarantined", "Kept back from every VM. Inspect the helper journal", screenHost, "GPUs")
+			add("Error", "GPU", c.Addr, "quarantined", "Quarantined and withheld from VMs. Check the helper journal", screenHost, "GPUs")
 		case helperipc.CardDirty:
-			add("Warning", "GPU", c.Addr, "dirty", "Can hold data of a VM. The next VM wipes it first", screenHost, "GPUs")
+			add("Warning", "GPU", c.Addr, "dirty", "May retain previous VM memory. The next VM resets it before use", screenHost, "GPUs")
 		}
 	}
 	for _, v := range r.Vaults {
@@ -241,15 +242,25 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 	}
 	for _, c := range r.Builds {
 		if c.Status == "different" || c.SourceDiffers {
-			name := c.Component
+			label := buildComponentLabel(c.Component)
 			if c.VM != "" {
-				name += " (" + c.VM + ")"
+				name := label + " (" + c.VM + ")"
+				problem := "Running guest agent differs from the installed host agent"
+				if c.Status != "different" {
+					problem = "Running guest agent was built from a different release or checkout than the host agent"
+				}
+				add("Warning", "Build", name, "guest_differs", problem, screenMachines, "All")
+				out[len(out)-1].Key = c.VM
+				continue
 			}
-			problem := "Installed and running builds differ"
+			rule := "host_differs"
+			problem := "Running service binary differs from the installed build (restart required)"
 			if c.Status != "different" {
-				problem = "Built from a different source than the installed one"
+				rule = "host_source_differs"
+				problem = "Running service was built from a different release or checkout than this CLI"
 			}
-			add("Warning", "Build", name, "differs", problem, screenHome, "Inventory")
+			add("Warning", "Build", label, rule, problem, screenHost, "Overview")
+			out[len(out)-1].Key = c.Component
 		}
 	}
 
@@ -395,13 +406,45 @@ func checkVerdict(r *app.ReportData, f finding) (int, string) {
 			}
 		}
 	case "Build":
-		for _, c := range r.Builds {
-			name := c.Component
-			if c.VM != "" {
-				name += " (" + c.VM + ")"
-			}
-			if name != f.Key {
+		var hostAgent, cliRunning *buildinfo.Identity
+		for _, b := range r.Builds {
+			if b.VM != "" {
 				continue
+			}
+			switch b.Component {
+			case "host_agent":
+				hostAgent = b.Installed
+			case "command_line":
+				cliRunning = b.Running
+			}
+		}
+		for _, c := range r.Builds {
+			if !buildMatchesFinding(c, f) {
+				continue
+			}
+			if f.rule == "guest_differs" {
+				switch {
+				case c.Status == "stopped" || c.Status == "not_applicable":
+					return verdictGone, "Not running"
+				case c.Status == "different" || c.SourceDiffers:
+					return verdictFails, ""
+				case c.Status == "reported" && c.Running != nil && hostAgent != nil:
+					if same, known := buildinfo.SameSource(*hostAgent, *c.Running); known && same {
+						return verdictPasses, ""
+					}
+				}
+				return verdictPending, "Comparison unavailable"
+			}
+			if f.rule == "host_source_differs" {
+				switch {
+				case c.Status == "different" || c.SourceDiffers:
+					return verdictFails, ""
+				case c.Running != nil && cliRunning != nil:
+					if same, known := buildinfo.SameSource(*cliRunning, *c.Running); known && same {
+						return verdictPasses, ""
+					}
+				}
+				return verdictPending, "Comparison unavailable"
 			}
 			switch {
 			case c.Status == "different" || c.SourceDiffers:
@@ -498,17 +541,12 @@ func (m *dashModel) findingPreview(f finding) []string {
 		}
 	case "Build":
 		for _, c := range r.Builds {
-			name := c.Component
-			if c.VM != "" {
-				name += " (" + c.VM + ")"
-			}
-			if name == f.Key {
+			if buildMatchesFinding(c, f) {
 				what = f.Problem
 				if c.Note != "" {
 					what += ". " + term.Clean(term.UpperFirst(c.Note))
-				}
-				if c.VM != "" {
-					what += ". Reported by the guest, not verified"
+				} else if c.VM != "" {
+					what += ". Guest-reported identity, not verified by attestation"
 				}
 			}
 		}
@@ -527,6 +565,31 @@ func (m *dashModel) findingPreview(f finding) []string {
 		}
 	}
 	return []string{what, when}
+}
+
+// buildComponentLabel turns internal build component identifiers into
+// readable names for Attention rows.
+func buildComponentLabel(component string) string {
+	switch component {
+	case "guest_agent":
+		return "Guest Agent"
+	case "daemon_router":
+		return "Daemon Router"
+	case "command_line":
+		return "CLI"
+	case "helper":
+		return "Root Helper"
+	case "host_agent":
+		return "Host Agent"
+	}
+	return term.UpperFirst(strings.ReplaceAll(component, "_", " "))
+}
+
+func buildMatchesFinding(c buildinfo.Component, f finding) bool {
+	if f.rule == "guest_differs" {
+		return c.VM != "" && c.Component == "guest_agent" && c.VM == f.Key
+	}
+	return c.VM == "" && c.Component == f.Key
 }
 
 // nameList is up to n names, then how many more.

@@ -432,10 +432,24 @@ func (m *dashModel) findingRecord(f finding, result, text string) message {
 	}
 	switch f.Kind {
 	case "Machine", "Vault", "Disk", "Image", "Policy", "Route":
-		for _, p := range m.homeIndex {
-			if itemInProject(p, f.AttnItem, m.rep) {
-				rec.projects = append(rec.projects, p.Path)
+		for _, list := range [][]app.ProjectResult{m.homeIndex, m.opened} {
+			for _, p := range list {
+				if itemInProject(p, f.AttnItem, m.rep) && !slices.Contains(rec.projects, p.Path) {
+					rec.projects = append(rec.projects, p.Path)
+				}
 			}
+		}
+	case "Build":
+		if f.Screen == screenMachines && f.Key != "" {
+			for _, list := range [][]app.ProjectResult{m.homeIndex, m.opened} {
+				for _, p := range list {
+					if itemInProject(p, f.AttnItem, m.rep) && !slices.Contains(rec.projects, p.Path) {
+						rec.projects = append(rec.projects, p.Path)
+					}
+				}
+			}
+		} else {
+			rec.hostWide = true
 		}
 	default:
 		rec.hostWide = true

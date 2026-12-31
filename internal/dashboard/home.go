@@ -401,6 +401,10 @@ func itemInProject(p app.ProjectResult, a app.AttnItem, r *app.ReportData) bool 
 	case "Route":
 		from, to := routeEnds(a.Key)
 		return p.IsVMMember(from) || p.IsVMMember(to)
+	case "Build":
+		if a.Screen == screenMachines && a.Key != "" {
+			return p.IsVMMember(a.Key)
+		}
 	}
 	return true
 }

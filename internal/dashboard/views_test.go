@@ -41,11 +41,69 @@ func TestAttentionView(t *testing.T) {
 			t.Errorf("%s %s opened %s › %s", it.Kind, it.Name, screenNames[g], screenSections[g][s].name)
 		}
 	}
-	// Builds that differ open Inventory, which names them.
-	m.rep = &app.ReportData{Builds: []buildinfo.Component{{Component: "daemon", Status: "different"}}}
+	// Host component build mismatches open Host › Overview without a row-lookup error on refresh.
+	m.rep = &app.ReportData{Builds: []buildinfo.Component{{Component: "daemon_router", Status: "different"}}}
 	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))
-	if press(m, "\r"); m.mode != modeInventory {
-		t.Errorf("Enter on a build: %v", m.mode)
+	if !strings.Contains(plainScreen(m), "Daemon Router") {
+		t.Errorf("host build finding not humanized:\n%s", plainScreen(m))
+	}
+	a := press(m, "\r")
+	if m.mode != modeHost || a == nil {
+		t.Fatalf("Enter on a host build: mode=%v act=%+v, want modeHost", m.mode, a)
+	}
+	m.result(dashResult{act: *a, resp: &helperipc.Response{}, host: hostModel().host})
+	if strings.Contains(m.status, "Could not find") {
+		t.Errorf("host build jump reported missing row after refresh: %q", m.status)
+	}
+	// Guest agent build mismatches open Machines › All with that VM selected,
+	// and clear on Recheck once the reported agent matches the host agent.
+	cleanBuild := &buildinfo.Identity{
+		Version: "v0.4.0", Revision: strings.Repeat("a", 40),
+		SourceState: "clean", GoVersion: "go1.25.0", GOOS: "linux", GOARCH: "amd64",
+	}
+	otherBuild := &buildinfo.Identity{
+		Version: "v0.4.0", Revision: strings.Repeat("b", 40),
+		SourceState: "clean", GoVersion: "go1.25.0", GOOS: "linux", GOARCH: "amd64",
+	}
+	m.setVMs([]helperipc.VMInfo{
+		{Name: "alpha", State: helperipc.StateRunning},
+		{Name: "debian", State: helperipc.StateRunning},
+	})
+	m.rep = &app.ReportData{Builds: []buildinfo.Component{
+		{Component: "host_agent", Installed: cleanBuild, Status: "installed_only"},
+		{Component: "guest_agent", VM: "debian", Running: otherBuild, Status: "reported", SourceDiffers: true},
+	}}
+	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))
+	if out := plainScreen(m); !strings.Contains(out, "Guest Agent (debian)") || !strings.Contains(out, "different release or checkout") {
+		t.Errorf("guest agent finding wording:\n%s", out)
+	}
+	a = press(m, "\r")
+	if a != nil {
+		m.result(dashResult{act: *a, resp: &helperipc.Response{VMs: m.allVMs}})
+	}
+	if v, ok := m.selected(); m.mode != modeList || !ok || v.Name != "debian" {
+		t.Errorf("Enter on guest_agent (debian): mode=%v sel=%+v, want Machines › debian", m.mode, v)
+	}
+	// Recheck with confirmed matching guest and host agent clears the finding.
+	m.rep = &app.ReportData{Builds: []buildinfo.Component{
+		{Component: "host_agent", Installed: cleanBuild, Status: "installed_only"},
+		{Component: "guest_agent", VM: "debian", Running: cleanBuild, Status: "reported", SourceDiffers: false},
+	}}
+	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))
+	if len(m.attention()) != 0 {
+		t.Errorf("matching guest agent did not clear Attention finding: %+v", m.attention())
+	}
+	// Controls screen uses idiomatic Linux "Root" terminology rather than "Administrator".
+	m.mode = modeSettings
+	m.setSec = 1
+	m.admin = false
+	if out := plainScreen(m); !strings.Contains(out, "Root Only") || strings.Contains(strings.ToLower(out), "administrator") {
+		t.Errorf("Controls screen wording:\n%s", out)
+	}
+	m.controlSel = 0
+	press(m, "\r")
+	if !strings.Contains(m.status, "requires root") {
+		t.Errorf("non-root scope status = %q, want 'requires root'", m.status)
 	}
 	m.rep = &app.ReportData{}
 	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))
