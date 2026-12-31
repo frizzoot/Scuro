@@ -201,3 +201,99 @@ func TestLayoutDrivenMouseHitsAcrossTabsSectionsAndFooter(t *testing.T) {
 		t.Errorf("clicking compact '←' arrow failed (netSec=%d)", m.netSec)
 	}
 }
+
+func TestPR2ReviewFollowups(t *testing.T) {
+	// 1. Attention filter set to warnings while an error exists must never show "All clear".
+	m := testModel()
+	m.w, m.h = 100, 32
+	m.mode = modeInventory
+	m.homeIndexRead = true
+	m.homeIndex = []app.ProjectResult{
+		{Path: "/tmp/app.json", Name: "app", Members: []app.MemberState{{Name: "web"}, {Name: "db"}}},
+		{Path: "/tmp/other.json", Name: "other", Members: []app.MemberState{{Name: "lab"}}},
+	}
+	m.rep = &app.ReportData{
+		VMs: []helperipc.VMInfo{{Name: "web", State: helperipc.StateRunning}},
+		Images: []helperipc.ImageInfo{
+			{Name: "broken", Error: "signature invalid"},
+		},
+	}
+	m.attnView = attnWarnings // user filtered Attention to warnings only
+	out := plainScreen(m)
+	if strings.Contains(out, "All clear") || !strings.Contains(out, "1 error") {
+		t.Errorf("filtered Attention caused false All clear:\n%s", out)
+	}
+
+	// 2. Scoped project summary shows project name + member count, not global project count.
+	m.scope = homeScope{path: "/tmp/app.json", name: "app"}
+	scopedOut := plainScreen(m)
+	if strings.Contains(scopedOut, "2 projects") || !strings.Contains(scopedOut, "2 members") {
+		t.Errorf("scoped Home summary contradicted Inventory:\n%s", scopedOut)
+	}
+
+	// 3. Machine header counts respect active search filter.
+	m.mode = modeList
+	m.listSec = listAll
+	m.loaded = true
+	m.listFull = true
+	m.setVMs([]helperipc.VMInfo{
+		{Name: "web", State: helperipc.StateRunning, Image: "debian"},
+		{Name: "api", State: helperipc.StateRunning, Image: "debian"},
+		{Name: "old", State: helperipc.StateStopped, Image: "debian"},
+	})
+	m.filter = "web"
+	m.setVMs(m.allVMs)
+	row3 := strings.Split(plainScreen(m), "\n")[2]
+	for _, want := range []string{"Active (1)", "All (1)", "Stopped (0)"} {
+		if !strings.Contains(row3, want) {
+			t.Errorf("filtered Machines counts missing %q: %q", want, row3)
+		}
+	}
+
+	// 4. Inventory summary reserves room for selected-row incomplete failure explanation at 80x25..80x28.
+	m.mode = modeInventory
+	m.scope = homeScope{}
+	m.rep = &app.ReportData{
+		VMs:    []helperipc.VMInfo{{Name: "web", State: helperipc.StateRunning}},
+		Unread: map[string]string{"Host Access": "firewall rules unreadable"},
+	}
+	// Select the Host Access row (which carries the FirewallErr problem).
+	rows := m.inventoryRows()
+	for i, r := range rows {
+		if r.Resource == "Host Access" {
+			m.repSel = i
+			break
+		}
+	}
+	for _, h := range []int{25, 26, 27, 28} {
+		m.w, m.h = 80, h
+		scr := plainScreen(m)
+		if !strings.Contains(scr, "firewall rules unreadable") {
+			t.Errorf("80x%d hid selected-row failure explanation:\n%s", h, scr)
+		}
+	}
+
+	// 5a. Host summary strip at 72 cols uses short labels without ellipsis clipping.
+	hm := hostModel()
+	hm.mode = modeHost
+	hm.w, hm.h = 72, 30
+	hm.host.Limits = &helperipc.HostLimits{VCPULimit: 16, MemoryMiBLimit: 32768, VCPUsAllocated: 6, MemoryMiBAllocated: 12288}
+	h72 := plainScreen(hm)
+	for _, want := range []string{"CPU 38%", "Mem 38%", "Disk free", "CPU temp"} {
+		if !strings.Contains(h72, want) {
+			t.Errorf("Host summary at 72 cols clipped or missing %q:\n%s", want, h72)
+		}
+	}
+
+	// 5b. Long Network Activity destination preserves "0 matches · x Clear" at narrow width.
+	m.mode = modeView
+	m.viewSec = viewNetActivity
+	m.w, m.h = 72, 24
+	m.details = map[string]*helperipc.VMDetail{}
+	m.netAct = map[string]*helperipc.NetActivity{}
+	m.actDest = "very-long-service-hostname.internal.production.example.com:8443"
+	na := plainScreen(m)
+	if !strings.Contains(na, "0 matches · x Clear") {
+		t.Errorf("long destination truncated actionable clear hint:\n%s", na)
+	}
+}

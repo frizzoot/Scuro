@@ -126,9 +126,31 @@ func (m *dashModel) inventoryScreen(w, room int) []string {
 	for _, miss := range m.rep.Missing {
 		extra = append(extra, m.fit([]seg{{" " + term.Clean(miss), term.AnsiYellow}}, w, false, ""))
 	}
-	// Show a compact 2-line summary strip when space permits without sacrificing
-	// visible inventory rows (at 80x24 we preserve the baseline row budget).
-	if !old && w >= 76 && len(rows)+2+len(top)+len(extra)+3 <= room {
+	// As the table lays out (see table): each column as wide as its widest
+	// text up to 32; VISIBILITY is the first to go when the row is too wide.
+	wid := make([]int, len(cols))
+	for i, c := range cols {
+		wid[i] = textCells(c.head)
+		for _, r := range cells {
+			wid[i] = min(max(wid[i], textCells(term.Clean(r[i].text))), 32)
+		}
+	}
+	dropped := 7+wid[0]+wid[1]+wid[2]+wid[3] > w
+	detailRoom := w - 7 - wid[0] - wid[1] - wid[2]
+	if dropped {
+		detailRoom += wid[2] + 2
+	}
+	ctx := inventoryContext(rows[m.repSel], min(detailRoom, 32), dropped)
+	ctxNeed := 0
+	for _, c := range ctx {
+		ctxNeed += len(wrapText(term.Clean(c), max(w-2, 10)))
+	}
+	if ctxNeed > 0 {
+		ctxNeed++ // separator row before context lines
+	}
+	// Show a compact 2-line summary strip only when space permits without
+	// hiding selected-row details, incomplete inventory notices, or rows.
+	if !old && w >= 76 && len(rows)+2+len(top)+len(extra)+ctxNeed+3 <= room {
 		if strip := m.homeSummaryStrip(w); len(strip) > 0 {
 			top = append(top, strip...)
 			top = append(top, "")
@@ -144,21 +166,7 @@ func (m *dashModel) inventoryScreen(w, room int) []string {
 		}
 		return out
 	}
-	// As the table lays out (see table): each column as wide as its widest
-	// text up to 32; VISIBILITY is the first to go when the row is too wide.
-	wid := make([]int, len(cols))
-	for i, c := range cols {
-		wid[i] = textCells(c.head)
-		for _, r := range cells {
-			wid[i] = min(max(wid[i], textCells(term.Clean(r[i].text))), 32)
-		}
-	}
-	dropped := 7+wid[0]+wid[1]+wid[2]+wid[3] > w
-	detailRoom := w - 7 - wid[0] - wid[1] - wid[2]
-	if dropped {
-		detailRoom += wid[2] + 2
-	}
-	return append(top, m.withLines(w, room, inventoryContext(rows[m.repSel], min(detailRoom, 32), dropped), table)...)
+	return append(top, m.withLines(w, room, ctx, table)...)
 }
 
 // homeSummaryStrip draws four compact two-line summary tiles for Home ›
@@ -207,33 +215,43 @@ func (m *dashModel) homeSummaryStrip(w int) []string {
 		stopLbl = "In project"
 	}
 
-	attnItems := m.attention()
+	// Derive Attention status from the complete scoped findings (independent
+	// of the user's active Attention filter).
+	tally := m.attnTally()
 	attnVal := "All clear"
 	attnLbl := "Attention"
 	attnSt := term.AnsiGreen
-	if len(attnItems) > 0 {
-		tally := m.attnTally()
-		if tally[attnErrors] > 0 {
-			attnVal = fmt.Sprintf("%d %s", tally[attnErrors], term.Plural(tally[attnErrors], "error", "errors"))
-			attnSt = term.AnsiRed
-		} else {
-			attnVal = fmt.Sprintf("%d %s", len(attnItems), term.Plural(len(attnItems), "warning", "warnings"))
-			attnSt = term.AnsiYellow
-		}
+	switch {
+	case tally[attnErrors] > 0:
+		attnVal = fmt.Sprintf("%d %s", tally[attnErrors], term.Plural(tally[attnErrors], "error", "errors"))
+		attnSt = term.AnsiRed
+		attnLbl = "Open Attention"
+	case tally[attnWarnings] > 0:
+		attnVal = fmt.Sprintf("%d %s", tally[attnWarnings], term.Plural(tally[attnWarnings], "warning", "warnings"))
+		attnSt = term.AnsiYellow
+		attnLbl = "Open Attention"
+	case tally[attnUnchecked] > 0:
+		attnVal = fmt.Sprintf("%d unchecked", tally[attnUnchecked])
+		attnSt = term.AnsiYellow
 		attnLbl = "Open Attention"
 	}
 
 	projVal := "Unavailable"
 	projLbl := "Projects"
 	projSt := term.AnsiDim
-	if m.homeIndexRead {
+	if m.scope.path != "" {
+		projVal = term.Clean(m.scope.name)
+		projSt = term.AnsiBold + term.AnsiBrightWhite
+		if p, ok := m.scopeProject(); ok {
+			n := len(p.Members)
+			projLbl = fmt.Sprintf("%d %s", n, term.Plural(n, "member", "members"))
+		} else {
+			projLbl = "Selected project"
+		}
+	} else if m.homeIndexRead {
 		projVal = fmt.Sprintf("%d %s", len(m.homeIndex), term.Plural(len(m.homeIndex), "project", "projects"))
 		projSt = term.AnsiBold + term.AnsiBrightWhite
-		if m.scope.path != "" {
-			projLbl = "Project: " + term.Clean(m.scope.name)
-		} else {
-			projLbl = "All projects"
-		}
+		projLbl = "All projects"
 	}
 
 	return m.summaryStrip([]summaryTile{

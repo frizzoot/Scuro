@@ -502,6 +502,7 @@ func (m *dashModel) hostScreen(w, room int) []string {
 
 func (m *dashModel) hostSummaryStrip(w int) []string {
 	h := m.host
+	compact := w < 84
 	var cpuVal, cpuLbl, cpuSt string
 	var memVal, memLbl, memSt string
 	switch {
@@ -510,7 +511,11 @@ func (m *dashModel) hostSummaryStrip(w int) []string {
 		if l.VCPULimit > 0 {
 			pct := min(100, (l.VCPUsAllocated*100+l.VCPULimit/2)/l.VCPULimit)
 			cpuVal = fmt.Sprintf("%d / %d vCPUs", l.VCPUsAllocated, l.VCPULimit)
-			cpuLbl = fmt.Sprintf("CPU allocated %d%%", pct)
+			if compact {
+				cpuLbl = fmt.Sprintf("CPU %d%%", pct)
+			} else {
+				cpuLbl = fmt.Sprintf("CPU allocated %d%%", pct)
+			}
 			cpuSt = app.UsageStyle(pct)
 		} else {
 			cpuVal = fmt.Sprintf("%d vCPUs", l.VCPUsAllocated)
@@ -519,7 +524,11 @@ func (m *dashModel) hostSummaryStrip(w int) []string {
 		if l.MemoryMiBLimit > 0 {
 			pct := min(100, int((int64(l.MemoryMiBAllocated)*100+int64(l.MemoryMiBLimit)/2)/int64(l.MemoryMiBLimit)))
 			memVal = fmt.Sprintf("%s / %s", term.SizeMiB(l.MemoryMiBAllocated), term.SizeMiB(l.MemoryMiBLimit))
-			memLbl = fmt.Sprintf("Mem allocated %d%%", pct)
+			if compact {
+				memLbl = fmt.Sprintf("Mem %d%%", pct)
+			} else {
+				memLbl = fmt.Sprintf("Mem allocated %d%%", pct)
+			}
 			memSt = app.UsageStyle(pct)
 		} else {
 			memVal = term.SizeMiB(l.MemoryMiBAllocated)
@@ -528,6 +537,9 @@ func (m *dashModel) hostSummaryStrip(w int) []string {
 	default:
 		cpuVal, cpuLbl, cpuSt = "Unavailable", "CPU allocated", term.AnsiDim
 		memVal, memLbl, memSt = "Unavailable", "Mem allocated", term.AnsiDim
+		if compact {
+			cpuLbl, memLbl = "CPU limit", "Mem limit"
+		}
 	}
 
 	diskVal, diskLbl, diskSt := "Unavailable", "Storage", term.AnsiDim
@@ -535,13 +547,22 @@ func (m *dashModel) hostSummaryStrip(w int) []string {
 		used := pctOf(h.Data.Total-h.Data.Free, h.Data.Total)
 		diskVal = term.HumanBytes(h.Data.Free)
 		diskLbl = "Storage free"
+		if compact {
+			diskLbl = "Disk free"
+		}
 		diskSt = app.UsageStyle(used)
 	}
 
 	sensorVal, sensorLbl, sensorSt := fmt.Sprintf("%.2f", h.U.Load[0]), "Load average", ""
+	if compact {
+		sensorLbl = "Host load"
+	}
 	if h.U.TempC > 0 {
 		sensorVal = fmt.Sprintf("%d°C", h.U.TempC)
 		sensorLbl = "CPU temperature"
+		if compact {
+			sensorLbl = "CPU temp"
+		}
 		sensorSt = tempStyle(h.U.TempC)
 	}
 

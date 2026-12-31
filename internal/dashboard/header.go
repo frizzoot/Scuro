@@ -376,7 +376,7 @@ func (m *dashModel) sectionLabel(g, i int, withCounts bool) string {
 		switch s.key {
 		case "attention":
 			if m.rep != nil && m.repErr == "" {
-				if n := len(m.attention()); n > 0 {
+				if n := m.attnTally()[attnAll]; n > 0 {
 					return fmt.Sprintf("%s (%d)", s.name, n)
 				}
 			}
@@ -628,10 +628,14 @@ func (m *dashModel) machineFilterLayout(cur, indent, w int, withCounts bool) ([]
 	var hits []hitSpan
 	at := indent + textCells("Show ")
 
-	var activeN, stoppedN int
+	var activeN, stoppedN, allN int
 	haveCounts := withCounts && m.loaded && m.listErr == ""
 	if haveCounts {
 		for _, v := range m.allVMs {
+			if !m.matches(v) {
+				continue
+			}
+			allN++
 			if app.State(v) == helperipc.StateStopped {
 				stoppedN++
 			} else {
@@ -651,7 +655,7 @@ func (m *dashModel) machineFilterLayout(cur, indent, w int, withCounts bool) ([]
 				label = fmt.Sprintf("%s (%d)", s.name, activeN)
 			case listAll:
 				if m.listFull || stoppedN > 0 {
-					label = fmt.Sprintf("%s (%d)", s.name, len(m.allVMs))
+					label = fmt.Sprintf("%s (%d)", s.name, allN)
 				}
 			case listStopped:
 				if m.listFull || stoppedN > 0 {

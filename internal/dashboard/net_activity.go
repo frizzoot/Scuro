@@ -176,25 +176,44 @@ func (m *dashModel) netFilterNote() string {
 }
 
 func (m *dashModel) netFilterChipLine(w int, suffix string) string {
+	// Reserve room for actionable controls ("x Clear" + optional zero-match
+	// explanation) before truncating long filter values like destinations.
+	action := "x Clear"
+	if suffix != "" && (strings.HasPrefix(suffix, "0 matches") || strings.HasPrefix(suffix, "VM is stopped")) {
+		action = suffix + " · " + action
+		suffix = ""
+	}
 	segs := []seg{{" Filters ", term.AnsiDim}}
-	chip := func(text, style string) {
+	used := textCells(" Filters ")
+	tailNeed := textCells(action) + 1
+	addChip := func(text, style string) {
+		pad := 3 // "[text] " or " text  "
+		avail := w - used - tailNeed - pad
+		if avail < 6 {
+			return
+		}
+		if textCells(text) > avail {
+			text = string(clipRunes([]rune(text), avail, true))
+		}
 		if m.themeOn() {
 			segs = append(segs, seg{" " + text + " ", stPillInset + style}, seg{" ", ""})
 		} else {
 			segs = append(segs, seg{"[" + text + "]", style}, seg{" ", ""})
 		}
+		used += textCells(text) + pad
 	}
 	if m.actStopped {
-		chip("Blocked & Failed", term.AnsiYellow)
+		addChip("Blocked & Failed", term.AnsiYellow)
 	}
 	if m.actVM != "" {
-		chip("VM: "+term.Clean(m.actVM), term.AnsiBrightCyan)
+		addChip("VM: "+term.Clean(m.actVM), term.AnsiBrightCyan)
 	}
 	if m.actDest != "" {
-		chip("Destination: "+term.Clean(m.actDest), term.AnsiBrightCyan)
+		addChip("Destination: "+term.Clean(m.actDest), term.AnsiBrightCyan)
 	}
-	segs = append(segs, seg{"x Clear", term.AnsiDim})
-	if suffix != "" {
+	segs = append(segs, seg{action, term.AnsiDim})
+	used += textCells(action)
+	if suffix != "" && used+3+textCells(suffix) <= w {
 		segs = append(segs, seg{" · " + suffix, term.AnsiDim})
 	}
 	if m.themeOn() {
