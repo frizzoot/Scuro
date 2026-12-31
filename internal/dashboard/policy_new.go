@@ -97,6 +97,7 @@ type menuState struct {
 	infoWidth int          // the width infoShown counts lines at
 	infoShown map[int]bool // the wrapped lines shown at infoWidth
 	infoNext  int          // the first wrapped line not shown yet
+	tone      dialogTone   // non-zero renders as a centered floating dialog when room permits
 }
 
 func (m *dashModel) askText(prompt string, back dashMode, done func(string) *app.DashAction) {
@@ -181,7 +182,7 @@ func (m *dashModel) menuKey(k dashKey) *app.DashAction {
 	n := len(m.menu.items)
 	switch k.code {
 	case keyTab, keyBackTab:
-		if m.menu.back == modeLaunch {
+		if m.menu.back == modeLaunch || m.menu.tone != dialogNone {
 			return nil
 		}
 		return m.tab(k)

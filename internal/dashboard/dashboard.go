@@ -402,9 +402,10 @@ type dashModel struct {
 
 	// Clickable cell ranges recorded during the most recent render() so mouse
 	// clicks match the exact layout the user saw (including counts and keycaps).
-	tabHits []hitSpan
-	secHits []hitSpan
-	keyHits []hitSpan
+	tabHits   []hitSpan
+	secHits   []hitSpan
+	keyHits   []hitSpan
+	dialogBox dialogBounds
 	// drawn is the last screen as rendered, row by row, for mouse presses.
 	drawn []string
 	// overlayStart is the first row in drawn covered by a bottom overlay or

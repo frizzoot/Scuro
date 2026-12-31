@@ -259,7 +259,7 @@ func TestVaultVerifyResultModal(t *testing.T) {
 		t.Fatalf("verify success modal: mode=%v title=%q", m.mode, m.menu.title)
 	}
 	out := plainScreen(m)
-	for _, want := range []string{"Backup verified", "Vault: web", "Size: 2048 MiB", "Recovery key: fp123", "Image: debian", "Manifest: sha256:abc", "Boot Options: console=ttyS0", "Guest unlock is not tested"} {
+	for _, want := range []string{"Backup verified", "Vault: web", "Size: 2048 MiB", "Recovery key: fp123", "Image: debian", "Manifest: sha256:abc", "Boot Options: console=ttyS0", "Guest unlock is not"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("verify success modal missing %q:\n%s", want, out)
 		}

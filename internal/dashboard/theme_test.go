@@ -246,22 +246,3 @@ func TestNewVMSelectionIndicatorPreservesIndent(t *testing.T) {
 		t.Errorf("New VM Hostname shifted when selected:\nbefore: %q\nafter:  %q", hostLine1[1:], hostLine2[len("▎"):])
 	}
 }
-
-func stripSGR(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		if s[i] == '\033' && i+1 < len(s) && s[i+1] == '[' {
-			j := i + 2
-			for j < len(s) && s[j] != 'm' {
-				j++
-			}
-			if j < len(s) {
-				i = j + 1
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-		i++
-	}
-	return b.String()
-}
