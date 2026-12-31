@@ -51,7 +51,7 @@ func (m *dashModel) controlSettingsKey(k dashKey) *app.DashAction {
 	case keyEnter:
 		if m.controlSel == 0 {
 			if !m.admin {
-				m.say("Whole Host needs administrator access. The scope stays My Workloads", true)
+				m.say("Whole Host requires root (run with sudo). The scope stays My Workloads", true)
 				return nil
 			}
 			m.askMenu("Control Scope", []menuItem{{label: "My Workloads", note: "Only the VMs of This User"}, {label: "Whole Host", note: "The VMs of All Users"}}, boolInt(m.controlAll), modeSettings, func(i int) *app.DashAction {
@@ -126,7 +126,7 @@ func (m *dashModel) controlSettingsScreen(w, room int) []string {
 	if m.controlAll {
 		scope = "Whole Host"
 	}
-	scopeAction := "Administrator Only"
+	scopeAction := "Root Only"
 	if m.admin {
 		scopeAction = "Change Scope"
 	}
@@ -169,13 +169,13 @@ func (m *dashModel) controlSettingsScreen(w, room int) []string {
 	}
 	if s := m.control; s != nil {
 		if s.HostNetwork || s.HostVMs {
-			notes = append(notes, seg{"Administrator restrictions stay in effect for this scope.", term.AnsiYellow})
+			notes = append(notes, seg{"Host-wide root restrictions stay in effect for this scope.", term.AnsiYellow})
 		}
 		if s.Problem != "" {
 			notes = append(notes, seg{s.Problem, term.AnsiRed})
 		}
 		if s.Unknown > 0 {
-			notes = append(notes, seg{fmt.Sprintf("%d %s an unknown owner. Whole Host includes them (administrator only).", s.Unknown, term.Plural(s.Unknown, "VM has", "VMs have")), term.AnsiYellow})
+			notes = append(notes, seg{fmt.Sprintf("%d %s an unknown owner. Whole Host includes them (root only).", s.Unknown, term.Plural(s.Unknown, "VM has", "VMs have")), term.AnsiYellow})
 		}
 		hasGPU := false
 		for _, v := range s.VM {

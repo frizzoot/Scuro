@@ -41,11 +41,47 @@ func TestAttentionView(t *testing.T) {
 			t.Errorf("%s %s opened %s › %s", it.Kind, it.Name, screenNames[g], screenSections[g][s].name)
 		}
 	}
-	// Builds that differ open Inventory, which names them.
-	m.rep = &app.ReportData{Builds: []buildinfo.Component{{Component: "daemon", Status: "different"}}}
+	// Host component build mismatches open Host › Overview.
+	m.rep = &app.ReportData{Builds: []buildinfo.Component{{Component: "daemon_router", Status: "different"}}}
 	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))
-	if press(m, "\r"); m.mode != modeInventory {
-		t.Errorf("Enter on a build: %v", m.mode)
+	if !strings.Contains(plainScreen(m), "Daemon Router") {
+		t.Errorf("host build finding not humanized:\n%s", plainScreen(m))
+	}
+	if press(m, "\r"); m.mode != modeHost {
+		t.Errorf("Enter on a host build: %v, want modeHost", m.mode)
+	}
+	// Guest agent build mismatches open Machines › All with that VM selected,
+	// and clear on Recheck once the reported agent matches the host agent.
+	m.setVMs([]helperipc.VMInfo{
+		{Name: "alpha", State: helperipc.StateRunning},
+		{Name: "debian", State: helperipc.StateRunning},
+	})
+	m.rep = &app.ReportData{Builds: []buildinfo.Component{{Component: "guest_agent", VM: "debian", Status: "reported", SourceDiffers: true}}}
+	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))
+	if out := plainScreen(m); !strings.Contains(out, "Guest Agent (debian)") || !strings.Contains(out, "different release or checkout") {
+		t.Errorf("guest agent finding wording:\n%s", out)
+	}
+	press(m, "\r")
+	if v, ok := m.selected(); m.mode != modeList || !ok || v.Name != "debian" {
+		t.Errorf("Enter on guest_agent (debian): mode=%v sel=%+v, want Machines › debian", m.mode, v)
+	}
+	// Recheck with matching guest agent must clear the finding instead of leaving it unchecked.
+	m.rep = &app.ReportData{Builds: []buildinfo.Component{{Component: "guest_agent", VM: "debian", Status: "reported", SourceDiffers: false}}}
+	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))
+	if len(m.attention()) != 0 {
+		t.Errorf("matching guest agent did not clear Attention finding: %+v", m.attention())
+	}
+	// Controls screen uses idiomatic Linux "Root" terminology rather than "Administrator".
+	m.mode = modeSettings
+	m.setSec = 1
+	m.admin = false
+	if out := plainScreen(m); !strings.Contains(out, "Root Only") || strings.Contains(strings.ToLower(out), "administrator") {
+		t.Errorf("Controls screen wording:\n%s", out)
+	}
+	m.controlSel = 0
+	press(m, "\r")
+	if !strings.Contains(m.status, "requires root") {
+		t.Errorf("non-root scope status = %q, want 'requires root'", m.status)
 	}
 	m.rep = &app.ReportData{}
 	m.gotoSection(screenHome, sectionIndex(screenHome, "Attention"))

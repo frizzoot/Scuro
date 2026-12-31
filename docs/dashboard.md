@@ -319,7 +319,7 @@ The Host screen shows the host and its resources.
 - **Doctor** shows the `scuro doctor` groups Required, Image builds and Optional features, with a summary header and `f` to toggle warnings and errors only.
 - **Controls**: the incident controls. Press `!` on any screen to open them.
 
-Controls block the network of the workloads or pause the VMs. Choose a control and press Enter to see what it does, then press `y` to apply it. The default scope is your own workloads. The administrator can choose the whole host. The header shows each restriction while it is active. See [pause the workloads](running-vms.md#pause-the-workloads).
+Controls block the network of the workloads or pause the VMs. Choose a control and press Enter to see what it does, then press `y` to apply it. The default scope is your own workloads. Running as root lets you choose the whole host. The header shows each restriction while it is active. See [pause the workloads](running-vms.md#pause-the-workloads).
 
 <!-- keys: Host -->
 | Where | Key | Action | What it does |
@@ -331,7 +331,7 @@ Controls block the network of the workloads or pause the VMs. Choose a control a
 | Doctor | `f` | Show | Toggle Between All Checks and Warnings or Errors Only |
 | Doctor | `r` | Refresh | Run the Host Checks Again |
 | Controls | `Enter` | Review | Review the Selected Action Before Confirming |
-| Controls | `Enter` | Change Scope | Whole Host Needs Administrator Access |
+| Controls | `Enter` | Change Scope | Whole Host Requires Root |
 | Controls | `y` | Apply | Apply the Reviewed Action |
 | Controls | `Other Key` | Cancel | Leave Workloads Unchanged |
 <!-- end of keys -->

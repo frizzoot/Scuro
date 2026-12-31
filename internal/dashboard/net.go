@@ -201,7 +201,7 @@ func (m *dashModel) firewallReview(allow bool, kind, target string) *app.DashAct
 		info = append(info, "Asked for by: No VM that this account can see")
 	}
 	info = append(info, "The firewall is shared by every VM on this host. Additional VMs, of other accounts, may be affected.",
-		"The change asks for the administrator password.")
+		"The change asks for your sudo password.")
 	verb, title, label := "allow-", "Allow "+what+" in the firewall?", "Allow in Firewall"
 	if !allow {
 		verb, title, label = "deny-", "Remove the firewall allowance for "+what+"?", "Remove Allowance"

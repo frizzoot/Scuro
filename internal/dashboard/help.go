@@ -604,7 +604,7 @@ var helpTopics = map[string][]helpEntry{
 		{"Doctor", "f", "Show", "Toggle Between All Checks and Warnings or Errors Only"},
 		{"Doctor", "r", "Refresh", "Run the Host Checks Again"},
 		{"Controls", "Enter", "Review", "Review the Selected Action Before Confirming"},
-		{"Controls", "Enter", "Change Scope", "Whole Host Needs Administrator Access"},
+		{"Controls", "Enter", "Change Scope", "Whole Host Requires Root"},
 		{"Controls", "y", "Apply", "Apply the Reviewed Action"},
 		{"Controls", "Other Key", "Cancel", "Leave Workloads Unchanged"},
 	},
