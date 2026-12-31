@@ -287,6 +287,31 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 	if typing {
 		return nil
 	}
+	// While a floating dialog is active, capture all wheel and click input
+	// inside the dialog bounds so backdrop clicks can never reach the screen
+	// behind it.
+	if m.dialogBox.active {
+		if k.code == keyWheelUp || k.code == keyWheelDown {
+			if m.mode == modeMenu {
+				return m.wheel(k.code == keyWheelUp)
+			}
+			return nil
+		}
+		if k.code == keyClick {
+			row := k.y - 1
+			col := k.x - 1
+			for _, ch := range m.dialogBox.choices {
+				if row == ch.row && col >= ch.start && col < ch.end {
+					if m.menu.sel == ch.idx {
+						return m.key(dashKey{code: keyEnter})
+					}
+					m.menu.sel = ch.idx
+					return nil
+				}
+			}
+		}
+		return nil
+	}
 	switch k.code {
 	case keyWheelUp, keyWheelDown:
 		return m.wheel(k.code == keyWheelUp)

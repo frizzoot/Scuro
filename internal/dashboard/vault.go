@@ -304,6 +304,7 @@ func (m *dashModel) showVaultVerifyResult(info *vaultVerifyInfo, err error) {
 			}
 		}
 		m.askMenuStyled("Verification failed", lines, []menuItem{{label: "Close"}}, 0, back, func(int) *app.DashAction { return nil })
+		m.menu.tone = dialogDanger
 		return
 	}
 	var lines []infoLine
@@ -324,6 +325,7 @@ func (m *dashModel) showVaultVerifyResult(info *vaultVerifyInfo, err error) {
 		infoLine{text: "Archive integrity and recovery key verified. Guest unlock is not tested until a matching VM starts.", role: infoPlain},
 	)
 	m.askMenuStyled("Backup verified", lines, []menuItem{{label: "Close"}}, 0, back, func(int) *app.DashAction { return nil })
+	m.menu.tone = dialogSuccess
 }
 
 // vaultUpgradePrompt moves a vault to the build and settings its VM would boot

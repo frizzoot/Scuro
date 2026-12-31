@@ -187,6 +187,9 @@ func (m *dashModel) pageKeys() []hk {
 			}
 			return []hk{more, k(0, "↑↓ Choose"), k(1, "Enter Select"), k(0, "Esc Back")}
 		}
+		if m.menu.tone != dialogNone && len(m.menu.items) == 1 {
+			return []hk{k(0, "Enter Close"), k(0, "Esc Close")}
+		}
 		return []hk{k(1, "↑↓ Select"), k(0, "Enter Choose"), k(0, "Esc Cancel")}
 	case modeStorage:
 		if m.stSec == stVaults {

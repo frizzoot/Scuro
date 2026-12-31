@@ -187,12 +187,17 @@ func (m *dashModel) render() string {
 		add(l)
 	}
 	body := h - len(lines) - 2 // below the header: status line and key line
+	m.dialogBox = dialogBounds{}
 	view := m.mode
 	if view == modeConfirm {
 		view = m.confirmBack // keep showing the screen the question is about
 	}
 	if view == modeText {
 		view = m.text.back
+	}
+	floatMenu := m.mode == modeMenu && m.menu.tone != dialogNone && m.menu.back != modeInput && m.menu.back != modeMenu
+	if floatMenu {
+		view = m.menu.back
 	}
 	switch view {
 	case modeHelp:
@@ -309,6 +314,19 @@ func (m *dashModel) render() string {
 	}
 	lines = lines[:h-2]
 	m.overlayStart = 0
+	if floatMenu {
+		if !m.buildFloatingMenu(lines, w, body) {
+			// Fall back to full-width scrollable menu when the terminal is too small.
+			lines = lines[:3]
+			for _, l := range m.menuScreen(w, body) {
+				lines = append(lines, l)
+			}
+			for len(lines) < h-2 {
+				lines = append(lines, "")
+			}
+			lines = lines[:h-2]
+		}
+	}
 	markOverlay := func(top int) {
 		if top < 3 {
 			top = 3
@@ -341,22 +359,27 @@ func (m *dashModel) render() string {
 		}
 	}
 	var question, questionStyle string
+	confirmFloated := false
 	if m.mode == modeConfirm {
 		questionStyle = term.AnsiBold + term.AnsiYellow
 		if m.promptDanger {
 			questionStyle = term.AnsiBold + term.AnsiRed
 		}
-		question = "Resize to confirm"
-		if wrapped, fits := m.questionLines(); fits {
-			question = wrapped[len(wrapped)-1]
-			above := len(wrapped) - 1
-			if above > 0 {
-				top := len(lines) - above
-				for i, l := range wrapped[:above] {
-					at := top + i
-					lines[at] = m.fit([]seg{{" " + l, questionStyle}}, w, false, "")
+		if m.buildFloatingConfirm(lines, w, body) {
+			confirmFloated = true
+		} else {
+			question = "Resize to confirm"
+			if wrapped, fits := m.questionLines(); fits {
+				question = wrapped[len(wrapped)-1]
+				above := len(wrapped) - 1
+				if above > 0 {
+					top := len(lines) - above
+					for i, l := range wrapped[:above] {
+						at := top + i
+						lines[at] = m.fit([]seg{{" " + l, questionStyle}}, w, false, "")
+					}
+					markOverlay(top)
 				}
-				markOverlay(top)
 			}
 		}
 	}
@@ -380,13 +403,23 @@ func (m *dashModel) render() string {
 		text, col := m.typePrompt(w)
 		field(text, col, term.AnsiBold+term.AnsiRed)
 	case m.mode == modeConfirm:
-		add(m.fit([]seg{{" " + question, questionStyle}}, w, false, ""))
+		if confirmFloated {
+			add("")
+		} else {
+			add(m.fit([]seg{{" " + question, questionStyle}}, w, false, ""))
+		}
 	case m.busy != "" && !(m.status != "" && m.statusE):
 		// An action is running: say so for as long as it does, whatever the
 		// message time. Only an error may take the line meanwhile.
 		add(m.fit([]seg{{" " + m.busyText(), term.AnsiCyan}}, w, false, ""))
 	case m.status != "":
 		style := m.statusStyle()
+		if m.dialogBox.active || (m.mode == modeMenu && m.menu.tone != dialogNone) {
+			// Never let a multi-line status notification overwrite an active
+			// dialog; keep it confined to the single status row.
+			add(m.fit([]seg{{" " + m.status, style}}, w, false, ""))
+			break
+		}
 		// A long message takes the lines above the bottom line too (at most
 		// statusLines in all), so a change it names is read in full, even
 		// between two VMs with the longest names.

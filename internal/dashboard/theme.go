@@ -308,7 +308,7 @@ func buildThemeSet(p palette, depth int) *themeSet {
 }
 
 func (ts *themeSet) isSurfaceLine(line string) bool {
-	for i := surfaceRole(1); i < numSurfaces; i++ {
+	for i := surfaceRole(0); i < numSurfaces; i++ {
 		if strings.HasPrefix(line, ts.s[i].bgCode) {
 			return true
 		}
@@ -392,6 +392,26 @@ func (m *dashModel) themed(screen string) string {
 		lines[i] = canvas.rep.Replace(l)
 	}
 	return canvas.base + strings.Join(lines, "\n")
+}
+
+// stripSGR removes ANSI SGR escape sequences (\033[...m) from s.
+func stripSGR(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '\033' && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && s[j] != 'm' {
+				j++
+			}
+			if j < len(s) {
+				i = j + 1
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
 }
 
 // visibleWidth counts the characters of a drawn row, leaving out its colour
