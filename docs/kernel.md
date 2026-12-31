@@ -180,8 +180,8 @@ bc, perl, pkg-config, sudo, the libelf and OpenSSL headers, and zstd. `images/ke
 and `arm64.config` have the options of one architecture.
 The script also turns on every protection against processor flaws, such as Spectre and
 Meltdown, that Linux has on by default. The protections in its own list are required: the build
-fails if one of them is off, or if a new Linux version has no option with that name. The kernels
-of v0.1.0-alpha.1 do not have these protections. To see which ones a VM uses, run this command in it:
+fails if one of them is off, or if a new Linux version has no option with that name. To see which
+ones a VM uses, run this command in it:
 
 ```sh
 grep . /sys/devices/system/cpu/vulnerabilities/*
