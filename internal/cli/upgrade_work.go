@@ -124,7 +124,7 @@ func (u *upgrader) spec(name string) (*imagebuild.Spec, error) {
 // that the user's own key signs.
 func localImageKeyTrusted(name string) error {
 	path := filepath.Join(app.DefaultKeyDir(), pubFile)
-	remedy := "Install Scuro again to make and trust a key, or put " + pubFile + " in " + helperipc.DefaultImageKeysDir + " as root under a name of its own"
+	remedy := "Check the key with: scuro image key-status -name " + name + ". If there is no key pair, run: scuro image keygen. Then trust it for this name: scuro image trust-local -scope " + name
 	data, err := app.ReadSmallFile(path, 16<<10)
 	if err != nil {
 		return hint(fmt.Errorf("cannot read the image signing key: %w", err), remedy)

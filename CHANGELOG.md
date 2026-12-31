@@ -2,6 +2,26 @@
 
 ## v0.1.0-alpha.4 (in development)
 
+- Credentials that a site sends back are also replaced in their Base64, hexadecimal,
+  percent-encoded and JSON-escaped forms. A compressed response from a site that the VM has a
+  credential for is refused, because its body cannot be checked.
+  See [What the router does to responses](docs/secrets.md#what-the-router-does-to-responses).
+
+- The dashboard has new Scuro Dark and Scuro Light themes. Scuro Dark is the default in a
+  terminal with 256 colors or more. **Settings › Theme › Terminal** brings back the colors of
+  the terminal.
+
+- The dashboard shows where each page belongs, fits narrow terminals better, and opens short
+  questions and results over the current screen. Details of a VM, an image, a policy or a site
+  scroll to the end. `<` and `>` go to the previous or next VM.
+
+- In the dashboard, Network Activity is now in **Network** and VM Protections is now in
+  **Access**. Filters of Network Activity can be combined, and Allow Read-Only leads to the
+  review of the policy change.
+
+- The dashboard shows the limits for all VMs, filters the results of Doctor, and shows which
+  vaults need an upgrade and whether a backup was checked.
+
 - `scuro doctor` now separates portable image build prerequisites
   (`mkfs.erofs --tar` and `veritysetup`) from source-only Debian build tools
   (`debootstrap`) so package installs do not report a false missing-tool warning.
@@ -28,7 +48,8 @@
   (`-backend builder`, default on package installs). The host sanitizes the
   streamed filesystem archive, injects the verified guest agent and workload,
   signs the image, and removes the temporary builder VM and vault on finish or
-  Ctrl-C. `scuro version -json` advertises `image.build.builder` and portable
+  Ctrl-C. The packages include the security updates of the Debian release up to
+  the date of the snapshot. `scuro version -json` advertises `image.build.builder` and portable
   previews report `backend_available: true`.
 
 - `scuro build -backend builder -dry-run -json` validates portable recipe

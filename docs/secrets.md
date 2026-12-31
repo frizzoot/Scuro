@@ -163,8 +163,11 @@ name and closes the connection. Restart the VMs involved after rotating the secr
 
 - **Echoed credentials.** The router replaces the exact credential in response headers
   and bodies with the placeholder and logs the replacement. The check continues on
-  later requests on that connection. Encoded values (Base64, URL or JSON escapes)
-  can pass through because the match is byte for byte.
+  later requests on that connection.
+- **Encoded copies.** For a credential of at least 8 bytes, the router also replaces its
+  Base64, hexadecimal, percent-encoded and JSON-escaped forms. It finds a credential of at
+  least 12 bytes inside a longer Base64 value too. Shorter credentials, login user names and
+  any other transformation, such as a reversed or split value, are not found.
 - **Other credentials.** For a host that receives credentials, the router masks the VM's
   other secrets with asterisks. It also masks secrets of at least 16 bytes that other
   running VMs may send to that host. The minimum prevents a VM from testing guesses
@@ -173,10 +176,10 @@ name and closes the connection. Restart the VMs involved after rotating the secr
   It replaces a login user name only in values and bodies, and only if the name has at
   least 8 characters. It always replaces the password and the combined user name and password.
 - **Encoding.** The router requests uncompressed responses from hosts with a credential.
-  Once a connection carries a credential, the router refuses responses with a body if
-  any `Content-Encoding` value differs from `identity`. It sends responses in chunks
-  because their length can change. An encoded response on another connection can pass
-  without a body check.
+  It refuses a response with a body if any `Content-Encoding` value differs from
+  `identity`, once the connection carried a credential or when the VM has a credential for
+  that host. It sends responses in chunks because their length can change. A compressed
+  response from a host that only other VMs have a credential for can pass without a body check.
 
 Requests that ask for a protocol switch, or whose path starts with two slashes
 (`https://api.example.com//v1`), are refused before a credential is put in. A server could read
