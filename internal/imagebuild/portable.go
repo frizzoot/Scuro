@@ -16,7 +16,10 @@ import (
 
 var builderPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
 
-const builderSnapshotOrigin = "https://snapshot.debian.org/archive/debian/"
+const (
+	builderSnapshotOrigin = "https://snapshot.debian.org/archive/debian/"
+	builderSecurityOrigin = "https://snapshot.debian.org/archive/debian-security/"
+)
 
 // ResolveBuilderPreview checks the site's portable subset before any path in
 // the spec is opened. Workloads are selected from the shipped recipes. A
@@ -62,6 +65,9 @@ func (b *Builder) resolveBuilder(s Spec, kernelPreview bool) (*Resolved, error) 
 	r.Spec.Workload = workloadPath
 	r.BuilderWorkload = workload
 	r.BuilderSource = builderSnapshotOrigin + s.Snapshot + "/"
+	if s.Release != "sid" && s.Release != "unstable" { // these have no suites for updates
+		r.BuilderSecuritySource = builderSecurityOrigin + s.Snapshot + "/"
+	}
 	r.Needs.Vault = r.Needs.Vault || workload.MachineRoot()
 	r.Needs.Scratch = r.Needs.Scratch || len(workload.WritablePaths) > 0
 	return r, nil

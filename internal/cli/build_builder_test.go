@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -252,6 +253,52 @@ func TestBuilderScriptsSyntaxAndSize(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(req.Env, ","), "SOURCE_DATE_EPOCH=1798329600") {
 		t.Fatalf("missing SOURCE_DATE_EPOCH in env: %v", req.Env)
+	}
+}
+
+// With a mirror given, mmdebstrap does not add the suites with updates.
+func TestBuilderPrepareUsesSecurityUpdates(t *testing.T) {
+	bin, work := t.TempDir(), filepath.Join(t.TempDir(), "work")
+	args := filepath.Join(bin, "args")
+	fake := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + args + "'\nexit 7\n"
+	if err := os.WriteFile(filepath.Join(bin, "mmdebstrap"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const main, security = "https://a.example/debian/", "https://a.example/debian-security/"
+	for name, c := range map[string]struct {
+		security string
+		want     []string
+	}{
+		"stable release": {security, []string{
+			"deb " + main + " trixie main", "deb " + main + " trixie-updates main", "deb " + security + " trixie-security main"}},
+		"no updates": {"", []string{"deb " + main + " trixie main"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := testBuilderResolved(t)
+			r.BuilderSource, r.BuilderSecuritySource = main, c.security
+			req, err := builderPrepareRequest(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			argv := slices.Clone(req.Argv)
+			argv[3] = strings.ReplaceAll(argv[3], "/var/tmp/scuro-build", work)
+			cmd := exec.Command(argv[0], argv[1:]...)
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 7 {
+				t.Fatalf("prepare script: %v\n%s", err, out)
+			}
+			data, err := os.ReadFile(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Split(strings.TrimSpace(string(data)), "\n")
+			want := append([]string{"trixie", filepath.Join(work, "rootfs")}, c.want...)
+			if len(got) < len(want) || !slices.Equal(got[len(got)-len(want):], want) {
+				t.Fatalf("mmdebstrap ran with %q, want it to end with %q", got, want)
+			}
+		})
 	}
 }
 

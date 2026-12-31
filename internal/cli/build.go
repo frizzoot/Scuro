@@ -459,6 +459,9 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "  %-12s %s\n", "compression", compressionPreviewText(resolved, *compress))
 	if portable != nil {
 		term.UINote(stdout, "Isolated builder. Requested archive: %s", portable.BuilderSource)
+		if portable.BuilderSecuritySource != "" {
+			term.UINote(stdout, "Security updates: %s", portable.BuilderSecuritySource)
+		}
 		if portable.KernelProblem != "" {
 			term.UIWarn(stdout, "%s", portable.KernelProblem)
 		}

@@ -121,6 +121,15 @@ func TestResolveBuilderRequiresVerifiedKernel(t *testing.T) {
 	if prev.BuilderWorkload == nil || !prev.Needs.Scratch || prev.Workload != "" {
 		t.Fatalf("unexpected preview resolved state: %+v", prev)
 	}
+	if prev.BuilderSource != "https://snapshot.debian.org/archive/debian/20261227T000000Z/" ||
+		prev.BuilderSecuritySource != "https://snapshot.debian.org/archive/debian-security/20261227T000000Z/" {
+		t.Fatalf("builder archives: %q and %q", prev.BuilderSource, prev.BuilderSecuritySource)
+	}
+	sid := spec
+	sid.Release = "sid"
+	if r, err := b.ResolveBuilderPreview(sid); err != nil || r.BuilderSecuritySource != "" {
+		t.Fatalf("sid has no archive for security updates: %+v, %v", r, err)
+	}
 	// When no verified managed CPU kernel is installed on the host, the live
 	// resolver must fail even though the preview succeeded.
 	if prev.KernelProblem != "" {

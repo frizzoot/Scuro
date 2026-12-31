@@ -78,7 +78,8 @@ secure guest channel. It permits read-only HTTPS to `deb.debian.org` and
 `snapshot.debian.org` only, with no SSH listeners, VM routes, or GPU. Changing
 the resulting VM's policy flags has no effect on the builder policy.
 
-Inside the builder VM, `mmdebstrap` assembles the pinned Debian packages and
+Inside the builder VM, `mmdebstrap` assembles the pinned Debian packages,
+including the updates and security updates of the release up to the same date, and
 streams the archive to the host. The host treats that stream as untrusted: it
 checks archive limits, strips privileged modes and special files, captures the
 package inventory, injects the host's verified `scuro-agent` and `workload.json`,
