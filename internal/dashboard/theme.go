@@ -107,7 +107,24 @@ func bgCode(c uint32) string {
 	return fmt.Sprintf("\033[48;2;%d;%d;%dm", c>>16&0xff, c>>8&0xff, c&0xff)
 }
 
-// surfaceRole identifies a visual elevation layer derived from a bundled palette.
+// Internal inline-pill style prefixes recognized by fitSurface and ignored by
+// fitRaw so a single row (such as a chrome header, keycap footer, or filter
+// strip) can host contrast-verified inset/selected pills without changing seg.
+const (
+	stPillSelect = "\x01sel\x02"
+	stPillInset  = "\x01ins\x02"
+)
+
+func stripPillToken(style string) (surfaceRole, string, bool) {
+	switch {
+	case strings.HasPrefix(style, stPillSelect):
+		return surfSelect, strings.TrimPrefix(style, stPillSelect), true
+	case strings.HasPrefix(style, stPillInset):
+		return surfInset, strings.TrimPrefix(style, stPillInset), true
+	}
+	return surfCanvas, style, false
+}
+
 type surfaceRole int
 
 const (
@@ -364,6 +381,9 @@ func (m *dashModel) themed(screen string) string {
 	w := max(m.w, 20)
 	for i, l := range lines {
 		if ts.isSurfaceLine(l) {
+			if n := w - visibleWidth(l); n > 0 {
+				lines[i] = l + strings.Repeat(" ", n)
+			}
 			continue
 		}
 		if n := w - visibleWidth(l); n > 0 {

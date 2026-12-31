@@ -56,8 +56,18 @@ func (m *dashModel) fitSurface(segs []seg, w int, pad bool, surf surfaceRole) st
 		// can never carry a control sequence or a line break to the terminal.
 		t := headCells([]rune(textsafe.Line(sg.s)), w-n)
 		n += runesCells(t)
-		style := theme.Replace(sg.style)
-		if style != "" {
+		pillSurf, rawStyle, isPill := stripPillToken(sg.style)
+		style := theme.Replace(rawStyle)
+		if isPill {
+			ps := ts.s[pillSurf]
+			b.WriteString(ps.base)
+			if style != "" {
+				b.WriteString(ps.rep.Replace(style))
+			}
+			b.WriteString(string(t))
+			b.WriteString(term.AnsiOff)
+			b.WriteString(st.base)
+		} else if style != "" {
 			b.WriteString(st.rep.Replace(style))
 			b.WriteString(string(t))
 			b.WriteString(term.AnsiOff)
@@ -93,7 +103,7 @@ func (m *dashModel) fitRaw(segs []seg, w int, pad bool, whole string) string {
 		// can never carry a control sequence or a line break to the terminal.
 		t := headCells([]rune(textsafe.Line(sg.s)), w-n)
 		n += runesCells(t)
-		style := sg.style
+		_, style, _ := stripPillToken(sg.style)
 		if whole != "" {
 			style = whole
 		}
@@ -400,7 +410,7 @@ func (m *dashModel) render() string {
 	default:
 		add("")
 	}
-	add(m.fit(m.keySegs(m.keyHint(w)), w, false, ""))
+	add(m.footerLine(w))
 	return strings.Join(lines, "\n")
 }
 
@@ -441,6 +451,9 @@ func (m *dashModel) detailLines(w int) []string {
 				segs = append(segs, seg{"   ", ""})
 			}
 			segs = append(segs, seg{p.label + " ", term.AnsiDim}, seg{term.Clean(p.value), p.style})
+		}
+		if m.themeOn() {
+			return m.fitSurface(segs, w, true, surfChrome)
 		}
 		return m.fit(segs, w, false, "")
 	}

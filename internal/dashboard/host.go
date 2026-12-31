@@ -483,14 +483,74 @@ func dash2(s, other string) string {
 	return s
 }
 
-// hostScreen draws the Host screen: the panels side by side as the window
-// allows, scrolled when they are taller than it.
+// hostScreen draws the Host screen: a compact two-line summary strip when
+// space permits, followed by the hardware panels side by side.
 func (m *dashModel) hostScreen(w, room int) []string {
 	if m.host == nil {
 		return []string{m.fit([]seg{{" " + m.loading(), ""}}, w, false, "")}
 	}
-	all := m.columns(m.hostPanels(), infoColumns(w), w)
+	var all []string
+	if !m.monitor && w >= 72 {
+		if strip := m.hostSummaryStrip(w); len(strip) > 0 {
+			all = append(all, strip...)
+			all = append(all, "")
+		}
+	}
+	all = append(all, m.columns(m.hostPanels(), infoColumns(w), w)...)
 	return m.pageWindow(all, room, w, &m.hostTop)
+}
+
+func (m *dashModel) hostSummaryStrip(w int) []string {
+	h := m.host
+	var cpuVal, cpuLbl, cpuSt string
+	var memVal, memLbl, memSt string
+	switch {
+	case h.Limits != nil:
+		l := h.Limits
+		if l.VCPULimit > 0 {
+			pct := min(100, (l.VCPUsAllocated*100+l.VCPULimit/2)/l.VCPULimit)
+			cpuVal = fmt.Sprintf("%d / %d vCPUs", l.VCPUsAllocated, l.VCPULimit)
+			cpuLbl = fmt.Sprintf("CPU allocated %d%%", pct)
+			cpuSt = app.UsageStyle(pct)
+		} else {
+			cpuVal = fmt.Sprintf("%d vCPUs", l.VCPUsAllocated)
+			cpuLbl = "CPU · No limit"
+		}
+		if l.MemoryMiBLimit > 0 {
+			pct := min(100, int((int64(l.MemoryMiBAllocated)*100+int64(l.MemoryMiBLimit)/2)/int64(l.MemoryMiBLimit)))
+			memVal = fmt.Sprintf("%s / %s", term.SizeMiB(l.MemoryMiBAllocated), term.SizeMiB(l.MemoryMiBLimit))
+			memLbl = fmt.Sprintf("Mem allocated %d%%", pct)
+			memSt = app.UsageStyle(pct)
+		} else {
+			memVal = term.SizeMiB(l.MemoryMiBAllocated)
+			memLbl = "Mem · No limit"
+		}
+	default:
+		cpuVal, cpuLbl, cpuSt = "Unavailable", "CPU allocated", term.AnsiDim
+		memVal, memLbl, memSt = "Unavailable", "Mem allocated", term.AnsiDim
+	}
+
+	diskVal, diskLbl, diskSt := "Unavailable", "Storage", term.AnsiDim
+	if h.DataOK {
+		used := pctOf(h.Data.Total-h.Data.Free, h.Data.Total)
+		diskVal = term.HumanBytes(h.Data.Free)
+		diskLbl = "Storage free"
+		diskSt = app.UsageStyle(used)
+	}
+
+	sensorVal, sensorLbl, sensorSt := fmt.Sprintf("%.2f", h.U.Load[0]), "Load average", ""
+	if h.U.TempC > 0 {
+		sensorVal = fmt.Sprintf("%d°C", h.U.TempC)
+		sensorLbl = "CPU temperature"
+		sensorSt = tempStyle(h.U.TempC)
+	}
+
+	return m.summaryStrip([]summaryTile{
+		{value: cpuVal, valueStyle: cpuSt, label: cpuLbl},
+		{value: memVal, valueStyle: memSt, label: memLbl},
+		{value: diskVal, valueStyle: diskSt, label: diskLbl},
+		{value: sensorVal, valueStyle: sensorSt, label: sensorLbl},
+	}, w)
 }
 
 // hostKey handles keys on the Host screen.

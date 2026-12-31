@@ -52,6 +52,59 @@ func (p *panel) list(label string, items []string, max int, style string) {
 
 func (p *panel) plainRow(s, style string) { p.rows = append(p.rows, []seg{{" " + s, style}}) }
 
+// summaryTile is one compact two-line metric block (bold value over dim label).
+type summaryTile struct {
+	value, valueStyle string
+	label, labelStyle string
+}
+
+// summaryStrip renders up to four aligned two-line summary tiles across w
+// columns on surfChrome when themed (or plain when unthemed).
+func (m *dashModel) summaryStrip(tiles []summaryTile, w int) []string {
+	if len(tiles) == 0 || w < 72 {
+		return nil
+	}
+	gap := 2
+	colW := (w - 2 - gap*(len(tiles)-1)) / len(tiles)
+	if colW < 14 {
+		return nil
+	}
+	padCell := func(s string, width int) string {
+		r := clipRunes([]rune(term.Clean(s)), width, false)
+		return string(r) + strings.Repeat(" ", max(width-runesCells(r), 0))
+	}
+	topSegs := []seg{{" ", ""}}
+	botSegs := []seg{{" ", ""}}
+	for i, t := range tiles {
+		if i > 0 {
+			topSegs = append(topSegs, seg{"  ", ""})
+			botSegs = append(botSegs, seg{"  ", ""})
+		}
+		vs := t.valueStyle
+		if vs == "" {
+			vs = term.AnsiBold + term.AnsiBrightWhite
+		} else if !strings.Contains(vs, term.AnsiBold) {
+			vs = term.AnsiBold + vs
+		}
+		ls := t.labelStyle
+		if ls == "" {
+			ls = term.AnsiDim
+		}
+		topSegs = append(topSegs, seg{padCell(t.value, colW), vs})
+		botSegs = append(botSegs, seg{padCell(t.label, colW), ls})
+	}
+	if m.themeOn() {
+		return []string{
+			m.fitSurface(topSegs, w, true, surfChrome),
+			m.fitSurface(botSegs, w, true, surfChrome),
+		}
+	}
+	return []string{
+		m.fit(topSegs, w, false, ""),
+		m.fit(botSegs, w, false, ""),
+	}
+}
+
 // lines draws the panel in exactly w columns.
 func (m *dashModel) panelLines(p panel, w int) []string {
 	rule := max(0, w-textCells(p.title)-3)
@@ -60,6 +113,36 @@ func (m *dashModel) panelLines(p panel, w int) []string {
 		out := []string{m.fit([]seg{{" " + p.title, stRev}}, w, true, stRev)}
 		for _, r := range p.rows {
 			out = append(out, m.fit(ellipsis(r, w), w, true, ""))
+		}
+		return out
+	}
+	if m.themeOn() && w >= 28 {
+		if m.fine && w >= 36 {
+			// Framed card on surfChrome with rounded border and 1-cell inner padding.
+			innerW := w - 2
+			headRule := max(0, innerW-textCells(p.title)-3)
+			out := []string{m.fitSurface([]seg{
+				{"╭─ ", term.AnsiDim},
+				{p.title, term.AnsiBold + term.AnsiBrightBlue},
+				{" " + strings.Repeat("─", headRule) + "╮", term.AnsiDim},
+			}, w, true, surfChrome)}
+			for _, r := range p.rows {
+				clipped := ellipsis(r, innerW)
+				used := segWidth(clipped)
+				rowSegs := append([]seg{{"│", term.AnsiDim}}, clipped...)
+				if pad := innerW - used; pad > 0 {
+					rowSegs = append(rowSegs, seg{strings.Repeat(" ", pad), ""})
+				}
+				rowSegs = append(rowSegs, seg{"│", term.AnsiDim})
+				out = append(out, m.fitSurface(rowSegs, w, true, surfChrome))
+			}
+			out = append(out, m.fitSurface([]seg{{"╰" + strings.Repeat("─", innerW) + "╯", term.AnsiDim}}, w, true, surfChrome))
+			return out
+		}
+		// Narrow themed fallback: subtle surface without spending 2 cols on borders.
+		out := []string{m.fitSurface([]seg{{" " + p.title + " ", term.AnsiBold + term.AnsiBrightBlue}, {strings.Repeat("─", rule), term.AnsiDim}}, w, true, surfChrome)}
+		for _, r := range p.rows {
+			out = append(out, m.fitSurface(ellipsis(r, w), w, true, surfChrome))
 		}
 		return out
 	}

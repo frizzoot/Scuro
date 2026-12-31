@@ -283,7 +283,7 @@ func TestNetFiltersComposeAndClear(t *testing.T) {
 	if m.actVM == "" || !m.actStopped {
 		t.Fatalf("composed VM + stopped: %q %v", m.actVM, m.actStopped)
 	}
-	if note := m.netFilterNote(); !strings.Contains(note, "VM web") || !strings.Contains(note, "Blocked and Failed") {
+	if note := m.netFilterNote(); !strings.Contains(note, "VM: web") || !strings.Contains(note, "Blocked & Failed") {
 		t.Fatalf("filter note = %q", note)
 	}
 	press(m, "x") // Clear all filters
