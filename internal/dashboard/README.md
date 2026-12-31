@@ -85,8 +85,10 @@ out, the darker for the labels around it.
 | Cyan (standard) | Image names. The dashboard uses dim cyan for inactive screens and sections. |
 | Dim | labels, rules, stopped VMs, values that do not apply |
 
-A selected row is drawn inverted. Everything that has a color also has words: a state is
-never shown by color alone.
+A selected row has a leading gutter marker (`▎` or `>`). Under a bundled theme it uses a
+tinted selection background that preserves each cell's semantic colors; in the Terminal
+palette, 16-color output, and `NO_COLOR` mode it is drawn inverted. Everything that has a
+color also has words: a state is never shown by color alone.
 
 ## Home screen
 
@@ -1127,7 +1129,7 @@ shortens to fit. Resizing takes effect at once.
   characters replaced with `?`, so a guest cannot send escape sequences to your
   terminal.
 * The terminal is restored on quit, on a closed ssh connection and on SIGTERM.
-* Colors follow `NO_COLOR`. The selected row uses reverse video either way.
+* Colors follow `NO_COLOR`. Under a bundled theme the selected row uses a tinted surface with a leading marker; in unthemed, 16-color, and `NO_COLOR` modes it uses reverse video with a leading marker.
 
 ## Not included
 

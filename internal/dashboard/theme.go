@@ -107,26 +107,205 @@ func bgCode(c uint32) string {
 	return fmt.Sprintf("\033[48;2;%d;%d;%dm", c>>16&0xff, c>>8&0xff, c&0xff)
 }
 
-// themeCodes is what turns a drawn screen into a themed one: base selects the
-// theme's background and foreground, and rep swaps each of the sixteen colour
-// codes for the theme's colour and puts base back after every reset.
-func themeCodes(p palette, depth int) (base string, rep *strings.Replacer) {
-	fgCode, bgCode := fgCode, bgCode
+// surfaceRole identifies a visual elevation layer derived from a bundled palette.
+type surfaceRole int
+
+const (
+	surfCanvas surfaceRole = iota // bg0: workspace and tables
+	surfChrome                    // bg1: navigation, footer, inspectors, modal interiors
+	surfSelect                    // selBg: full-width selection tint
+	surfInset                     // bg2: local emphasis (keycaps, inset controls)
+	numSurfaces
+)
+
+// surfaceTheme holds the actual drawn background, contrast-verified semantic
+// foregrounds, and ANSI replacer for one surface of a palette at one color depth.
+type surfaceTheme struct {
+	bg, fg     uint32
+	bgCode     string
+	fgCode     string
+	base       string // bgCode + fgCode
+	accent     uint32
+	border     uint32
+	muted      uint32
+	success    uint32
+	warning    uint32
+	danger     uint32
+	mutedCode  string
+	accentCode string
+	colors     [16]uint32
+	rep        *strings.Replacer
+}
+
+// themeSet caches every derived surface for one (palette, depth) pair.
+type themeSet struct {
+	name  string
+	depth int
+	s     [numSurfaces]surfaceTheme
+}
+
+func drawnColor(c uint32, depth int) uint32 {
 	if depth == depth256 {
-		fgCode = func(c uint32) string { return fmt.Sprintf("\033[38;5;%dm", color256(c)) }
-		bgCode = func(c uint32) string { return fmt.Sprintf("\033[48;5;%dm", color256(c)) }
+		return rgb256(color256(c))
 	}
-	base = bgCode(p.bg) + fgCode(readable(p.fg, p.bg, depth))
+	return c
+}
+
+func fgCodeFor(c uint32, depth int) string {
+	if depth == depth256 {
+		return fmt.Sprintf("\033[38;5;%dm", color256(c))
+	}
+	return fgCode(c)
+}
+
+func bgCodeFor(c uint32, depth int) string {
+	if depth == depth256 {
+		return fmt.Sprintf("\033[48;5;%dm", color256(c))
+	}
+	return bgCode(c)
+}
+
+// deriveSurfaces computes bg0 (canvas), bg1 (chrome), selBg (selection), and
+// bg2 (inset) from a palette, ensuring derived surfaces remain distinct from
+// the canvas and from each other (prioritizing selection vs. canvas/chrome)
+// even after 256-color quantization.
+func deriveSurfaces(p palette, depth int) [numSurfaces]uint32 {
+	bg0 := p.bg
+	d0 := drawnColor(bg0, depth)
+
+	inList := func(c uint32, list []uint32) bool {
+		dc := drawnColor(c, depth)
+		for _, x := range list {
+			if dc == x {
+				return true
+			}
+		}
+		return false
+	}
+
+	pickDistinct := func(targets []uint32, start, step, maxT, minSep float64, avoid ...uint32) uint32 {
+		for _, target := range targets {
+			for t := start; t <= maxT+1e-9; t += step {
+				cand := mix(bg0, target, t)
+				if inList(cand, avoid) {
+					continue
+				}
+				if minSep > 0 && contrast(drawnColor(cand, depth), d0) < minSep {
+					continue
+				}
+				return cand
+			}
+		}
+		// Fallback without minSep if 256-color quantization is tight, still avoiding collisions.
+		for _, target := range targets {
+			for t := start; t <= maxT+1e-9; t += step {
+				cand := mix(bg0, target, t)
+				if !inList(cand, avoid) {
+					return cand
+				}
+			}
+		}
+		return mix(bg0, targets[0], start)
+	}
+
+	var bg1, selBg, bg2 uint32
+	if p.light {
+		bg1 = pickDistinct([]uint32{0x000000, p.fg}, 0.05, 0.025, 0.16, 0, d0)
+		d1 := drawnColor(bg1, depth)
+		selBg = pickDistinct([]uint32{p.c[4], p.c[12], 0x000000}, 0.15, 0.03, 0.34, 1.20, d0, d1)
+		dSel := drawnColor(selBg, depth)
+		bg2 = pickDistinct([]uint32{0x000000, p.fg, p.c[6]}, 0.09, 0.03, 0.24, 0, d0, dSel, d1)
+	} else {
+		bg1 = pickDistinct([]uint32{p.fg, 0xffffff}, 0.07, 0.025, 0.18, 0, d0)
+		d1 := drawnColor(bg1, depth)
+		// Blend selection toward the palette's blue (or bright blue / fg) with
+		// clear separation from both canvas and chrome.
+		selTargets := []uint32{p.c[4], p.c[12], p.fg, 0xffffff}
+		if contrast(p.c[4], bg0) < 1.5 {
+			selTargets = []uint32{p.c[12], p.fg, 0xffffff}
+		}
+		selBg = pickDistinct(selTargets, 0.22, 0.03, 0.42, 1.22, d0, d1)
+		dSel := drawnColor(selBg, depth)
+		bg2 = pickDistinct([]uint32{p.fg, 0xffffff, p.c[6]}, 0.13, 0.03, 0.28, 0, d0, dSel, d1)
+	}
+	return [numSurfaces]uint32{bg0, bg1, selBg, bg2}
+}
+
+func buildSurfaceTheme(p palette, bg uint32, depth int, mapDim bool) surfaceTheme {
+	fg := readable(p.fg, bg, depth)
+	accent := readable(p.c[12], bg, depth)
+	border := mix(bg, fg, 0.32)
+	muted := readable(mix(bg, fg, 0.68), bg, depth)
+	success := readable(p.c[10], bg, depth)
+	warning := readable(p.c[11], bg, depth)
+	danger := readable(p.c[9], bg, depth)
+
+	bgC := bgCodeFor(bg, depth)
+	fgC := fgCodeFor(fg, depth)
+	base := bgC + fgC
+	mutedC := fgCodeFor(muted, depth)
+	accentC := fgCodeFor(accent, depth)
+
 	pairs := []string{term.AnsiOff, term.AnsiOff + base}
+	if mapDim {
+		// On tinted surfaces, replace terminal dim attenuation with a
+		// contrast-verified muted foreground so secondary labels stay >= 4.5:1.
+		pairs = append(pairs, term.AnsiDim, mutedC)
+	}
+	var cols [16]uint32
 	for i, c := range p.c {
-		c = readable(c, p.bg, depth)
+		rc := readable(c, bg, depth)
+		cols[i] = rc
 		code := fmt.Sprintf("\033[%dm", 30+i)
 		if i >= 8 {
 			code = fmt.Sprintf("\033[%dm", 90+i-8)
 		}
-		pairs = append(pairs, code, fgCode(c))
+		pairs = append(pairs, code, fgCodeFor(rc, depth))
 	}
-	return base, strings.NewReplacer(pairs...)
+	return surfaceTheme{
+		bg:         bg,
+		fg:         fg,
+		bgCode:     bgC,
+		fgCode:     fgC,
+		base:       base,
+		accent:     accent,
+		border:     border,
+		muted:      muted,
+		success:    success,
+		warning:    warning,
+		danger:     danger,
+		mutedCode:  mutedC,
+		accentCode: accentC,
+		colors:     cols,
+		rep:        strings.NewReplacer(pairs...),
+	}
+}
+
+func buildThemeSet(p palette, depth int) *themeSet {
+	bgs := deriveSurfaces(p, depth)
+	ts := &themeSet{name: p.name, depth: depth}
+	for i := surfaceRole(0); i < numSurfaces; i++ {
+		ts.s[i] = buildSurfaceTheme(p, bgs[i], depth, i != surfCanvas)
+	}
+	return ts
+}
+
+func (ts *themeSet) isSurfaceLine(line string) bool {
+	for i := surfaceRole(1); i < numSurfaces; i++ {
+		if strings.HasPrefix(line, ts.s[i].bgCode) {
+			return true
+		}
+	}
+	return false
+}
+
+// themeCodes is what turns a drawn screen into a themed one: base selects the
+// theme's background and foreground, and rep swaps each of the sixteen colour
+// codes for the theme's colour and puts base back after every reset.
+func themeCodes(p palette, depth int) (base string, rep *strings.Replacer) {
+	ts := buildThemeSet(p, depth)
+	c := ts.s[surfCanvas]
+	return c.base, c.rep
 }
 
 // themeName is the theme to draw with: the saved one, or the one under the
@@ -148,30 +327,51 @@ func (m *dashModel) themeOn() bool {
 	return ok
 }
 
+// activeTheme returns the cached derived surfaces for the active theme, or nil
+// when no bundled theme is active.
+func (m *dashModel) activeTheme() *themeSet {
+	if !m.themeOn() {
+		return nil
+	}
+	name := m.themeName()
+	if m.themeCache != nil && m.themeCache.name == name && m.themeCache.depth == m.depth {
+		return m.themeCache
+	}
+	p, ok := paletteOf(name)
+	if !ok {
+		return nil
+	}
+	ts := buildThemeSet(p, m.depth)
+	m.themeCache = ts
+	m.themeFor, m.themeDepth = name, m.depth
+	m.themeBase, m.themeRep = ts.s[surfCanvas].base, ts.s[surfCanvas].rep
+	return ts
+}
+
 // themed draws a finished screen in the current theme. Without colour (a
 // terminal that asked for none) or without a theme it is returned as it is.
 func (m *dashModel) themed(screen string) string {
-	name := m.themeName()
-	if !m.themeOn() {
+	ts := m.activeTheme()
+	if ts == nil {
 		return screen
 	}
-	if m.themeFor != name || m.themeRep == nil || m.themeDepth != m.depth {
-		p, ok := paletteOf(name)
-		if !ok {
-			return screen
-		}
-		m.themeBase, m.themeRep = themeCodes(p, m.depth)
-		m.themeFor, m.themeDepth = name, m.depth
-	}
+	canvas := ts.s[surfCanvas]
 	// Each row is filled to the window's width, so the background covers it
-	// on terminals that do not colour what an erase leaves.
+	// on terminals that do not colour what an erase leaves. Lines already
+	// rendered on a derived surface (such as a selected row) keep their own
+	// background and contrast-verified foregrounds.
 	lines := strings.Split(screen, "\n")
+	w := max(m.w, 20)
 	for i, l := range lines {
-		if n := max(m.w, 20) - visibleWidth(l); n > 0 {
-			lines[i] = l + strings.Repeat(" ", n)
+		if ts.isSurfaceLine(l) {
+			continue
 		}
+		if n := w - visibleWidth(l); n > 0 {
+			l += strings.Repeat(" ", n)
+		}
+		lines[i] = canvas.rep.Replace(l)
 	}
-	return m.themeBase + m.themeRep.Replace(strings.Join(lines, "\n"))
+	return canvas.base + strings.Join(lines, "\n")
 }
 
 // visibleWidth counts the characters of a drawn row, leaving out its colour

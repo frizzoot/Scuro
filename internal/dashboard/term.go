@@ -378,14 +378,38 @@ func (m *dashModel) tabAt(x int) int {
 	return -1
 }
 
+// isSelectedRow reports whether a drawn row is highlighted as the active
+// selection, whether rendered with reverse video (unthemed / 16-color /
+// NO_COLOR) or with a themed surface and leading gutter marker.
+func isSelectedRow(line string) bool {
+	if strings.Contains(line, stRev) {
+		return true
+	}
+	// Skip leading SGR sequences and inspect the 1-cell selection gutter.
+	i := 0
+	for i < len(line) && line[i] == '\033' && i+1 < len(line) && line[i+1] == '[' {
+		j := i + 2
+		for j < len(line) && line[j] != 'm' {
+			j++
+		}
+		if j >= len(line) {
+			break
+		}
+		i = j + 1
+	}
+	rest := line[i:]
+	return strings.HasPrefix(rest, "▎") || strings.HasPrefix(rest, ">")
+}
+
 // selectionBlock finds the selection bar on a drawn screen (the row in
-// reverse video) and the rows of its list: from under the rule above it to
-// the last row before an empty one. sel is -1 when there is no bar.
+// reverse video or themed selection) and the rows of its list: from under the
+// rule above it to the last row before an empty one. sel is -1 when there is
+// no bar.
 func selectionBlock(lines []string) (sel, top, bottom int) {
 	sel = -1
 	end := len(lines) - 2 // the status and key lines are not rows
 	for i := 3; i < end; i++ {
-		if strings.Contains(lines[i], stRev) {
+		if isSelectedRow(lines[i]) {
 			sel = i
 			break
 		}

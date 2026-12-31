@@ -402,6 +402,9 @@ func (m *dashModel) table(cols []tcol, rows [][]tcell, sel, w, room int) []strin
 	}
 	for ri := start; ri < len(rows) && len(lines) < 2+body; ri++ {
 		segs := []seg{{" ", ""}}
+		if ri == sel {
+			segs[0] = seg{m.selMarker(), term.AnsiBold + term.AnsiBrightBlue}
+		}
 		for k, i := range idx {
 			n := wid[i]
 			if cols[i].last {

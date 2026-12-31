@@ -22,8 +22,67 @@ const (
 	statusLines = 5
 )
 
+// selMarker is the 1-cell selection indicator placed in the existing left
+// gutter so moving selection never shifts column positions.
+func (m *dashModel) selMarker() string {
+	if m.fine {
+		return "▎"
+	}
+	return ">"
+}
+
+// fitSurface draws segments on a derived theme surface when a bundled theme is
+// active, preserving each segment's semantic foreground colors against the
+// surface background and restoring the canvas at the row boundary.
+func (m *dashModel) fitSurface(segs []seg, w int, pad bool, surf surfaceRole) string {
+	ts := m.activeTheme()
+	if ts == nil {
+		whole := ""
+		if surf == surfSelect {
+			whole = stRev
+		}
+		return m.fitRaw(segs, w, pad, whole)
+	}
+	st := ts.s[surf]
+	canvas := ts.s[surfCanvas]
+	var b strings.Builder
+	b.WriteString(st.base)
+	n := 0
+	for _, sg := range segs {
+		if n >= w {
+			break
+		}
+		// Everything on screen passes here, so untrusted text (names, errors)
+		// can never carry a control sequence or a line break to the terminal.
+		t := headCells([]rune(textsafe.Line(sg.s)), w-n)
+		n += runesCells(t)
+		style := theme.Replace(sg.style)
+		if style != "" {
+			b.WriteString(st.rep.Replace(style))
+			b.WriteString(string(t))
+			b.WriteString(term.AnsiOff)
+			b.WriteString(st.base)
+		} else {
+			b.WriteString(string(t))
+		}
+	}
+	if pad && n < w {
+		b.WriteString(strings.Repeat(" ", w-n))
+	}
+	b.WriteString(term.AnsiOff)
+	b.WriteString(canvas.base)
+	return b.String()
+}
+
 // fit draws segments in at most w columns, padding to w with spaces when pad.
 func (m *dashModel) fit(segs []seg, w int, pad bool, whole string) string {
+	if whole == stRev && m.themeOn() {
+		return m.fitSurface(segs, w, pad, surfSelect)
+	}
+	return m.fitRaw(segs, w, pad, whole)
+}
+
+func (m *dashModel) fitRaw(segs []seg, w int, pad bool, whole string) string {
 	var b strings.Builder
 	n := 0
 	for _, sg := range segs {
@@ -581,7 +640,11 @@ func (m *dashModel) listLines(w, body int) []string {
 		v := m.vms[i]
 		stopped := v.State == helperipc.StateStopped
 		var segs []seg
-		segs = append(segs, seg{" ", ""})
+		if i == m.sel {
+			segs = append(segs, seg{m.selMarker(), term.AnsiBold + term.AnsiBrightBlue})
+		} else {
+			segs = append(segs, seg{" ", ""})
+		}
 		for ci, c := range cols {
 			text, style := "-", term.AnsiDim
 			if !stopped || c.head == "VM" || c.head == "STATE" || c.head == "IMAGE" || c.head == "OWNER" {
