@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0-alpha.4 (in development)
+## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and
   JSON-escaped forms are now replaced too. Login user names and credentials under 8 bytes are
@@ -30,14 +30,9 @@
 - `scuro exec -max-bytes N` stops the session if guest stdout exceeds N bytes.
   Agent downloads with `scuro cp -max-mib` also bound incoming tar metadata.
 
-- Performance improvements across VM lifecycle, image building, and data
-  transfer: faster clean guest poweroff and exponential polling backoff,
-  helper-side kernel metadata caching for root-owned images, single-pass
-  streaming `roottar` output and uncompressed local vsock builder export,
-  non-blocking `OpList` with `SkipHealth` for internal probes, journal-less
-  ephemeral scratch formatting and batched `mkext4` writes, single ML-DSA-65
-  key expansion on router signing, in-memory kernel bundle verification, and
-  router/agent splice buffer and deadline tuning.
+- VMs start and stop faster, images build and install faster, and connections, `scuro exec`
+  and `scuro cp` need less work from the processor. A VM powers off as soon as its programs
+  have ended.
 
 - Added an offline [Git repository recipe](docs/recipes.md#4-test-or-patch-a-git-repository-offline)
   using `workbench`, `git archive`, `scuro try`, and host-side patch review, and

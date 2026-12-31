@@ -205,13 +205,13 @@ needs network access. On a host without one, use a [package](#quick-start-from-a
 ### 2. Install Scuro
 
 ```sh
-git clone --branch v0.1.0-alpha.3 --depth 1 https://github.com/frizzoot/Scuro.git &&
+git clone --branch v0.1.0-alpha.4 --depth 1 https://github.com/frizzoot/Scuro.git &&
 cd Scuro &&
 sh packaging/install.sh
 ```
 
 This gets the newest release. Git reports a "detached HEAD" state, which is normal for a release.
-The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.3`.
+The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.4`.
 
 The installer asks for your sudo password when it needs it, so do not put `sudo` in front.
 The installer checks the host and builds the programs. It compiles and signs the `cpu` guest kernel.
