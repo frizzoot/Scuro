@@ -17,6 +17,13 @@ var ansiSeq = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
 // plainRow is a drawn row without its colours, as runes.
 func plainRow(s string) []rune { return []rune(ansiSeq.ReplaceAllString(s, "")) }
 
+// hitSpan is one clickable range recorded during layout.
+type hitSpan struct {
+	start, end int    // visible cell columns [start, end)
+	idx        int    // tab/section index (-1: compact prev, -2: compact next)
+	entry      string // key-line entry text
+}
+
 // clickSectionRow handles a press at column x (from 0) of the third header
 // row: on a section of the screen, or of a VM's details, it opens that one.
 // ok is false when the press was not on a section name.
@@ -24,66 +31,45 @@ func (m *dashModel) clickSectionRow(x int) (act *app.DashAction, ok bool) {
 	if len(m.drawn) < 3 {
 		return nil, false
 	}
-	var names []string
 	details := m.headerMode() == modeInfo || m.headerMode() == modeLogs
 	g, cur := m.place()
-	switch {
-	case details:
-		names = detailNames[:]
+	if details {
 		cur = m.detailSec()
-	case m.inPage():
+	} else if m.inPage() || len(screenSections[g]) < 2 {
 		return nil, false
-	default:
+	}
+	// Prefer exact cell ranges recorded during the most recent layout pass.
+	if len(m.secHits) > 0 {
+		for _, h := range m.secHits {
+			if x >= h.start && x < h.end {
+				switch {
+				case h.idx == -1 && !details && cur > 0:
+					m.dropBack()
+					return m.gotoSection(g, cur-1), true
+				case h.idx == -2 && !details && cur < len(screenSections[g])-1:
+					m.dropBack()
+					return m.gotoSection(g, cur+1), true
+				case h.idx == cur:
+					return nil, true
+				case h.idx >= 0 && details:
+					return m.gotoDetail(h.idx), true
+				case h.idx >= 0:
+					m.dropBack()
+					return m.gotoSection(g, h.idx), true
+				}
+			}
+		}
+		return nil, false
+	}
+	var names []string
+	if details {
+		names = detailNames[:]
+	} else {
 		for _, sc := range screenSections[g] {
 			names = append(names, sc.name)
 		}
-		if len(names) < 2 {
-			return nil, false
-		}
 	}
 	row := string(plainRow(m.drawn[2]))
-	// In compact narrow mode ("← [Active] →"), the arrows step to adjacent sections.
-	if !details {
-		active := "[" + names[cur] + "]"
-		if at := strings.Index(row, active); at >= 0 && len(names) > 1 {
-			allShown := true
-			scan := 0
-			for _, n := range names {
-				idx := strings.Index(row[scan:], n)
-				if idx < 0 {
-					allShown = false
-					break
-				}
-				scan += idx + len(n)
-			}
-			if !allShown {
-				start := textCells(row[:at])
-				end := start + textCells(active)
-				if cur > 0 {
-					if prev := strings.Index(row[:at], "←"); prev >= 0 {
-						pCol := textCells(row[:prev])
-						if x >= pCol && x < start {
-							m.dropBack()
-							return m.gotoSection(g, cur-1), true
-						}
-					}
-				}
-				if x >= start && x < end {
-					return nil, true
-				}
-				if cur < len(names)-1 {
-					if next := strings.Index(row[at+len(active):], "→"); next >= 0 {
-						nCol := textCells(row[:at+len(active)+next])
-						if x >= end && x <= nCol+1 {
-							m.dropBack()
-							return m.gotoSection(g, cur+1), true
-						}
-					}
-				}
-				return nil, false
-			}
-		}
-	}
 	from := 0
 	for i, n := range names {
 		at := strings.Index(row[from:], n)
@@ -93,7 +79,6 @@ func (m *dashModel) clickSectionRow(x int) (act *app.DashAction, ok bool) {
 		start := textCells(row[:from+at])
 		end := start + textCells(n)
 		from += at + len(n)
-		// The brackets or spaces around a name count as part of it.
 		if x >= start-1 && x <= end {
 			if i == cur {
 				return nil, true
@@ -101,7 +86,7 @@ func (m *dashModel) clickSectionRow(x int) (act *app.DashAction, ok bool) {
 			if details {
 				return m.gotoDetail(i), true
 			}
-			m.dropBack() // a deliberate move, as with [ and ]
+			m.dropBack()
 			return m.gotoSection(g, i), true
 		}
 	}
@@ -109,8 +94,20 @@ func (m *dashModel) clickSectionRow(x int) (act *app.DashAction, ok bool) {
 }
 
 // clickKeyLine handles a press at column x (from 0) of the key line.
-// Match full entries so a clipped label cannot activate an action.
+// Uses the exact cell ranges recorded during layout so clicks on gaps or
+// clipped labels can never activate an action.
 func (m *dashModel) clickKeyLine(x int) *app.DashAction {
+	if len(m.keyHits) > 0 {
+		for _, h := range m.keyHits {
+			if x >= h.start && x < h.end {
+				if k, ok := m.keyOfEntry(h.entry); ok {
+					return m.key(k)
+				}
+				return nil
+			}
+		}
+		return nil
+	}
 	start := 1 // the key line's left gutter
 	for _, entry := range strings.Split(m.keyHint(max(m.w, 20)), "  ") {
 		end := start + textCells(entry)

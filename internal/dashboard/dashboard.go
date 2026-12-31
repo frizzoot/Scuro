@@ -399,6 +399,12 @@ type dashModel struct {
 	// theme may use, fine whether eighth blocks and braille can be drawn.
 	depth int
 	fine  bool
+
+	// Clickable cell ranges recorded during the most recent render() so mouse
+	// clicks match the exact layout the user saw (including counts and keycaps).
+	tabHits []hitSpan
+	secHits []hitSpan
+	keyHits []hitSpan
 	// drawn is the last screen as rendered, row by row, for mouse presses.
 	drawn []string
 	// overlayStart is the first row in drawn covered by a bottom overlay or

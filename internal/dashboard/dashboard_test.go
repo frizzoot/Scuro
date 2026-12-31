@@ -423,7 +423,9 @@ func TestNarrowListShowsLabelOrHostname(t *testing.T) {
 			t.Errorf("list lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "(") {
-		t.Errorf("a cut hostname shows:\n%s", out)
+	// Check the VM rows (below the 3-row header) for cut "(hostname)" fragments.
+	body := strings.Join(strings.Split(out, "\n")[3:], "\n")
+	if strings.Contains(body, "(") {
+		t.Errorf("a cut hostname shows:\n%s", body)
 	}
 }

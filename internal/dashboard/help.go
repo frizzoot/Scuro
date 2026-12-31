@@ -695,6 +695,72 @@ func (m *dashModel) helpScreen(w, room int) []string {
 	return out
 }
 
+// footerLine renders the bottom key-hint bar on surfChrome when themed (with
+// restrained inset keycaps) and records exact clickable cell spans in m.keyHits
+// so mouse clicks always match what was drawn and never trigger clipped entries.
+func (m *dashModel) footerLine(w int) string {
+	line := m.keyHint(w)
+	themed := m.themeOn()
+	build := func(paddedCaps bool) ([]seg, []hitSpan, int) {
+		segs := []seg{{" ", ""}}
+		var hits []hitSpan
+		at := 1
+		for i, e := range strings.Split(line, "  ") {
+			if e == "" {
+				continue
+			}
+			if i > 0 {
+				segs = append(segs, seg{"  ", ""})
+				at += 2
+			}
+			start := at
+			key, label, _ := strings.Cut(e, " ")
+			if label == "" || strings.HasSuffix(key, ":") || key == "Any" {
+				tw := textCells(e)
+				segs = append(segs, seg{e, ""})
+				at += tw
+				if at <= w {
+					hits = append(hits, hitSpan{start: start, end: at, entry: e})
+				}
+				continue
+			}
+			style := ""
+			if dangerLabel(label) {
+				style = term.AnsiRed
+			}
+			keyTok := key
+			keyStyle := term.AnsiBold + term.AnsiBrightCyan
+			if themed {
+				if paddedCaps {
+					keyTok = " " + key + " "
+				}
+				if dangerLabel(label) {
+					keyStyle = stPillInset + term.AnsiBold + term.AnsiRed
+				} else {
+					keyStyle = stPillInset + term.AnsiBold + term.AnsiBrightCyan
+				}
+			}
+			kw := textCells(keyTok)
+			lw := textCells(" " + label)
+			segs = append(segs, seg{keyTok, keyStyle}, seg{" " + label, style})
+			at += kw + lw
+			if at <= w {
+				hits = append(hits, hitSpan{start: start, end: at, entry: e})
+			}
+		}
+		return segs, hits, at
+	}
+	segs, hits, total := build(true)
+	if themed && total > w {
+		segs, hits, _ = build(false)
+	}
+	m.keyHits = hits
+	if themed {
+		return m.fitSurface(segs, w, true, surfChrome)
+	}
+	return m.fit(segs, w, false, "")
+}
+
 // keySegs draws the key line: each key bold and light, its action in the
 // normal colour, so the keys can be found at a glance. Entries are separated
 // by two spaces; the key is the first word of an entry. Actions that delete

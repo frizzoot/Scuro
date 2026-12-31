@@ -363,6 +363,14 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 
 // tabAt is the screen whose tab covers column x (from 0), or -1.
 func (m *dashModel) tabAt(x int) int {
+	if len(m.tabHits) > 0 {
+		for _, h := range m.tabHits {
+			if x >= h.start && x < h.end {
+				return h.idx
+			}
+		}
+		return -1
+	}
 	segs, _ := m.tabSegs()
 	at, g := 0, 0
 	for _, sg := range segs {

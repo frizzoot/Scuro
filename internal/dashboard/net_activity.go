@@ -163,16 +163,63 @@ func netCounts(rs []netRow) string {
 // netFilterNote lists all active filter constraints.
 func (m *dashModel) netFilterNote() string {
 	var parts []string
+	if m.actStopped {
+		parts = append(parts, "Blocked & Failed")
+	}
 	if m.actVM != "" {
-		parts = append(parts, "VM "+term.Clean(m.actVM))
+		parts = append(parts, "VM: "+term.Clean(m.actVM))
 	}
 	if m.actDest != "" {
-		parts = append(parts, "destination "+term.Clean(m.actDest))
-	}
-	if m.actStopped {
-		parts = append(parts, "Blocked and Failed")
+		parts = append(parts, "Destination: "+term.Clean(m.actDest))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func (m *dashModel) netFilterChipLine(w int, suffix string) string {
+	// Reserve room for actionable controls ("x Clear" + optional zero-match
+	// explanation) before truncating long filter values like destinations.
+	action := "x Clear"
+	if suffix != "" && (strings.HasPrefix(suffix, "0 matches") || strings.HasPrefix(suffix, "VM is stopped")) {
+		action = suffix + " · " + action
+		suffix = ""
+	}
+	segs := []seg{{" Filters ", term.AnsiDim}}
+	used := textCells(" Filters ")
+	tailNeed := textCells(action) + 1
+	addChip := func(text, style string) {
+		pad := 3 // "[text] " or " text  "
+		avail := w - used - tailNeed - pad
+		if avail < 6 {
+			return
+		}
+		if textCells(text) > avail {
+			text = string(clipRunes([]rune(text), avail, true))
+		}
+		if m.themeOn() {
+			segs = append(segs, seg{" " + text + " ", stPillInset + style}, seg{" ", ""})
+		} else {
+			segs = append(segs, seg{"[" + text + "]", style}, seg{" ", ""})
+		}
+		used += textCells(text) + pad
+	}
+	if m.actStopped {
+		addChip("Blocked & Failed", term.AnsiYellow)
+	}
+	if m.actVM != "" {
+		addChip("VM: "+term.Clean(m.actVM), term.AnsiBrightCyan)
+	}
+	if m.actDest != "" {
+		addChip("Destination: "+term.Clean(m.actDest), term.AnsiBrightCyan)
+	}
+	segs = append(segs, seg{action, term.AnsiDim})
+	used += textCells(action)
+	if suffix != "" && used+3+textCells(suffix) <= w {
+		segs = append(segs, seg{" · " + suffix, term.AnsiDim})
+	}
+	if m.themeOn() {
+		return m.fitSurface(ellipsis(segs, w), w, true, surfCanvas)
+	}
+	return m.fit(ellipsis(segs, w), w, false, "")
 }
 
 // netNotes are the lines about whole VMs: connections blocked before their
@@ -243,23 +290,24 @@ func (m *dashModel) netActivityScreen(w, room int) []string {
 	if len(rs) == 0 {
 		switch f := m.netFilterNote(); {
 		case f != "":
-			msg := f + " · 0 matches · x Clear"
+			suffix := "0 matches"
 			if m.actVM != "" {
 				if v, ok := app.VMOfName(m.allVMs, m.actVM); ok && app.State(v) == helperipc.StateStopped {
-					msg = f + " · VM is stopped · x Clear"
+					suffix = "VM is stopped"
 				}
 			}
-			return append(top, line(msg, term.AnsiDim))
+			return append(top, m.netFilterChipLine(w, suffix))
 		case m.detailsMissing > 0:
 			return top
 		}
 		return append(top, line("No network activity seen from running VMs", term.AnsiDim))
 	}
 	about := "Counted since each VM or the Scuro service started"
-	if f := m.netFilterNote(); f != "" {
-		about = "Showing " + f + " · x Clear · " + about
+	if m.netFilterNote() != "" {
+		top = append(top, m.netFilterChipLine(w, about))
+	} else {
+		top = append(top, line(about, term.AnsiDim))
 	}
-	top = append(top, line(about, term.AnsiDim))
 	if room <= len(top)+1 { // no room for a heading and a row
 		return top[:min(len(top), max(room, 0))]
 	}

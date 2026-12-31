@@ -106,7 +106,7 @@ func TestNetDetailAndFilter(t *testing.T) {
 			t.Errorf("filtered list shows %s", r.dest)
 		}
 	}
-	if out := plainRender(m); !strings.Contains(out, "Showing destination ") {
+	if out := plainRender(m); !strings.Contains(out, "Destination: ") {
 		t.Errorf("filter note:\n%s", out)
 	}
 }

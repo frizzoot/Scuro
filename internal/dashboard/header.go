@@ -140,25 +140,41 @@ func segWidth(s []seg) int {
 }
 
 func (m *dashModel) padBetween(left, right []seg, w int) string {
+	return m.padBetweenSurface(left, right, w, surfCanvas)
+}
+
+func (m *dashModel) padBetweenSurface(left, right []seg, w int, surf surfaceRole) string {
 	width := segWidth
 	l, r := width(left), width(right)
+	fitRow := func(segs []seg) string {
+		if surf != surfCanvas && m.themeOn() {
+			return m.fitSurface(segs, w, true, surf)
+		}
+		return m.fit(segs, w, false, "")
+	}
 	if r == 0 || l+r+2 > w {
-		return m.fit(left, w, false, "")
+		return fitRow(left)
 	}
 	out := append(append([]seg{}, left...), seg{strings.Repeat(" ", w-l-r-1), ""})
-	return m.fit(append(out, right...), w, false, "")
+	return fitRow(append(out, right...))
 }
 
 // headerLine is the top row: the title, a notice in read-only mode, and at the
 // right edge the host, the user and when the VM list was last read.
 func (m *dashModel) headerLine(w int) string {
+	fitHdr := func(segs []seg) string {
+		if m.themeOn() {
+			return m.fitSurface(segs, w, true, surfChrome)
+		}
+		return m.fit(segs, w, false, "")
+	}
 	if w < 60 {
 		if m.controlErr != "" {
-			return m.fit([]seg{{" CONTROL STATUS UNKNOWN", term.AnsiYellow}}, w, false, "")
+			return fitHdr([]seg{{" CONTROL STATUS UNKNOWN", term.AnsiYellow}})
 		}
 		if m.control != nil {
 			if s := app.ControlSummary(m.control); s != "" {
-				return m.fit([]seg{{" CONTROL: " + s, term.AnsiYellow}}, w, false, "")
+				return fitHdr([]seg{{" CONTROL: " + s, term.AnsiYellow}})
 			}
 		}
 	}
@@ -208,24 +224,32 @@ func (m *dashModel) headerLine(w int) string {
 			n += textCells(term.Clean(x.s))
 		}
 		if max(len(" Scuro Dashboard   READ ONLY (IDLE)"), segWidth(left))+n+3 <= w {
-			return m.padBetween(left, tail, w)
+			return m.padBetweenSurface(left, tail, w, surfChrome)
 		}
 	}
-	return m.fit(left, w, false, "")
+	return fitHdr(left)
 }
 
-// tabLine numbers and names the screens; the current one is bold, light and
-// in square brackets so that it shows without colour.
+// tabLine numbers and names the screens; when themed, the current screen gets
+// a filled tab on surfChrome; without a theme it stays in square brackets.
 func (m *dashModel) tabLine(w int) string {
-	segs, _ := m.tabSegs()
+	segs, _, hits := m.tabLayout(w)
+	m.tabHits = hits
+	if m.themeOn() {
+		return m.fitSurface(segs, w, true, surfChrome)
+	}
 	return m.fit(segs, w, false, "")
 }
 
-// tabSegs draws the tabs and says where the current one starts. A narrow
-// window first gets the tabs one space apart, and only then shows the other
-// screens by their key alone; the screen showing always keeps its name.
+// tabSegs draws the tabs and says where the current one starts.
 func (m *dashModel) tabSegs() (segs []seg, start int) {
+	segs, start, _ = m.tabLayout(max(m.w, 20))
+	return segs, start
+}
+
+func (m *dashModel) tabLayout(room int) (segs []seg, start int, hits []hitSpan) {
 	cur := m.screen()
+	themed := m.themeOn()
 	type layout struct {
 		pad     string
 		keyOnly bool // screens other than the current one show their key only
@@ -248,7 +272,6 @@ func (m *dashModel) tabSegs() (segs []seg, start int) {
 		}
 		return n - 1
 	}
-	room := max(m.w, 20)
 	ways := []layout{{" ", false}, {"", false}, {"", true}}
 	l := ways[len(ways)-1]
 	for _, w := range ways {
@@ -261,37 +284,56 @@ func (m *dashModel) tabSegs() (segs []seg, start int) {
 	at := 1
 	for i := range screenNames {
 		text := label(l, i)
+		var tok string
+		var style string
 		if i == cur {
 			start = at
-			segs = append(segs, seg{"[" + text + "]", term.AnsiBold + term.AnsiBrightCyan})
-			at += textCells(text) + 3
+			if themed {
+				tok = " " + text + " "
+				style = stPillSelect + term.AnsiBold + term.AnsiBrightWhite
+			} else {
+				tok = "[" + text + "]"
+				style = term.AnsiBold + term.AnsiBrightCyan
+			}
 		} else {
-			segs = append(segs, seg{l.pad + text + l.pad, term.AnsiDim + term.AnsiCyan})
-			at += textCells(text) + 1 + 2*len(l.pad)
+			tok = l.pad + text + l.pad
+			style = term.AnsiDim + term.AnsiCyan
 		}
-		segs = append(segs, seg{" ", ""})
+		tw := textCells(tok)
+		if at+tw <= room {
+			hits = append(hits, hitSpan{start: at, end: at + tw, idx: i})
+		}
+		segs = append(segs, seg{tok, style}, seg{" ", ""})
+		at += tw + 1
 	}
-	return segs, start
+	return segs, start, hits
 }
 
 // contextLine is the third row: the sections of the current screen, at the left edge.
 func (m *dashModel) contextLine(w int) string {
 	g, cur := m.place()
+	m.secHits = nil
+	indent := 1
 	var left, right []seg
 	switch {
 	case m.headerMode() == modeInfo || m.headerMode() == modeLogs:
-		left = m.detailTabs() // one VM: its name and the sections of its details
+		left, m.secHits = m.detailTabsWithHits(indent, w) // one VM: its name and the sections of its details
 	case m.inPage():
 		left = []seg{{m.position(), term.AnsiBold + term.AnsiBrightCyan}}
 	case g == screenMachines:
-		left = m.machineFilterSegs(cur)
 		right = append(m.sectionAge(), seg{m.sectionCount(), term.AnsiDim})
 		if m.filter != "" {
 			right = append([]seg{{"Filter ", term.AnsiDim}, {term.Clean(m.filter), term.AnsiBrightCyan}, {" · ", term.AnsiDim}}, right...)
 		}
+		withCounts, hitsWithCounts := m.machineFilterLayout(cur, indent, w, true)
+		plain, hitsPlain := m.machineFilterLayout(cur, indent, w, false)
+		left, m.secHits = plain, hitsPlain
+		if indent+segWidth(withCounts)+segWidth(right)+2 <= w {
+			left, m.secHits = withCounts, hitsWithCounts
+		}
 		if strip := m.hostStripSegs(); strip != nil {
 			// The host's use goes first when the row is too narrow for it.
-			if full := append(append(strip, seg{" · ", term.AnsiDim}), right...); segWidth(left)+segWidth(full)+2 <= w {
+			if full := append(append(strip, seg{" · ", term.AnsiDim}), right...); indent+segWidth(left)+segWidth(full)+2 <= w {
 				right = full
 			}
 		}
@@ -304,76 +346,167 @@ func (m *dashModel) contextLine(w int) string {
 				scope = append([]seg{{c, term.AnsiDim}, {" · ", term.AnsiDim}}, scope...)
 			}
 			right = append(m.sectionAge(), scope...)
-			full := sectionTabsSegs(screenSections[g], cur, " ")
-			if 1+segWidth(full)+segWidth(right)+2 > w {
+			full, _ := m.sectionTabsLayout(g, cur, " ", indent, w, false)
+			if indent+segWidth(full)+segWidth(right)+2 > w {
 				right = []seg{{m.scopeLabel(), term.AnsiBold + term.AnsiBrightCyan}}
 			}
-			left = m.sectionBarSegs(g, cur, w, right, true)
+			left, m.secHits = m.sectionBarLayout(g, cur, indent, w, right, true)
 		} else {
-			left = m.sectionBarSegs(g, cur, w, right, false)
+			left, m.secHits = m.sectionBarLayout(g, cur, indent, w, right, false)
 		}
 	default:
 		// A screen of one section: nothing to choose, just its count.
 		right = append(m.sectionAge(), seg{m.sectionCount(), term.AnsiDim})
 	}
-	if cue := m.backCue(); cue != nil && segWidth(left)+segWidth(cue)+segWidth(right)+2 <= w {
+	if cue := m.backCue(); cue != nil && indent+segWidth(left)+segWidth(cue)+segWidth(right)+2 <= w {
 		right = append(cue, right...)
 	}
 	// Always at the left edge, in line with the first tab, so the row does not
 	// move sideways when the screen changes.
-	indent := 1
 	return m.padBetween(append([]seg{{strings.Repeat(" ", indent), ""}}, left...), right, w)
 }
 
-func sectionTabsSegs(secs []section, cur int, pad string) []seg {
-	var left []seg
-	for i, s := range secs {
-		if i == cur {
-			left = append(left, seg{"[" + s.name + "]", term.AnsiBold + term.AnsiBrightCyan})
-		} else {
-			left = append(left, seg{pad + s.name + pad, term.AnsiDim + term.AnsiCyan})
-		}
-		left = append(left, seg{" ", ""})
+func (m *dashModel) sectionLabel(g, i int, withCounts bool) string {
+	s := screenSections[g][i]
+	if !withCounts {
+		return s.name
 	}
-	return left
+	switch g {
+	case screenHome:
+		switch s.key {
+		case "attention":
+			if m.rep != nil && m.repErr == "" {
+				if n := m.attnTally()[attnAll]; n > 0 {
+					return fmt.Sprintf("%s (%d)", s.name, n)
+				}
+			}
+		case "projects":
+			if m.homeIndexRead && len(m.homeIndex) > 0 {
+				return fmt.Sprintf("%s (%d)", s.name, len(m.homeIndex))
+			}
+		}
+	case screenHost:
+		if s.key == "doctor" && m.doctorAllClear() {
+			return s.name + " ✓"
+		}
+	}
+	return s.name
 }
 
-// sectionBarSegs renders the section tabs for screen g, tightening spacing and
-// then falling back to a compact active-section bar ("← [Name] →") when the
-// terminal is too narrow to show every section label without clipping.
-func (m *dashModel) sectionBarSegs(g, cur, w int, reserve []seg, keepReserve bool) []seg {
+// doctorAllClear reports true only when Doctor has a fresh, complete read with
+// zero warnings and zero errors.
+func (m *dashModel) doctorAllClear() bool {
+	if m.doctor == nil || m.doctorErr != "" {
+		return false
+	}
+	at, ok := m.readAt[opDoctor]
+	if !ok {
+		return false
+	}
+	limit := max(3*m.refreshEvery(), pollEvery[opDoctor]+2*m.refreshEvery())
+	if !m.now.IsZero() && m.now.Sub(at) > limit {
+		return false
+	}
+	_, warn, errCount := m.doctorCounts()
+	return warn == 0 && errCount == 0
+}
+
+func (m *dashModel) sectionTabsLayout(g, cur int, pad string, indent, w int, withCounts bool) ([]seg, []hitSpan) {
+	secs := screenSections[g]
+	themed := m.themeOn()
+	var left []seg
+	var hits []hitSpan
+	at := indent
+	for i := range secs {
+		name := m.sectionLabel(g, i, withCounts)
+		var tok, style string
+		if i == cur {
+			if themed {
+				tok = " " + name + " "
+				style = term.AnsiBold + term.AnsiBrightCyan + "\033[4m"
+			} else {
+				tok = "[" + name + "]"
+				style = term.AnsiBold + term.AnsiBrightCyan
+			}
+		} else {
+			tok = pad + name + pad
+			style = term.AnsiDim + term.AnsiCyan
+		}
+		tw := textCells(tok)
+		if at+tw <= w {
+			hits = append(hits, hitSpan{start: at, end: at + tw, idx: i})
+		}
+		left = append(left, seg{tok, style}, seg{" ", ""})
+		at += tw + 1
+	}
+	return left, hits
+}
+
+// sectionBarLayout renders the section tabs for screen g, dropping optional
+// counts first, then tightening spacing, and finally falling back to a compact
+// active-section bar ("← [Name] →") when the terminal is too narrow.
+func (m *dashModel) sectionBarLayout(g, cur, indent, w int, reserve []seg, keepReserve bool) ([]seg, []hitSpan) {
 	secs := screenSections[g]
 	need := func(left []seg, withReserve bool) int {
-		n := 1 + segWidth(left)
+		n := indent + segWidth(left)
 		if withReserve && len(reserve) > 0 {
 			n += segWidth(reserve) + 2
 		}
 		return n
 	}
-	for _, pad := range []string{" ", ""} {
-		cand := sectionTabsSegs(secs, cur, pad)
-		if need(cand, len(reserve) > 0) <= w {
-			return cand
+	for _, withCounts := range []bool{true, false} {
+		for _, pad := range []string{" ", ""} {
+			cand, hits := m.sectionTabsLayout(g, cur, pad, indent, w, withCounts)
+			if need(cand, len(reserve) > 0) <= w {
+				return cand, hits
+			}
 		}
 	}
 	if !keepReserve {
-		for _, pad := range []string{" ", ""} {
-			cand := sectionTabsSegs(secs, cur, pad)
-			if need(cand, false) <= w {
-				return cand
+		for _, withCounts := range []bool{true, false} {
+			for _, pad := range []string{" ", ""} {
+				cand, hits := m.sectionTabsLayout(g, cur, pad, indent, w, withCounts)
+				if need(cand, false) <= w {
+					return cand, hits
+				}
 			}
 		}
 	}
 	var compact []seg
+	var hits []hitSpan
+	at := indent
 	if cur > 0 {
-		compact = append(compact, seg{"← ", term.AnsiDim + term.AnsiCyan})
+		tok := "← "
+		tw := textCells(tok)
+		if at+tw <= w {
+			hits = append(hits, hitSpan{start: at, end: at + tw, idx: -1})
+		}
+		compact = append(compact, seg{tok, term.AnsiDim + term.AnsiCyan})
+		at += tw
 	}
-	compact = append(compact, seg{"[" + secs[cur].name + "]", term.AnsiBold + term.AnsiBrightCyan})
+	active := "[" + secs[cur].name + "]"
+	activeStyle := term.AnsiBold + term.AnsiBrightCyan
+	if m.themeOn() {
+		active = " " + secs[cur].name + " "
+		activeStyle = term.AnsiBold + term.AnsiBrightCyan + "\033[4m"
+	}
+	aw := textCells(active)
+	if at+aw <= w {
+		hits = append(hits, hitSpan{start: at, end: at + aw, idx: cur})
+	}
+	compact = append(compact, seg{active, activeStyle})
+	at += aw
 	if cur < len(secs)-1 {
-		compact = append(compact, seg{" →", term.AnsiDim + term.AnsiCyan})
+		tok := " →"
+		tw := textCells(tok)
+		if at+tw <= w {
+			hits = append(hits, hitSpan{start: at, end: at + tw, idx: -2})
+		}
+		compact = append(compact, seg{tok, term.AnsiDim + term.AnsiCyan})
+		at += tw
 	}
 	compact = append(compact, seg{" ", ""})
-	return compact
+	return compact, hits
 }
 
 // headerMode is the mode the header describes: help shows where it was opened.
@@ -488,22 +621,82 @@ func (m *dashModel) sectionAge() []seg {
 	return []seg{{"Last Read " + app.FormatUptime(int64(age.Seconds())) + " Ago", term.AnsiYellow}, {" · ", term.AnsiDim}}
 }
 
-// machineFilterSegs draws the Machines views as a filter, not as tabs: one
-// list shown three ways, the current one marked with a filled dot (so it reads
-// without colour too). Left and Right switch it.
-func (m *dashModel) machineFilterSegs(cur int) []seg {
+// machineFilterLayout draws the Machines views as a filter with optional counts
+// (Active = running + paused) and records exact clickable cell spans.
+func (m *dashModel) machineFilterLayout(cur, indent, w int, withCounts bool) ([]seg, []hitSpan) {
 	segs := []seg{{"Show ", term.AnsiDim}}
+	var hits []hitSpan
+	at := indent + textCells("Show ")
+
+	var activeN, stoppedN, allN int
+	haveCounts := withCounts && m.loaded && m.listErr == ""
+	if haveCounts {
+		for _, v := range m.allVMs {
+			if !m.matches(v) {
+				continue
+			}
+			allN++
+			if app.State(v) == helperipc.StateStopped {
+				stoppedN++
+			} else {
+				activeN++
+			}
+		}
+	}
 	for i, s := range screenSections[screenMachines] {
 		if i > 0 {
 			segs = append(segs, seg{"  ", ""})
+			at += 2
 		}
+		label := s.name
+		if haveCounts {
+			switch s.sub {
+			case listRunning:
+				label = fmt.Sprintf("%s (%d)", s.name, activeN)
+			case listAll:
+				if m.listFull || stoppedN > 0 {
+					label = fmt.Sprintf("%s (%d)", s.name, allN)
+				}
+			case listStopped:
+				if m.listFull || stoppedN > 0 {
+					label = fmt.Sprintf("%s (%d)", s.name, stoppedN)
+				}
+			}
+		}
+		var tok, style string
 		if i == cur {
-			segs = append(segs, seg{"● " + s.name, term.AnsiBold + term.AnsiBrightCyan})
+			tok = "● " + label
+			style = term.AnsiBold + term.AnsiBrightCyan
 		} else {
-			segs = append(segs, seg{"○ " + s.name, term.AnsiDim + term.AnsiCyan})
+			tok = "○ " + label
+			style = term.AnsiDim + term.AnsiCyan
 		}
+		tw := textCells(tok)
+		if at+tw <= w {
+			hits = append(hits, hitSpan{start: at, end: at + tw, idx: i})
+		}
+		segs = append(segs, seg{tok, style})
+		at += tw
 	}
-	return segs
+	return segs, hits
+}
+
+func (m *dashModel) detailTabsWithHits(indent, w int) ([]seg, []hitSpan) {
+	segs := m.detailTabs()
+	var hits []hitSpan
+	at := indent
+	for _, sg := range segs {
+		tw := textCells(sg.s)
+		trimmed := strings.TrimSpace(strings.Trim(sg.s, "[]"))
+		for i, name := range detailNames {
+			if trimmed == name && at+tw <= w {
+				hits = append(hits, hitSpan{start: at, end: at + tw, idx: i})
+				break
+			}
+		}
+		at += tw
+	}
+	return segs, hits
 }
 
 // netSectionCount is the count of the Network section showing, in its own

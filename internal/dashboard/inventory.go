@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"fmt"
 	"time"
 
 	"scuro/internal/app"
@@ -125,16 +126,6 @@ func (m *dashModel) inventoryScreen(w, room int) []string {
 	for _, miss := range m.rep.Missing {
 		extra = append(extra, m.fit([]seg{{" " + term.Clean(miss), term.AnsiYellow}}, w, false, ""))
 	}
-	room -= len(top)
-	table := func(room int) []string {
-		out := m.table(cols, cells, m.repSel, w, room)
-		for _, l := range extra {
-			if len(out) < room {
-				out = append(out, l)
-			}
-		}
-		return out
-	}
 	// As the table lays out (see table): each column as wide as its widest
 	// text up to 32; VISIBILITY is the first to go when the row is too wide.
 	wid := make([]int, len(cols))
@@ -149,7 +140,126 @@ func (m *dashModel) inventoryScreen(w, room int) []string {
 	if dropped {
 		detailRoom += wid[2] + 2
 	}
-	return append(top, m.withLines(w, room, inventoryContext(rows[m.repSel], min(detailRoom, 32), dropped), table)...)
+	ctx := inventoryContext(rows[m.repSel], min(detailRoom, 32), dropped)
+	ctxNeed := 0
+	for _, c := range ctx {
+		ctxNeed += len(wrapText(term.Clean(c), max(w-2, 10)))
+	}
+	if ctxNeed > 0 {
+		ctxNeed++ // separator row before context lines
+	}
+	// Show a compact 2-line summary strip only when space permits without
+	// hiding selected-row details, incomplete inventory notices, or rows.
+	if !old && w >= 76 && len(rows)+2+len(top)+len(extra)+ctxNeed+3 <= room {
+		if strip := m.homeSummaryStrip(w); len(strip) > 0 {
+			top = append(top, strip...)
+			top = append(top, "")
+		}
+	}
+	room -= len(top)
+	table := func(room int) []string {
+		out := m.table(cols, cells, m.repSel, w, room)
+		for _, l := range extra {
+			if len(out) < room {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	return append(top, m.withLines(w, room, ctx, table)...)
+}
+
+// homeSummaryStrip draws four compact two-line summary tiles for Home ›
+// Inventory, respecting the active project scope without conflating project
+// totals with host-wide limits.
+func (m *dashModel) homeSummaryStrip(w int) []string {
+	if m.rep == nil {
+		return nil
+	}
+	var run, pau, stop int
+	var vms []helperipc.VMInfo
+	if m.scope.path != "" {
+		if p, ok := m.scopeProject(); ok {
+			for _, v := range m.rep.VMs {
+				if p.IsVMMember(v.Name) {
+					vms = append(vms, v)
+				}
+			}
+		}
+	} else {
+		vms = m.rep.VMs
+	}
+	for _, v := range vms {
+		switch app.State(v) {
+		case helperipc.StatePaused:
+			pau++
+		case helperipc.StateStopped:
+			stop++
+		default:
+			run++
+		}
+	}
+	runVal := fmt.Sprintf("%d running", run)
+	runLbl := fmt.Sprintf("%d %s total", len(vms), term.Plural(len(vms), "VM", "VMs"))
+	if pau > 0 {
+		runLbl = fmt.Sprintf("%d paused", pau)
+	}
+	runSt := term.AnsiDim
+	if run > 0 {
+		runSt = term.AnsiGreen
+	}
+
+	stopVal := fmt.Sprintf("%d stopped", stop)
+	stopLbl := "Saved VMs"
+	if m.scope.path != "" {
+		stopLbl = "In project"
+	}
+
+	// Derive Attention status from the complete scoped findings (independent
+	// of the user's active Attention filter).
+	tally := m.attnTally()
+	attnVal := "All clear"
+	attnLbl := "Attention"
+	attnSt := term.AnsiGreen
+	switch {
+	case tally[attnErrors] > 0:
+		attnVal = fmt.Sprintf("%d %s", tally[attnErrors], term.Plural(tally[attnErrors], "error", "errors"))
+		attnSt = term.AnsiRed
+		attnLbl = "Open Attention"
+	case tally[attnWarnings] > 0:
+		attnVal = fmt.Sprintf("%d %s", tally[attnWarnings], term.Plural(tally[attnWarnings], "warning", "warnings"))
+		attnSt = term.AnsiYellow
+		attnLbl = "Open Attention"
+	case tally[attnUnchecked] > 0:
+		attnVal = fmt.Sprintf("%d unchecked", tally[attnUnchecked])
+		attnSt = term.AnsiYellow
+		attnLbl = "Open Attention"
+	}
+
+	projVal := "Unavailable"
+	projLbl := "Projects"
+	projSt := term.AnsiDim
+	if m.scope.path != "" {
+		projVal = term.Clean(m.scope.name)
+		projSt = term.AnsiBold + term.AnsiBrightWhite
+		if p, ok := m.scopeProject(); ok {
+			n := len(p.Members)
+			projLbl = fmt.Sprintf("%d %s", n, term.Plural(n, "member", "members"))
+		} else {
+			projLbl = "Selected project"
+		}
+	} else if m.homeIndexRead {
+		projVal = fmt.Sprintf("%d %s", len(m.homeIndex), term.Plural(len(m.homeIndex), "project", "projects"))
+		projSt = term.AnsiBold + term.AnsiBrightWhite
+		projLbl = "All projects"
+	}
+
+	return m.summaryStrip([]summaryTile{
+		{value: runVal, valueStyle: runSt, label: runLbl},
+		{value: stopVal, valueStyle: term.AnsiDim, label: stopLbl},
+		{value: attnVal, valueStyle: attnSt, label: attnLbl},
+		{value: projVal, valueStyle: projSt, label: projLbl},
+	}, w)
 }
 
 // inventoryContext is the text under Inventory about the selected row: why it
