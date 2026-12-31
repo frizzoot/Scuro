@@ -374,13 +374,22 @@ func TestBuildPortableBackendPreview(t *testing.T) {
 		Backend       string `json:"backend"`
 		Available     bool   `json:"backend_available"`
 		Source        string `json:"builder_source"`
+		Security      string `json:"builder_security_source"`
 		Workload      previewWorkload
 		BuilderPolicy *policy.Policy `json:"builder_policy"`
 	}
 	if rc != 0 || errs != "" || json.Unmarshal([]byte(raw), &plan) != nil || plan.Backend != "builder" ||
 		!plan.Available || plan.Source != "https://snapshot.debian.org/archive/debian/20261227T000000Z/" ||
+		plan.Security != "https://snapshot.debian.org/archive/debian-security/20261227T000000Z/" ||
 		plan.Workload.UID != 1000 || plan.BuilderPolicy == nil {
 		t.Fatalf("portable preview: %d %s %s", rc, raw, errs)
+	}
+	// The plan of a release without security updates has no such archive.
+	for _, release := range []string{"sid", "unstable"} {
+		rc, raw, errs := call("base", "-dry-run", "-json", "-no-policy", "-release", release)
+		if rc != 0 || errs != "" || !strings.Contains(raw, `"builder_source"`) || strings.Contains(raw, "builder_security_source") {
+			t.Fatalf("preview of %s: %d %s %s", release, rc, raw, errs)
+		}
 	}
 	vm := plan.BuilderPolicy
 	if vm.Image.Name != "debian" || vm.Image.RollbackProtection != policy.RollbackRequired ||

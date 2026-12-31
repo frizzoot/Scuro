@@ -69,7 +69,8 @@ Portable recipes use Debian main, the signed CPU kernel, and one of the
 shipped `base` or `workbench` workloads. A recipe can use the short workload
 name or its shipped relative path. Host files and trees, arbitrary workload
 paths, custom kernels, and an unpinned archive are refused. Previewing reports
-`builder_source` and `builder_policy`, and reports a missing or unverifiable
+`builder_source`, `builder_security_source` (for a Debian release with security
+updates) and `builder_policy`, and reports a missing or unverifiable
 CPU kernel as a warning.
 
 Each build starts a new disposable VM (`scuro-builder-...`) from the installed

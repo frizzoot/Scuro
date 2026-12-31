@@ -49,8 +49,9 @@
   streamed filesystem archive, injects the verified guest agent and workload,
   signs the image, and removes the temporary builder VM and vault on finish or
   Ctrl-C. The packages include the security updates of the Debian release up to
-  the date of the snapshot. `scuro version -json` advertises `image.build.builder` and portable
-  previews report `backend_available: true`.
+  the date of the snapshot, and the preview names both archives.
+  `scuro version -json` advertises `image.build.builder` and portable previews
+  report `backend_available: true`.
 
 - `scuro build -backend builder -dry-run -json` validates portable recipe
   inputs and shows the planned builder policy and pinned snapshot.
