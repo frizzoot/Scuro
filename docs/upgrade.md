@@ -211,9 +211,10 @@ changes in a copy of `web-today.json`. Step 2 shows if the result is correct.
 
 **2. Prove that the old backup works.** `scuro vault verify` finds damage, but only a real start shows that the backup
 opens. So start the old backup on another host, with its original build. Use a host that has never installed or
-started a newer build of this image, and that has no vault or VM with the name `web`. It needs:
+started a newer build of this image, and that has no vault or VM with the name `web`. On a fresh recovery host, install
+the Scuro version used before the upgrade. A newer package may install a Debian image that prevents the older backup from
+starting under rollback protection. The host needs:
 
-- the Scuro version from before the upgrade. The package of a newer one installs a newer image, and the host then refuses the older one
 - the public key that signed the image, and the volumes of the VM
 - the backup from before the upgrade and its `.image` file
 - the recovery key `identity.key`

@@ -2,9 +2,10 @@
 
 ## v0.1.0-alpha.4 (in development)
 
-- Credentials that a site sends back are also replaced in their Base64, hexadecimal,
-  percent-encoded and JSON-escaped forms. A compressed response from a site that the VM has a
-  credential for is refused, because its body cannot be checked.
+- When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and
+  JSON-escaped forms are now replaced too. Login user names and credentials under 8 bytes are
+  not eligible, and other transformations are not found. A compressed response from a site that
+  the VM has a credential for is refused, because its body cannot be checked.
   See [What the router does to responses](docs/secrets.md#what-the-router-does-to-responses).
 
 - The dashboard has new Scuro Dark and Scuro Light themes. Scuro Dark is the default in a
