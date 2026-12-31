@@ -343,7 +343,7 @@ func TestStartScreenChoicesLeaveOutSettings(t *testing.T) {
 }
 
 func TestThemes(t *testing.T) {
-	if len(palettes) != 10 {
+	if len(palettes) != 12 {
 		t.Fatalf("%d themes", len(palettes))
 	}
 	seen := map[string]bool{}
@@ -430,11 +430,11 @@ func TestThemeListShowsEachThemeBeforeItIsChosen(t *testing.T) {
 	m.saveSettings = func(s dashSettings) error { saved = append(saved, s); return nil }
 	onSetting(t, m, "Theme")
 	press(m, "\r")
-	if m.mode != modeMenu || m.themeName() != "" || len(m.menu.items) != 11 {
+	if m.mode != modeMenu || m.themeName() != "" || len(m.menu.items) != 13 {
 		t.Fatalf("the list opens on the current theme: mode %v %q %d", m.mode, m.themeName(), len(m.menu.items))
 	}
 	press(m, "\x1b[B\x1b[B")
-	if m.themeName() != "GitHub Dark" || m.set.Theme != "" || len(saved) != 0 {
+	if m.themeName() != "Scuro Light" || m.set.Theme != "" || len(saved) != 0 {
 		t.Fatalf("moving shows a theme without choosing it: %q %q", m.themeName(), m.set.Theme)
 	}
 	press(m, "\x1b") // Esc: back to what it was
@@ -442,13 +442,13 @@ func TestThemeListShowsEachThemeBeforeItIsChosen(t *testing.T) {
 		t.Fatalf("Esc keeps the old theme: %q", m.themeName())
 	}
 	press(m, "\r\x1b[B\r")
-	if m.set.Theme != "IR Black" || m.themeName() != "IR Black" || len(saved) != 1 || m.status != "Theme: IR Black" {
+	if m.set.Theme != "Scuro Dark" || m.themeName() != "Scuro Dark" || len(saved) != 1 || m.status != "Theme: Scuro Dark" {
 		t.Fatalf("Enter chooses: %q %q", m.set.Theme, m.status)
 	}
 	// Another list does not inherit the preview.
 	onSetting(t, m, "Time Format")
 	press(m, "\r")
-	if m.themeName() != "IR Black" {
+	if m.themeName() != "Scuro Dark" {
 		t.Errorf("the Clock list changed the theme to %q", m.themeName())
 	}
 }

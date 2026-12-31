@@ -342,7 +342,7 @@ Settings holds your preferences. A change applies at once.
 
 | Setting | Values | Description |
 | --- | --- | --- |
-| Theme | **Terminal**, or one of 10 themes | the colors of the dashboard |
+| Theme | **Terminal**, or one of 12 themes (including **Scuro Dark** and **Scuro Light**) | the colors of the dashboard |
 | Time Format | **24-Hour**, 12-Hour | how times of day are written |
 | Startup Screen | Home, **Machines**, Network, Assets, Access, Host | the screen the dashboard opens on |
 | Default Machine View | **Active**, All | the VMs the Machines screen shows first |
