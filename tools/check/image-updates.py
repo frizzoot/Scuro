@@ -12,6 +12,7 @@ stop. Needs a network connection for the package lists.
 It fails when one of the three suites (main, updates, security) is missing or
 when a package is older than the newest version in them.
 """
+import json
 import lzma
 import re
 import secrets
@@ -33,11 +34,11 @@ def scuro(*args):
 
 
 def paragraphs(text):
-    """The fields that this check needs, for each paragraph of a package list."""
+    """The name and version in each paragraph of a package list."""
     for block in text.split("\n\n"):
-        fields = dict(re.findall(r"^(Package|Status|Architecture|Version): (.*)$", block, re.M))
-        if "Package" in fields and "Version" in fields:
-            yield fields
+        fields = dict(re.findall(r"^(Package|Version): (.*)$", block, re.M))
+        if len(fields) == 2:
+            yield fields["Package"], fields["Version"]
 
 
 def part_key(text):
@@ -80,7 +81,7 @@ def start(image, policy):
     return name
 
 
-def compare(sources, status):
+def compare(sources, inventory):
     archives = re.findall(r"^deb (?:\[.*?\] )?(\S+) (\S+)", sources, re.M)
     if not archives:
         fail("the image records no archive")
@@ -89,23 +90,23 @@ def compare(sources, status):
     if sorted(suites) != sorted([release, release + "-updates", release + "-security"]):
         fail(f"the image was made from these suites only: {', '.join(suites)}")
 
-    installed = [p for p in paragraphs(status) if p.get("Status", "").endswith(" installed")]
+    installed = json.loads(inventory)["packages"]
     if not installed:
         fail("the image records no packages")
-    machine = next(p["Architecture"] for p in installed if p["Architecture"] != "all")
+    machine = next(p["architecture"] for p in installed if p["architecture"] != "all")
     newest = {}
     for url, suite in archives:
         address = f"{url.rstrip('/')}/dists/{suite}/main/binary-{machine}/Packages.xz"
         listed = list(paragraphs(lzma.decompress(download(address)).decode()))
         print(f"    {suite}: {len(listed)} packages in {url}")
-        for p in listed:
-            key = version_key(p["Version"])
-            if p["Package"] not in newest or key > newest[p["Package"]][0]:
-                newest[p["Package"]] = key, p["Version"], suite
+        for name, version in listed:
+            key = version_key(version)
+            if name not in newest or key > newest[name][0]:
+                newest[name] = key, version, suite
 
     late, updates = [], {}
     for p in installed:
-        name, version = p["Package"], p["Version"]
+        name, version = p["name"], p["version"]
         if name not in newest:
             late.append(f"{name} {version}: in none of the suites")
             continue
@@ -134,13 +135,14 @@ def main():
         try:
             if run == 0:
                 sources = scuro("exec", name, "--", "cat", "/etc/apt/sources.list")
-                status = scuro("exec", name, "--", "cat", "/var/lib/dpkg/status")
+                # The build replaces the records of dpkg with this list.
+                inventory = scuro("exec", name, "--", "cat", "/usr/lib/scuro/inventory.json")
         finally:
             begin = time.monotonic()
             scuro("stop", name)
             took.append(time.monotonic() - begin)
     print("    Stopped the VM in " + ", ".join(f"{t:.2f}" for t in took) + " seconds")
-    compare(sources, status)
+    compare(sources, inventory)
 
 
 if __name__ == "__main__":
