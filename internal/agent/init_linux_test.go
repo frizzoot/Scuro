@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -149,5 +151,48 @@ func TestRunChildFor(t *testing.T) {
 	begin := time.Now()
 	if err := runChildFor(exec.Command("/bin/sleep", "50"), 100*time.Millisecond); err == nil || time.Since(begin) > 20*time.Second {
 		t.Errorf("a program past its limit: %v after %v", err, time.Since(begin))
+	}
+}
+
+func TestUserProcessesRun(t *testing.T) {
+	const (
+		kthread = "2 (kthreadd) S 0 0 0 0 -1 2129984 0 0\n"
+		worker  = "9 (kworker/0:1) x) I 2 0 0 0 -1 69238880 0 0\n"
+		zombie  = "40 (sh) Z 1 40 40 0 -1 4228108 0 0\n"
+		shell   = "41 (a) Z 2 (sh) S 1 41 41 0 -1 4194304 0 0\n"
+	)
+	self := fmt.Sprintf("%d (init) R 0 0 0 0 -1 4194560 0 0\n", os.Getpid())
+	for name, c := range map[string]struct {
+		stats map[string]string
+		want  bool
+	}{
+		"kernel threads only": {map[string]string{"2": kthread, "9": worker}, false},
+		"an ended process":    {map[string]string{"2": kthread, "40": zombie}, false},
+		"a user process":      {map[string]string{"2": kthread, "41": shell}, true},
+		"an unreadable line":  {map[string]string{"41": "41 (sh"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			proc := t.TempDir()
+			c.stats[strconv.Itoa(os.Getpid())] = self
+			c.stats["sys"] = ""
+			for pid, stat := range c.stats {
+				if err := os.Mkdir(filepath.Join(proc, pid), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(proc, pid, "stat"), []byte(stat), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// A process that ends while the list is read has no stat file.
+			if err := os.Mkdir(filepath.Join(proc, "77"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if got := userProcessesRun(proc); got != c.want {
+				t.Fatalf("userProcessesRun = %v, want %v", got, c.want)
+			}
+		})
+	}
+	if !userProcessesRun(filepath.Join(t.TempDir(), "none")) {
+		t.Fatal("a list that cannot be read must count as running processes")
 	}
 }
