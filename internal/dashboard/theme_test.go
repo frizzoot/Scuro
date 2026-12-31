@@ -40,9 +40,26 @@ func TestAllPalettesMeetContrastOnEverySurface(t *testing.T) {
 					check("ansi-"+string(rune('0'+ci/10))+string(rune('0'+ci%10)), c)
 				}
 			}
-			// Selection tint must stay visually distinct from canvas at both depths.
-			if drawnColor(ts.s[surfSelect].bg, d.depth) == drawnColor(ts.s[surfCanvas].bg, d.depth) {
-				t.Errorf("%s (%s): selection background collapsed into canvas (%06x)", p.name, d.name, ts.s[surfSelect].bg)
+			// Derived surfaces must stay visually distinct after quantization:
+			// selection must never collapse into canvas, chrome, or inset.
+			dCanvas := drawnColor(ts.s[surfCanvas].bg, d.depth)
+			dChrome := drawnColor(ts.s[surfChrome].bg, d.depth)
+			dSelect := drawnColor(ts.s[surfSelect].bg, d.depth)
+			dInset := drawnColor(ts.s[surfInset].bg, d.depth)
+			if dChrome == dCanvas {
+				t.Errorf("%s (%s): chrome collapsed into canvas (%06x)", p.name, d.name, dCanvas)
+			}
+			if dSelect == dCanvas {
+				t.Errorf("%s (%s): selection collapsed into canvas (%06x)", p.name, d.name, dCanvas)
+			}
+			if dSelect == dChrome {
+				t.Errorf("%s (%s): selection collapsed into chrome (%06x)", p.name, d.name, dChrome)
+			}
+			if dSelect == dInset {
+				t.Errorf("%s (%s): selection collapsed into inset (%06x)", p.name, d.name, dInset)
+			}
+			if d.depth == depthTrue && contrast(dSelect, dCanvas) < 1.20 {
+				t.Errorf("%s (truecolor): selection-to-canvas contrast %.2f < 1.20", p.name, contrast(dSelect, dCanvas))
 			}
 		}
 	}
@@ -180,6 +197,53 @@ func TestThemedSurfaceSanitizesUntrustedControls(t *testing.T) {
 	}
 	if strings.Contains(stripSGR(out), "pwn\nnext") {
 		t.Errorf("untrusted newline escaped into themed output")
+	}
+}
+
+func TestNewVMSelectionIndicatorPreservesIndent(t *testing.T) {
+	m := testModel()
+	m.color = true
+	m.depth = depthTrue
+	m.fine = true
+	m.w, m.h = 100, 30
+	m.set.Theme = "Zenburn"
+	m.openNewVM("", "", modeList)
+	m.nv.sel = nvLabel
+
+	rows1 := strings.Split(stripSGR(m.themed(m.render())), "\n")
+	var labelLine1, hostLine1 string
+	for _, r := range rows1 {
+		if strings.Contains(r, "Label") {
+			labelLine1 = r
+		}
+		if strings.Contains(r, "Hostname") {
+			hostLine1 = r
+		}
+	}
+	if !strings.HasPrefix(labelLine1, "▎") {
+		t.Fatalf("selected New VM row missing accent gutter marker: %q", labelLine1)
+	}
+	if !strings.HasPrefix(hostLine1, " ") {
+		t.Fatalf("unselected New VM row unexpected prefix: %q", hostLine1)
+	}
+
+	// Moving selection to Hostname must keep Label and Hostname columns aligned.
+	m.nv.sel = nvHostname
+	rows2 := strings.Split(stripSGR(m.themed(m.render())), "\n")
+	var labelLine2, hostLine2 string
+	for _, r := range rows2 {
+		if strings.Contains(r, "Label") {
+			labelLine2 = r
+		}
+		if strings.Contains(r, "Hostname") {
+			hostLine2 = r
+		}
+	}
+	if labelLine1[len("▎"):] != labelLine2[1:] {
+		t.Errorf("New VM Label shifted when deselected:\nbefore: %q\nafter:  %q", labelLine1[len("▎"):], labelLine2[1:])
+	}
+	if hostLine1[1:] != hostLine2[len("▎"):] {
+		t.Errorf("New VM Hostname shifted when selected:\nbefore: %q\nafter:  %q", hostLine1[1:], hostLine2[len("▎"):])
 	}
 }
 

@@ -166,40 +166,67 @@ func bgCodeFor(c uint32, depth int) string {
 }
 
 // deriveSurfaces computes bg0 (canvas), bg1 (chrome), selBg (selection), and
-// bg2 (inset) from a palette, ensuring non-canvas surfaces remain visually
-// distinct even after 256-color quantization.
+// bg2 (inset) from a palette, ensuring derived surfaces remain distinct from
+// the canvas and from each other (prioritizing selection vs. canvas/chrome)
+// even after 256-color quantization.
 func deriveSurfaces(p palette, depth int) [numSurfaces]uint32 {
 	bg0 := p.bg
 	d0 := drawnColor(bg0, depth)
 
-	pickDistinct := func(target uint32, start, step, maxT float64) uint32 {
-		c := mix(bg0, target, start)
-		if depth != depth256 || drawnColor(c, depth) != d0 {
-			return c
+	inList := func(c uint32, list []uint32) bool {
+		dc := drawnColor(c, depth)
+		for _, x := range list {
+			if dc == x {
+				return true
+			}
 		}
-		for t := start + step; t <= maxT; t += step {
-			cand := mix(bg0, target, t)
-			if drawnColor(cand, depth) != d0 {
+		return false
+	}
+
+	pickDistinct := func(targets []uint32, start, step, maxT, minSep float64, avoid ...uint32) uint32 {
+		for _, target := range targets {
+			for t := start; t <= maxT+1e-9; t += step {
+				cand := mix(bg0, target, t)
+				if inList(cand, avoid) {
+					continue
+				}
+				if minSep > 0 && contrast(drawnColor(cand, depth), d0) < minSep {
+					continue
+				}
 				return cand
 			}
 		}
-		return c
+		// Fallback without minSep if 256-color quantization is tight, still avoiding collisions.
+		for _, target := range targets {
+			for t := start; t <= maxT+1e-9; t += step {
+				cand := mix(bg0, target, t)
+				if !inList(cand, avoid) {
+					return cand
+				}
+			}
+		}
+		return mix(bg0, targets[0], start)
 	}
 
 	var bg1, selBg, bg2 uint32
 	if p.light {
-		bg1 = pickDistinct(0x000000, 0.05, 0.03, 0.14)
-		selBg = pickDistinct(p.c[4], 0.14, 0.04, 0.28)
-		bg2 = pickDistinct(0x000000, 0.09, 0.03, 0.18)
+		bg1 = pickDistinct([]uint32{0x000000, p.fg}, 0.05, 0.025, 0.16, 0, d0)
+		d1 := drawnColor(bg1, depth)
+		selBg = pickDistinct([]uint32{p.c[4], p.c[12], 0x000000}, 0.15, 0.03, 0.34, 1.20, d0, d1)
+		dSel := drawnColor(selBg, depth)
+		bg2 = pickDistinct([]uint32{0x000000, p.fg, p.c[6]}, 0.09, 0.03, 0.24, 0, d0, dSel, d1)
 	} else {
-		bg1 = pickDistinct(p.fg, 0.07, 0.03, 0.16)
-		// Blend selection toward the palette's blue; fall back to fg if blue is too dark.
-		selTarget := p.c[4]
-		if contrast(selTarget, bg0) < 1.5 {
-			selTarget = p.fg
+		bg1 = pickDistinct([]uint32{p.fg, 0xffffff}, 0.07, 0.025, 0.18, 0, d0)
+		d1 := drawnColor(bg1, depth)
+		// Blend selection toward the palette's blue (or bright blue / fg) with
+		// clear separation from both canvas and chrome.
+		selTargets := []uint32{p.c[4], p.c[12], p.fg, 0xffffff}
+		if contrast(p.c[4], bg0) < 1.5 {
+			selTargets = []uint32{p.c[12], p.fg, 0xffffff}
 		}
-		selBg = pickDistinct(selTarget, 0.20, 0.04, 0.36)
-		bg2 = pickDistinct(p.fg, 0.12, 0.03, 0.22)
+		selBg = pickDistinct(selTargets, 0.22, 0.03, 0.42, 1.22, d0, d1)
+		dSel := drawnColor(selBg, depth)
+		bg2 = pickDistinct([]uint32{p.fg, 0xffffff, p.c[6]}, 0.13, 0.03, 0.28, 0, d0, dSel, d1)
 	}
 	return [numSurfaces]uint32{bg0, bg1, selBg, bg2}
 }

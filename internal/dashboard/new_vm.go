@@ -957,12 +957,19 @@ func (m *dashModel) newVMScreen(w, room int) []string {
 			cut = []rune(v) // the summary is never cut short here: fit ends the line
 		}
 		pad := strings.Repeat(" ", max(lw-textCells(l.indent)-len(l.label), 0)+2)
-		segs := []seg{{l.indent + l.label + pad, term.AnsiDim},
-			{string(cut) + strings.Repeat(" ", max(vw-runesCells(cut), 0)) + "  ", l.style},
-			{term.Clean(l.note), term.AnsiDim}}
+		labelStyle := term.AnsiDim
 		if nvIsGroup(l.item) {
-			segs[0].style = term.AnsiBold
+			labelStyle = term.AnsiBold
 		}
+		var segs []seg
+		if l.item == m.nv.sel && strings.HasPrefix(l.indent, " ") {
+			segs = append(segs, seg{m.selMarker(), term.AnsiBold + term.AnsiBrightBlue}, seg{l.indent[1:] + l.label + pad, labelStyle})
+		} else {
+			segs = append(segs, seg{l.indent + l.label + pad, labelStyle})
+		}
+		segs = append(segs,
+			seg{string(cut) + strings.Repeat(" ", max(vw-runesCells(cut), 0)) + "  ", l.style},
+			seg{term.Clean(l.note), term.AnsiDim})
 		whole := ""
 		if l.item == m.nv.sel {
 			whole = stRev
