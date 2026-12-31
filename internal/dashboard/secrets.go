@@ -528,6 +528,9 @@ func (m *dashModel) secretsScreen(w, body int) []string {
 	for i := start; i < len(m.secrets) && len(lines) < body; i++ {
 		s := m.secrets[i]
 		segs := []seg{{" ", ""}}
+		if i == m.secSel {
+			segs[0] = seg{m.selMarker(), term.AnsiBold + term.AnsiBrightBlue}
+		}
 		for ci, c := range cols {
 			text, style := "", ""
 			switch c.head {

@@ -390,6 +390,7 @@ type dashModel struct {
 	themeFor, themeBase string
 	themeDepth          int // the depth themeRep was made for
 	themeRep            *strings.Replacer
+	themeCache          *themeSet
 	themeTry            bool
 	themeHover          string
 	listAt              time.Time // when the VM list was last read
