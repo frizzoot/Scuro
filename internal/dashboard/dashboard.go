@@ -1329,6 +1329,9 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 	}
 	if r.act.Req.Op == opVaultVerify {
 		if m.inVaultContext() {
+			// The full result was already recorded in Activity above; suppress
+			// the duplicate status banner while the result dialog is displayed.
+			m.status, m.statusE, m.statusAt = "", false, time.Time{}
 			m.showVaultVerifyResult(r.vaultVerify, r.err)
 		}
 		return nil

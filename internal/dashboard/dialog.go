@@ -127,6 +127,50 @@ func (m *dashModel) compositeDialogLine(backdrop string, left, boxW, w int, boxS
 	return b.String()
 }
 
+// wrapCells wraps s into lines whose visible terminal cell width never exceeds
+// maxCells, splitting long unbroken tokens (including wide CJK/emoji runes)
+// cleanly so no characters are ever silently truncated.
+func wrapCells(s string, maxCells int) []string {
+	maxCells = max(maxCells, 10)
+	var out []string
+	line := ""
+	lineW := 0
+	for _, word := range strings.Fields(s) {
+		for textCells(word) > maxCells {
+			if line != "" {
+				out = append(out, line)
+				line, lineW = "", 0
+			}
+			chunk := headCells([]rune(word), maxCells)
+			if len(chunk) == 0 {
+				// Defensive: a single rune wider than maxCells (impossible with maxCells>=10).
+				r := []rune(word)
+				chunk = r[:1]
+			}
+			out = append(out, string(chunk))
+			word = string([]rune(word)[len(chunk):])
+		}
+		if word == "" {
+			continue
+		}
+		ww := textCells(word)
+		if line != "" && lineW+1+ww > maxCells {
+			out = append(out, line)
+			line, lineW = "", 0
+		}
+		if line != "" {
+			line += " "
+			lineW++
+		}
+		line += word
+		lineW += ww
+	}
+	if line != "" {
+		out = append(out, line)
+	}
+	return out
+}
+
 func (m *dashModel) boxBorderGlyphs() (tl, tr, bl, br, h, v string) {
 	if m.fine {
 		return "╭", "╮", "╰", "╯", "─", "│"
@@ -197,7 +241,7 @@ func (m *dashModel) buildFloatingMenu(lines []string, w, body int) bool {
 		if i < len(m.menu.infoRoles) {
 			style = infoRoleStyle(m.menu.infoRoles[i])
 		}
-		for _, wrapped := range wrapText(term.Clean(raw), innerW) {
+		for _, wrapped := range wrapCells(term.Clean(raw), innerW) {
 			brows = append(brows, textRow(wrapped, style))
 			entry = append(entry, i)
 		}
@@ -312,15 +356,9 @@ func (m *dashModel) buildFloatingConfirm(lines []string, w, body int) bool {
 	}
 	boxW := min(max(w-12, 50), 72)
 	innerW := boxW - 4
-	wrapped := wrapText(term.Clean(term.Sentence(m.prompt)), innerW)
+	wrapped := wrapCells(term.Clean(term.Sentence(m.prompt)), innerW)
 	if len(wrapped) == 0 {
 		return false
-	}
-	// Reject if any line still exceeds innerW (e.g. a very long unbroken token).
-	for _, l := range wrapped {
-		if textCells(l) > innerW {
-			return false
-		}
 	}
 	tl, tr, bl, br, hz, vt := m.boxBorderGlyphs()
 	tone := dialogWarn

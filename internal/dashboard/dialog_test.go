@@ -172,3 +172,65 @@ func TestFloatingConfirmResizeAndFallback(t *testing.T) {
 		t.Fatalf("cancel did not restore list: mode=%v sel=%d", m.mode, m.sel)
 	}
 }
+
+func TestPR3ReviewFollowups(t *testing.T) {
+	// 1. Long verification error must not overwrite Close button or bottom border
+	// across narrow/short sizes, while Activity still keeps the full error.
+	longErr := errors.New(vaultKeyMismatchPrefix + " 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef (extra detail about key mismatch)")
+	act := app.DashAction{Local: true, Req: helperipc.Request{Op: opVaultVerify}, Argv: []string{"/tmp/bak.tar", "/tmp/id.key"}}
+	for _, sz := range [][2]int{{64, 24}, {72, 23}, {80, 24}, {100, 22}, {80, 19}} {
+		m := storageModel()
+		m.color, m.depth, m.fine = true, depthTrue, true
+		m.set.Theme = "Nord"
+		m.mode = modeStorage
+		m.stSec = stVaults
+		m.w, m.h = sz[0], sz[1]
+		m.result(dashResult{act: act, resp: &helperipc.Response{}, err: longErr})
+		if m.status != "" {
+			t.Errorf("%dx%d: duplicate status should be suppressed while verify dialog is open: %q", sz[0], sz[1], m.status)
+		}
+		if len(m.msgs) == 0 {
+			t.Fatalf("%dx%d: Activity entry missing", sz[0], sz[1])
+		}
+		// Even if an unrelated long status arrives while the dialog is open, it must never overwrite the box.
+		m.say(strings.Repeat("background notice ", 12), true)
+		out := stripSGR(m.themed(m.render()))
+		if !strings.Contains(out, "Close") {
+			t.Errorf("%dx%d: Close button was overwritten:\n%s", sz[0], sz[1], out)
+		}
+		if m.dialogBox.active && !strings.Contains(out, "╰") {
+			t.Errorf("%dx%d: bottom dialog border was overwritten:\n%s", sz[0], sz[1], out)
+		}
+		// 3. Single-choice verification result uses simplified footer (padded keycaps when themed).
+		footer := strings.Join(strings.Fields(strings.Split(out, "\n")[sz[1]-1]), " ")
+		if footer != "Enter Close Esc Close" {
+			t.Errorf("%dx%d: verification footer = %q, want %q", sz[0], sz[1], footer, "Enter Close Esc Close")
+		}
+	}
+
+	// 2. Wide CJK backup path at 80 columns must wrap by cell width with zero truncated characters.
+	m := storageModel()
+	m.color, m.depth, m.fine = true, depthTrue, true
+	m.set.Theme = "Catppuccin Mocha"
+	m.mode = modeStorage
+	m.stSec = stVaults
+	m.w, m.h = 80, 26
+	wideTail := "重要备份文件_endmarker.tar"
+	wideErr := errors.New("open /srv/backups/中文路径测试目录/数据归档/" + wideTail + ": no such file or directory")
+	m.result(dashResult{act: act, resp: &helperipc.Response{}, err: wideErr})
+	out := stripSGR(m.themed(m.render()))
+	// Rejoin wrapped dialog text lines to confirm zero characters were dropped.
+	var joined strings.Builder
+	for _, ln := range strings.Split(out, "\n") {
+		if i := strings.Index(ln, "│"); i >= 0 {
+			if j := strings.LastIndex(ln, "│"); j > i {
+				joined.WriteString(strings.TrimSpace(ln[i+len("│") : j]))
+			}
+		}
+	}
+	for _, want := range []string{"重要备份文件", "endmarker.tar", "no such file or directory"} {
+		if !strings.Contains(joined.String(), want) {
+			t.Errorf("wide-character error truncated %q at 80 cols:\n%s", want, out)
+		}
+	}
+}

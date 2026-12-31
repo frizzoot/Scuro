@@ -414,6 +414,12 @@ func (m *dashModel) render() string {
 		add(m.fit([]seg{{" " + m.busyText(), term.AnsiCyan}}, w, false, ""))
 	case m.status != "":
 		style := m.statusStyle()
+		if m.dialogBox.active || (m.mode == modeMenu && m.menu.tone != dialogNone) {
+			// Never let a multi-line status notification overwrite an active
+			// dialog; keep it confined to the single status row.
+			add(m.fit([]seg{{" " + m.status, style}}, w, false, ""))
+			break
+		}
 		// A long message takes the lines above the bottom line too (at most
 		// statusLines in all), so a change it names is read in full, even
 		// between two VMs with the longest names.
