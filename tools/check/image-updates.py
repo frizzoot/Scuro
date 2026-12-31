@@ -9,8 +9,9 @@ the package lists of these archives and compares each version. Then it stops the
 VM and measures the time, three times in all. The VMs are forgotten when they
 stop. Needs a network connection for the package lists.
 
-It fails when one of the three suites (main, updates, security) is missing or
-when a package is older than the newest version in them.
+It fails when one of the three suites (main, updates, security) is missing, when
+a package is older than the newest version in them, or when a VM is turned off
+because it did not stop by itself.
 """
 import json
 import lzma
@@ -139,9 +140,12 @@ def main():
                 inventory = scuro("exec", name, "--", "cat", "/usr/lib/scuro/inventory.json")
         finally:
             begin = time.monotonic()
-            scuro("stop", name)
+            stopped = scuro("stop", name)
             took.append(time.monotonic() - begin)
-    print("    Stopped the VM in " + ", ".join(f"{t:.2f}" for t in took) + " seconds")
+        if f"Stopped {name}" not in stopped:
+            # Scuro says "Turned off" when the guest did not power off itself.
+            fail(f"{name} did not stop cleanly: {stopped.strip()}")
+    print("    Stopped the VM cleanly in " + ", ".join(f"{t:.2f}" for t in took) + " seconds")
     compare(sources, inventory)
 
 
