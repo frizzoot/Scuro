@@ -249,15 +249,17 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 				if c.Status != "different" {
 					problem = "Running guest agent was built from a different release or checkout than the host agent"
 				}
-				add("Warning", "Build", name, "differs", problem, screenMachines, "All")
+				add("Warning", "Build", name, "guest_differs", problem, screenMachines, "All")
 				out[len(out)-1].Key = c.VM
 				continue
 			}
+			rule := "host_differs"
 			problem := "Running service binary differs from the installed build (restart required)"
 			if c.Status != "different" {
+				rule = "host_source_differs"
 				problem = "Running service was built from a different release or checkout than this CLI"
 			}
-			add("Warning", "Build", label, "differs", problem, screenHost, "Overview")
+			add("Warning", "Build", label, rule, problem, screenHost, "Overview")
 			out[len(out)-1].Key = c.Component
 		}
 	}
@@ -404,21 +406,45 @@ func checkVerdict(r *app.ReportData, f finding) (int, string) {
 			}
 		}
 	case "Build":
+		var hostAgent, cliRunning *buildinfo.Identity
+		for _, b := range r.Builds {
+			if b.VM != "" {
+				continue
+			}
+			switch b.Component {
+			case "host_agent":
+				hostAgent = b.Installed
+			case "command_line":
+				cliRunning = b.Running
+			}
+		}
 		for _, c := range r.Builds {
 			if !buildMatchesFinding(c, f) {
 				continue
 			}
-			if c.Component == "guest_agent" {
+			if f.rule == "guest_differs" {
 				switch {
 				case c.Status == "stopped" || c.Status == "not_applicable":
 					return verdictGone, "Not running"
 				case c.Status == "different" || c.SourceDiffers:
 					return verdictFails, ""
-				case c.Status == "reported":
-					return verdictPasses, ""
-				default:
-					return verdictPending, "Comparison unavailable"
+				case c.Status == "reported" && c.Running != nil && hostAgent != nil:
+					if same, known := buildinfo.SameSource(*hostAgent, *c.Running); known && same {
+						return verdictPasses, ""
+					}
 				}
+				return verdictPending, "Comparison unavailable"
+			}
+			if f.rule == "host_source_differs" {
+				switch {
+				case c.Status == "different" || c.SourceDiffers:
+					return verdictFails, ""
+				case c.Running != nil && cliRunning != nil:
+					if same, known := buildinfo.SameSource(*cliRunning, *c.Running); known && same {
+						return verdictPasses, ""
+					}
+				}
+				return verdictPending, "Comparison unavailable"
 			}
 			switch {
 			case c.Status == "different" || c.SourceDiffers:
@@ -560,10 +586,10 @@ func buildComponentLabel(component string) string {
 }
 
 func buildMatchesFinding(c buildinfo.Component, f finding) bool {
-	if c.VM != "" {
-		return c.Component == "guest_agent" && c.VM == f.Key
+	if f.rule == "guest_differs" {
+		return c.VM != "" && c.Component == "guest_agent" && c.VM == f.Key
 	}
-	return c.Component == f.Key
+	return c.VM == "" && c.Component == f.Key
 }
 
 // nameList is up to n names, then how many more.
