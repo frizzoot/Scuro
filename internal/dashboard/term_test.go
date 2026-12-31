@@ -28,6 +28,9 @@ func TestTermCaps(t *testing.T) {
 		{[]string{"TERM", "xterm", "LANG", "C.utf8"}, depth256, true},
 		{[]string{"TERM", "xterm", "COLORTERM", "truecolor"}, depthTrue, false},
 		{[]string{"TERM", "linux", "LANG", "en_US.UTF-8"}, depth16, false},
+		{[]string{"TERM", "linux", "COLORTERM", "truecolor", "LANG", "en_US.UTF-8"}, depth16, false},
+		{[]string{"TERM", "vt100", "COLORTERM", "24bit"}, depth16, false},
+		{[]string{"TERM", "dumb", "COLORTERM", "truecolor"}, depth16, false},
 		{[]string{"TERM", "xterm-256color", "TERM_PROGRAM", "Apple_Terminal", "LC_ALL", "C", "LANG", "en_US.UTF-8"}, depth256, false},
 	} {
 		if d, f := termCaps(env(c.env...)); d != c.depth || f != c.fine {

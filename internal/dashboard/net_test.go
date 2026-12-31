@@ -333,6 +333,7 @@ func TestLongQuestionKeepsItsAnswerKeys(t *testing.T) {
 func TestHeaderLayout(t *testing.T) {
 	sgr := regexp.MustCompile("\x1b\\[[0-9;]*m")
 	m := netModel()
+	m.set.Theme = themeTerminal
 	m.w, m.h = 100, 14
 	lines := strings.Split(sgr.ReplaceAllString(m.render(), ""), "\n")
 	// The title on the left, when the list was read against the right edge.

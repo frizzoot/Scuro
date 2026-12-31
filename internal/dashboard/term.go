@@ -31,10 +31,10 @@ func termCaps(getenv func(string) string) (depth int, fine bool) {
 	ct := strings.ToLower(getenv("COLORTERM"))
 	console := term == "linux" || strings.HasPrefix(term, "vt")
 	switch {
+	case console || term == "dumb":
+		depth = depth16
 	case ct == "truecolor" || ct == "24bit" || strings.Contains(term, "direct") || strings.Contains(term, "truecolor"):
 		depth = depthTrue
-	case console:
-		depth = depth16
 	case getenv("TERM_PROGRAM") == "Apple_Terminal":
 		depth = depth256
 	case strings.Contains(term, "256color") || strings.Contains(term, "kitty") || strings.Contains(term, "ghostty") ||

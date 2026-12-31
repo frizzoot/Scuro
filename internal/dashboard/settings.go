@@ -48,7 +48,9 @@ type dashSettings struct {
 	Sort string `json:"sort,omitempty"`
 	// Clock: times of day as "" (24-hour) or "12" (12-hour).
 	Clock string `json:"clock,omitempty"`
-	// Theme: the colours of the dashboard: "" (the terminal's own) or a theme's name.
+	// Theme: the colours of the dashboard: "" (default: Scuro Dark on 256-color
+	// and truecolor terminals), "Terminal" (explicit terminal colours), or a
+	// bundled theme's name.
 	Theme string `json:"theme,omitempty"`
 	// Mouse: the wheel and presses in the dashboard: "" (on) or "off".
 	Mouse string `json:"mouse,omitempty"`
@@ -58,6 +60,8 @@ const (
 	defaultRefreshSeconds = 2
 	defaultMessageSeconds = 6
 	maxSettingsBytes      = 4096
+	defaultTheme          = "Scuro Dark"
+	themeTerminal         = "Terminal"
 )
 
 var (
@@ -158,7 +162,7 @@ func (s dashSettings) valid() error {
 	case s.Clock != "" && s.Clock != "12":
 		return fmt.Errorf("clock %q is not \"12\"", s.Clock)
 	}
-	if _, ok := paletteOf(s.Theme); s.Theme != "" && !ok {
+	if _, ok := paletteOf(s.Theme); s.Theme != "" && s.Theme != themeTerminal && !ok {
 		return fmt.Errorf("theme %q is not a known theme", s.Theme)
 	}
 	return nil
@@ -174,8 +178,9 @@ func dashSettingsPath() string {
 	return filepath.Join(dir, "dashboard.json")
 }
 
-// loadDashSettings reads the file. A missing file is the defaults and no
-// error; a file that cannot be used is the defaults and an error to show.
+// loadDashSettings reads the file. A missing file is the defaults (zero value,
+// which selects Scuro Dark on 256-color and truecolor terminals) and no error;
+// a file that cannot be used is the defaults and an error to show.
 func loadDashSettings(path string) (dashSettings, error) {
 	var s dashSettings
 	if path == "" {
@@ -200,8 +205,10 @@ func loadDashSettings(path string) (dashSettings, error) {
 	if err := strictjson.Unmarshal(b, &got); err != nil {
 		return s, err
 	}
-	if got.Theme != "" && themeIndex(got.Theme) == 0 {
-		got.Theme = "" // a theme that is no longer offered: back to the terminal's colours
+	if got.Theme != "" && got.Theme != themeTerminal {
+		if _, ok := paletteOf(got.Theme); !ok {
+			got.Theme = themeTerminal // a theme that is no longer offered: back to the terminal's colours
+		}
 	}
 	if err := got.valid(); err != nil {
 		return s, err
@@ -377,30 +384,58 @@ var settingRows1 = []settingRow{
 	},
 }
 
-// themeIndex is the place of a theme in the Theme list: 0 is the terminal's
-// own colours, then the themes in their order.
+// themeIndex is the place of a theme in the Theme list: 0 is Scuro Dark
+// (default), 1 is Scuro Light, 2 is Terminal (explicit terminal colors), then
+// the remaining bundled themes.
 func themeIndex(name string) int {
-	for i, p := range palettes {
-		if p.name == name {
-			return i + 1
+	if name == "" {
+		name = defaultTheme
+	}
+	if name == themeTerminal {
+		return 2
+	}
+	idx := 0
+	for _, p := range palettes {
+		if idx == 2 {
+			idx++ // slot 2 is Terminal
 		}
+		if p.name == name {
+			return idx
+		}
+		idx++
 	}
 	return 0
 }
 
 func themeAt(i int) string {
-	if i < 1 || i > len(palettes) {
+	if i == 0 {
+		return "" // default (Scuro Dark)
+	}
+	if i == 2 {
+		return themeTerminal
+	}
+	pi := i
+	if i > 2 {
+		pi = i - 1
+	}
+	if pi < 0 || pi >= len(palettes) {
 		return ""
 	}
-	return palettes[i-1].name
+	return palettes[pi].name
 }
 
 func themeChoices() []settingChoice {
-	out := []settingChoice{{"Terminal", "Default"}}
-	for _, p := range palettes {
+	out := make([]settingChoice, 0, len(palettes)+1)
+	for i, p := range palettes {
+		if i == 2 {
+			out = append(out, settingChoice{themeTerminal, "Terminal colors"})
+		}
 		note := "Dark"
 		if p.light {
 			note = "Light"
+		}
+		if p.name == defaultTheme {
+			note = "Default"
 		}
 		out = append(out, settingChoice{p.name, note})
 	}
