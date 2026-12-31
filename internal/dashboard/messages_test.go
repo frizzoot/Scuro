@@ -91,8 +91,8 @@ func TestLongQuestionsWrapAndKeepTheirWarning(t *testing.T) {
 				t.Errorf("%d columns: line too wide: %q", w, l)
 			}
 		}
-		if last := lines[len(lines)-1]; !strings.Contains(last, "y Confirm") {
-			t.Errorf("key line %q", last)
+		if last := strings.Join(strings.Fields(lines[len(lines)-1]), " "); !strings.Contains(last, "y Confirm") {
+			t.Errorf("key line %q", lines[len(lines)-1])
 		}
 	}
 }

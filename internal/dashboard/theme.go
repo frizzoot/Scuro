@@ -325,13 +325,20 @@ func themeCodes(p palette, depth int) (base string, rep *strings.Replacer) {
 	return c.base, c.rep
 }
 
-// themeName is the theme to draw with: the saved one, or the one under the
-// cursor while the Theme list is open.
+// themeName is the theme to draw with: the saved one (defaulting to Scuro Dark
+// when unset), or the one under the cursor while the Theme list is open.
 func (m *dashModel) themeName() string {
+	name := m.set.Theme
 	if m.themeTry && m.mode == modeMenu {
-		return m.themeHover
+		name = m.themeHover
 	}
-	return m.set.Theme
+	if name == "" {
+		return defaultTheme
+	}
+	if name == themeTerminal {
+		return ""
+	}
+	return name
 }
 
 // themeOn says a theme is drawn: one is chosen and the terminal has the

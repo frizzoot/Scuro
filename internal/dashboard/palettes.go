@@ -1,9 +1,11 @@
 package dashboard
 
 // Colour themes for the dashboard: a background, a foreground and the sixteen
-// terminal colours each. The values are from the Gogh collection of terminal
-// colour schemes (https://github.com/Gogh-Co/Gogh, MIT or Apache-2.0), copied
-// as data; no code from it is used. The order is the order of the Theme list.
+// terminal colours each. Scuro Dark and Scuro Light are original Scuro palettes
+// aligned with Scuro Desktop and Scuro.io. The remaining ten themes are from
+// the Gogh collection of terminal colour schemes (https://github.com/Gogh-Co/Gogh,
+// MIT or Apache-2.0), copied as data; no code from it is used. The order is the
+// order of the Theme list.
 
 type palette struct {
 	name   string

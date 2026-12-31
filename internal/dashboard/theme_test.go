@@ -161,7 +161,7 @@ func TestThemePreviewCancelAndFallbacks(t *testing.T) {
 		fine  bool
 		theme string
 	}{
-		{"terminal-palette", true, depthTrue, true, ""},
+		{"terminal-palette", true, depthTrue, true, themeTerminal},
 		{"16-color", true, depth16, false, "Nord"},
 		{"no-color", false, depthTrue, false, "Nord"},
 	}

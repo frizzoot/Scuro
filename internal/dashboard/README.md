@@ -1021,11 +1021,15 @@ palette. Meanings do
 not change: red is still danger, in the theme's red. `NO_COLOR` turns themes off with the rest of
 the color.
 
-The 10 themes: IR Black, GitHub Dark, Catppuccin Mocha, Dracula, Gruvbox Dark, Nord, Solarized Dark,
-Zenburn, GitHub Light and Gruvbox Light. A saved theme that is no longer offered falls back to the
-terminal's own colors. Their color values come from the Gogh collection
-(https://github.com/Gogh-Co/Gogh, MIT or Apache-2.0) and are built into the program as a table
-(`internal/dashboard/palettes.go`). The dashboard uses only the color values.
+The 12 themes include two original Scuro palettes aligned with Scuro Desktop and Scuro.io
+(Scuro Dark, the default on 256-color and truecolor terminals, and Scuro Light) and 10
+third-party palettes (IR Black, GitHub Dark, Catppuccin Mocha, Dracula, Gruvbox Dark, Nord,
+Solarized Dark, Zenburn, GitHub Light and Gruvbox Light). Choosing Terminal keeps the
+terminal's own colors, which are also used automatically on 16-color and Linux consoles. A
+saved theme that is no longer offered falls back to Terminal. The 10 third-party palettes come
+from the Gogh collection (https://github.com/Gogh-Co/Gogh, MIT or Apache-2.0) and are built
+into the program as a table (`internal/dashboard/palettes.go`). The dashboard uses only the
+color values.
 
 ## Read-only mode
 

@@ -280,6 +280,7 @@ func TestSecretPageNamesTheSecret(t *testing.T) {
 
 func TestConfirmPromptsAreCapitalizedAndDangerIsRed(t *testing.T) {
 	m := secretsModel()
+	m.set.Theme = themeTerminal
 	m.color, m.w, m.h = true, 120, 14
 	m.mode = modeSecrets
 	press(m, "\r")

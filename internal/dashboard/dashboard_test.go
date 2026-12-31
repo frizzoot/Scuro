@@ -198,6 +198,7 @@ func TestRenderFitsAndIsSafe(t *testing.T) {
 func TestRenderEscapesOnlyOurs(t *testing.T) {
 	m := testModel()
 	m.color = true
+	m.set.Theme = themeTerminal
 	out := m.render()
 	if !strings.Contains(out, stRev) {
 		t.Fatal("selected row should be highlighted")

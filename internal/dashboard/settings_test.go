@@ -358,11 +358,14 @@ func TestThemes(t *testing.T) {
 		if p.light != (luminance(p.bg) > 0.5) {
 			t.Errorf("%s: marked light=%v but its background says otherwise", p.name, p.light)
 		}
-		if got := themeAt(themeIndex(p.name)); got != p.name {
+		if got := themeAt(themeIndex(p.name)); got != p.name && !(p.name == defaultTheme && got == "") {
 			t.Errorf("%s reads back as %q", p.name, got)
 		}
 	}
-	if (dashSettings{Theme: "Nord"}).valid() != nil || (dashSettings{Theme: "nord"}).valid() == nil {
+	if got := themeAt(themeIndex(themeTerminal)); got != themeTerminal {
+		t.Errorf("Terminal reads back as %q", got)
+	}
+	if (dashSettings{Theme: "Nord"}).valid() != nil || (dashSettings{Theme: themeTerminal}).valid() != nil || (dashSettings{Theme: "nord"}).valid() == nil {
 		t.Error("only a known theme, spelled as listed, is accepted")
 	}
 }
@@ -370,9 +373,10 @@ func TestThemes(t *testing.T) {
 func TestThemedScreen(t *testing.T) {
 	m := testModel()
 	m.color = true
+	m.set.Theme = themeTerminal
 	plainOut := m.render()
 	if got := m.themed(plainOut); got != plainOut {
-		t.Error("without a theme the screen is not touched")
+		t.Error("with explicit Terminal theme the screen is not touched")
 	}
 	m.set.Theme = "Dracula"
 	p, _ := paletteOf("Dracula")
@@ -430,26 +434,80 @@ func TestThemeListShowsEachThemeBeforeItIsChosen(t *testing.T) {
 	m.saveSettings = func(s dashSettings) error { saved = append(saved, s); return nil }
 	onSetting(t, m, "Theme")
 	press(m, "\r")
-	if m.mode != modeMenu || m.themeName() != "" || len(m.menu.items) != 13 {
-		t.Fatalf("the list opens on the current theme: mode %v %q %d", m.mode, m.themeName(), len(m.menu.items))
+	if m.mode != modeMenu || m.themeName() != defaultTheme || len(m.menu.items) != 13 {
+		t.Fatalf("the list opens on the default theme: mode %v %q %d", m.mode, m.themeName(), len(m.menu.items))
 	}
-	press(m, "\x1b[B\x1b[B")
-	if m.themeName() != "Scuro Light" || m.set.Theme != "" || len(saved) != 0 {
-		t.Fatalf("moving shows a theme without choosing it: %q %q", m.themeName(), m.set.Theme)
+	press(m, "\x1b[B\x1b[B") // move to Terminal
+	if m.themeName() != "" || m.set.Theme != "" || len(saved) != 0 {
+		t.Fatalf("moving previews Terminal without choosing it: %q %q", m.themeName(), m.set.Theme)
 	}
-	press(m, "\x1b") // Esc: back to what it was
-	if m.mode != modeSettings || m.themeName() != "" {
+	press(m, "\x1b") // Esc: back to Scuro Dark
+	if m.mode != modeSettings || m.themeName() != defaultTheme {
 		t.Fatalf("Esc keeps the old theme: %q", m.themeName())
 	}
-	press(m, "\r\x1b[B\r")
-	if m.set.Theme != "Scuro Dark" || m.themeName() != "Scuro Dark" || len(saved) != 1 || m.status != "Theme: Scuro Dark" {
+	press(m, "\r\x1b[B\r") // choose Scuro Light
+	if m.set.Theme != "Scuro Light" || m.themeName() != "Scuro Light" || len(saved) != 1 || m.status != "Theme: Scuro Light" {
 		t.Fatalf("Enter chooses: %q %q", m.set.Theme, m.status)
 	}
 	// Another list does not inherit the preview.
 	onSetting(t, m, "Time Format")
 	press(m, "\r")
-	if m.themeName() != "Scuro Dark" {
+	if m.themeName() != "Scuro Light" {
 		t.Errorf("the Clock list changed the theme to %q", m.themeName())
+	}
+}
+
+func TestDefaultThemeAndExplicitTerminalPersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dashboard.json")
+
+	// 1. Fresh install (missing config) defaults to Scuro Dark on truecolor & 256-color,
+	// falls back to Terminal on 16-color / Linux console, and disables colors under NO_COLOR.
+	fresh, err := loadDashSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		color  bool
+		depth  int
+		wantOn bool
+		want   string
+	}{
+		{"truecolor", true, depthTrue, true, defaultTheme},
+		{"256color", true, depth256, true, defaultTheme},
+		{"linux-16color", true, depth16, false, defaultTheme},
+		{"no-color", false, depthTrue, false, defaultTheme},
+	} {
+		m := testModel()
+		m.set = fresh
+		m.color, m.depth = tc.color, tc.depth
+		if m.themeName() != tc.want || m.themeOn() != tc.wantOn {
+			t.Errorf("%s: themeName=%q themeOn=%v, want %q %v", tc.name, m.themeName(), m.themeOn(), tc.want, tc.wantOn)
+		}
+	}
+
+	// 2. Explicit Terminal selection persists as "Terminal" and stays unthemed on reload.
+	termSet := dashSettings{Theme: themeTerminal}
+	if err := saveDashSettings(path, termSet); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := loadDashSettings(path)
+	if err != nil || reloaded.Theme != themeTerminal {
+		t.Fatalf("explicit Terminal reload = (%+v, %v)", reloaded, err)
+	}
+	m := testModel()
+	m.set, m.color, m.depth = reloaded, true, depthTrue
+	if m.themeOn() || m.themeName() != "" {
+		t.Errorf("explicit Terminal should keep theme off: name=%q on=%v", m.themeName(), m.themeOn())
+	}
+
+	// 3. Existing saved theme ("Nord") stays preserved.
+	if err := saveDashSettings(path, dashSettings{Theme: "Nord"}); err != nil {
+		t.Fatal(err)
+	}
+	nord, err := loadDashSettings(path)
+	if err != nil || nord.Theme != "Nord" {
+		t.Fatalf("saved Nord reload = (%+v, %v)", nord, err)
 	}
 }
 
@@ -503,7 +561,7 @@ func TestRemovedThemeFallsBackToTheTerminalColours(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := loadDashSettings(path)
-	if err != nil || got.Theme != "" {
+	if err != nil || got.Theme != themeTerminal {
 		t.Fatalf("theme %q, err %v", got.Theme, err)
 	}
 }
