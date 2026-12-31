@@ -96,5 +96,6 @@ use `/usr/local/bin` and `/usr/local/libexec/scuro`. Both use a `scuro` system u
 Building native images from source requires `go`, `make`, `mkfs.erofs`,
 `veritysetup`, `sudo` and a [guest kernel](kernel.md). For the Debian bootstrap
 image you also need `debootstrap` and the Debian archive keyring. For native
-workload images you need `mkosi` 25 or newer. Python 3 is used only by
+workload images you need `mkosi` 25 or newer, or the
+[isolated builder VM](images.md#build-with-the-isolated-builder-vm). Python 3 is used only by
 development tools.

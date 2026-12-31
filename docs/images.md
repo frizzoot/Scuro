@@ -17,9 +17,12 @@ scuro build -dry-run NAME        # checks the inputs and builds nothing
 Run with no name on a terminal, `scuro build` walks you through plain questions. Each one
 says what it is for and offers what it found: saved specs, installed images, kernels,
 NVIDIA versions, workload files. At the end it shows a summary and the equivalent flags and
-asks before it builds. Building needs `make`, `go`, `mkosi`, `mkfs.erofs`, `veritysetup`
-and `sudo`. The debian image uses `debootstrap` and the Debian archive keyring in
-place of mkosi.
+asks before it builds.
+
+With an installed package, a build needs `mkfs.erofs`, `veritysetup` and `sudo`, and runs in an
+[isolated builder VM](#build-with-the-isolated-builder-vm). In a source checkout, it also needs
+`make`, `go` and `mkosi`. Add `-backend builder` there to use the builder VM in place of mkosi.
+The debian image uses `debootstrap` and the Debian archive keyring in place of mkosi.
 
 ### Discover and preview recipes
 
@@ -213,9 +216,9 @@ Some builds need inputs prepared first: `scuro gpu setup` builds the guest GPU m
 
 ## Optional images
 
-`debian` is the default image and the only one the packages install. The checkout also carries
-these specs as optional extras. Each builds with `scuro build NAME` from the checkout and needs
-`mkosi` 25 or newer.
+`debian` is the default image and the only one the packages install. The packages and the checkout
+also carry these specs as optional extras. Each builds with `scuro build NAME`. In a checkout, that
+needs `mkosi` 25 or newer, or `-backend builder`.
 
 | Spec | What it is | Policy |
 | --- | --- | --- |
