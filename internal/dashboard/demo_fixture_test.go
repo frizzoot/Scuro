@@ -45,7 +45,7 @@ func demoSecure(v *helperipc.VMInfo) {
 	v.Channel, v.ChannelKeyExchange = "secure", "X25519MLKEM768"
 	v.Scratch, v.TPM, v.EndToEnd = helperipc.ScratchEncrypted, helperipc.TPMMeasured, helperipc.EndToEndOn
 	v.Owner = "demo"
-	v.Kernel, v.Release = "6.18.60-scuro-cpu", 3
+	v.Kernel, v.Release = "6.18.71-scuro-cpu", 3
 }
 
 var demoDetailSecurity = helperipc.VMDetail{
@@ -176,7 +176,7 @@ func demoVMs() []demoVM {
 			v.info.Owner = "demo"
 		}
 		if v.info.Name == "llm-service" {
-			v.info.Kernel = "6.18.60-scuro-gpu"
+			v.info.Kernel = "6.18.71-scuro-gpu"
 		}
 		v.info.Definition = "def-" + v.info.Name
 		v.detail = demoDetail(v.detail)
@@ -220,13 +220,13 @@ func demoImages() []helperipc.ImageInfo {
 
 func demoKernels() ([]app.KernelInfo, []app.ImageKernel) {
 	k := []app.KernelInfo{
-		{Kind: "cpu", Label: "managed", Release: 3, KeyID: "9d482677a4f0d8a1", Version: "6.18.60-scuro-cpu", Path: "/var/lib/scuro/kernels/vmlinuz-cpu", Built: demoAgo(9 * 24 * time.Hour)},
-		{Kind: "gpu", Label: "managed", Release: 3, KeyID: "9d482677a4f0d8a1", Version: "6.18.60-scuro-gpu", Path: "/var/lib/scuro/kernels/vmlinuz-gpu", Built: demoAgo(9 * 24 * time.Hour)},
+		{Kind: "cpu", Label: "managed", Release: 3, KeyID: "9d482677a4f0d8a1", Version: "6.18.71-scuro-cpu", Path: "/var/lib/scuro/kernels/vmlinuz-cpu", Built: demoAgo(9 * 24 * time.Hour)},
+		{Kind: "gpu", Label: "managed", Release: 3, KeyID: "9d482677a4f0d8a1", Version: "6.18.71-scuro-gpu", Path: "/var/lib/scuro/kernels/vmlinuz-gpu", Built: demoAgo(9 * 24 * time.Hour)},
 	}
 	ik := []app.ImageKernel{
-		{Image: "debian", Version: "6.18.60-scuro-cpu", State: "current", Kind: "cpu"},
+		{Image: "debian", Version: "6.18.71-scuro-cpu", State: "current", Kind: "cpu"},
 		{Image: "workbench", Version: "6.18.58-scuro-cpu", State: "older", Kind: "cpu"},
-		{Image: "llm-gpu", Version: "6.18.60-scuro-gpu", State: "current", Kind: "gpu"},
+		{Image: "llm-gpu", Version: "6.18.71-scuro-gpu", State: "current", Kind: "gpu"},
 	}
 	return k, ik
 }
@@ -317,9 +317,9 @@ func demoDoctor() []app.DoctorFinding {
 		ok(doctor.Required, "swtpm: /usr/bin/swtpm"),
 		ok(doctor.Required, "DNS resolver configured"),
 		ok(doctor.ImageBuilds, "image tools: mkosi systemd-repart veritysetup"),
-		ok(doctor.ImageBuilds, "CPU guest kernel: 6.18.60-scuro-cpu, signed"),
+		ok(doctor.ImageBuilds, "CPU guest kernel: 6.18.71-scuro-cpu, signed"),
 		ok(doctor.Optional, "IOMMU active"),
-		ok(doctor.Optional, "GPU guest kernel: 6.18.60-scuro-gpu, signed"),
+		ok(doctor.Optional, "GPU guest kernel: 6.18.71-scuro-gpu, signed"),
 		{Level: doctor.Warn, Msg: "No OVMF firmware found. Imported VMs that use UEFI cannot start", Group: doctor.Optional},
 	})
 }

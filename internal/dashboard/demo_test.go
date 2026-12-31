@@ -25,6 +25,7 @@ import (
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/term"
 )
 
 const demoFile = "testdata/demo-frames.json"
@@ -147,7 +148,7 @@ func (d *demoHost) feed(m *dashModel, a *app.DashAction) bool {
 func (d *demoHost) open(w, h int, path []string) (*dashModel, bool) {
 	// The sample user is not root, whoever runs the test: the frames must
 	// not depend on the account (see admin).
-	m := &dashModel{color: true, now: demoNow, w: w, h: h, depth: depth16, hostName: "workstation", userName: "demo",
+	m := &dashModel{color: true, now: demoNow, w: w, h: h, depth: depthTrue, fine: true, hostName: "workstation", userName: "demo",
 		admin: false, clock: func() time.Time { return demoNow }}
 	m.lastKey = demoNow
 	if !d.feed(m, m.begin()) {
@@ -227,6 +228,34 @@ type demoSession struct {
 	path []string
 }
 
+// demoMarks is a theme with marks in place of colours: 200 to 203 are the
+// surfaces, 210 the surface's own foreground and 211 its muted one. The
+// sixteen colours keep their codes. A frame drawn with it fits every theme.
+var demoMarks = func() themeSet {
+	ts := themeSet{depth: depthTrue}
+	for i := range ts.s {
+		st := &ts.s[i]
+		st.bgCode, st.fgCode = fmt.Sprintf("\033[%dm", 200+i), "\033[210m"
+		st.base = st.bgCode + st.fgCode
+		st.mutedCode, st.accentCode = "\033[211m", term.AnsiBrightBlue
+		pairs := []string{term.AnsiOff, term.AnsiOff + st.base}
+		if surfaceRole(i) != surfCanvas {
+			pairs = append(pairs, term.AnsiDim, st.mutedCode)
+		}
+		st.rep = strings.NewReplacer(pairs...)
+	}
+	return ts
+}()
+
+// demoDraw draws the screen as the dashboard does, with the marks of
+// demoMarks for the colours of its theme.
+func demoDraw(m *dashModel) string {
+	ts := demoMarks
+	ts.name = m.themeName()
+	m.themeCache = &ts
+	return m.themed(m.render())
+}
+
 func (d *demoHost) session(path []string) (*demoSession, bool) {
 	s := &demoSession{path: path}
 	for _, z := range demoSizes {
@@ -244,7 +273,7 @@ func (d *demoHost) session(path []string) (*demoSession, bool) {
 func (s *demoSession) key() string {
 	var b strings.Builder
 	for _, m := range s.ms {
-		b.WriteString(m.render())
+		b.WriteString(demoDraw(m))
 		b.WriteString("\x00")
 	}
 	return b.String() + demoPreview(s.ms[0])
@@ -267,7 +296,8 @@ func demoSettingsMoved(a, b dashSettings) bool {
 
 // The frames file. Lines are kept once and named by number; a style is a
 // list of class names: b (bold), d (dim), i (italic), u (underline), r
-// (reverse), fN and gN (colour N of 16, foreground and background).
+// (reverse), m (muted), fN and gN (colour N of 16, foreground and
+// background), and sN (surface N of the theme, without it the canvas).
 type demoFrames struct {
 	Note     string         `json:"note"`
 	Sizes    []demoSize     `json:"sizes"`
@@ -303,10 +333,16 @@ type demoFrame struct {
 }
 
 type demoPalette struct {
-	Name   string   `json:"name"`
-	Light  bool     `json:"light,omitempty"`
+	Name  string `json:"name"`
+	Light bool   `json:"light,omitempty"`
+	// Surfaces are the canvas, the bars, the selection and the insets.
+	Surfaces []demoSurface `json:"surfaces"`
+}
+
+type demoSurface struct {
 	BG     string   `json:"bg"`
 	FG     string   `json:"fg"`
+	Muted  string   `json:"muted"`
 	Colors []string `json:"colors"`
 }
 
@@ -329,7 +365,7 @@ func (f *demoFrames) line(drawn string) int {
 	var text strings.Builder
 	cur := 0
 	state := map[string]bool{}
-	fg, bg := "", ""
+	fg, bg, surface := "", "", ""
 	flush := func() {
 		if text.Len() > 0 {
 			segs = append(segs, [2]any{text.String(), cur})
@@ -346,7 +382,7 @@ func (f *demoFrames) line(drawn string) int {
 				n, _ := strconv.Atoi(p)
 				switch {
 				case n == 0:
-					state, fg, bg = map[string]bool{}, "", ""
+					state, fg, bg, surface = map[string]bool{}, "", "", ""
 				case n == 1:
 					state["b"] = true
 				case n == 2:
@@ -378,6 +414,14 @@ func (f *demoFrames) line(drawn string) int {
 					fg = "f" + strconv.Itoa(n-90+8)
 				case n >= 100 && n <= 107:
 					bg = "g" + strconv.Itoa(n-100+8)
+				case n == 200:
+					surface = ""
+				case n > 200 && n < 200+int(numSurfaces):
+					surface = "s" + strconv.Itoa(n-200)
+				case n == 210:
+					fg = ""
+				case n == 211:
+					fg = "m"
 				default:
 					panic(fmt.Sprintf("the demo cannot draw style %d", n))
 				}
@@ -393,6 +437,9 @@ func (f *demoFrames) line(drawn string) int {
 			}
 			if bg != "" {
 				st = append(st, bg)
+			}
+			if surface != "" {
+				st = append(st, surface)
 			}
 			if id := f.style(st); id != cur {
 				flush()
@@ -421,16 +468,20 @@ func makeDemo(t *testing.T, limit int) *demoFrames {
 		Anchors:  map[string]int{},
 		lineIDs:  map[string]int{},
 		styleIDs: map[string]int{},
-		Theme:    "Terminal",
+		Theme:    defaultTheme,
 	}
 	f.style(nil)
 	for _, z := range demoSizes {
 		f.Sizes = append(f.Sizes, demoSize{z.name, z.w, z.h})
 	}
 	for _, p := range palettes {
-		dp := demoPalette{Name: p.name, Light: p.light, BG: demoHex(p.bg), FG: demoHex(readable(p.fg, p.bg, depthTrue))}
-		for _, c := range p.c {
-			dp.Colors = append(dp.Colors, demoHex(readable(c, p.bg, depthTrue)))
+		dp := demoPalette{Name: p.name, Light: p.light}
+		for _, st := range buildThemeSet(p, depthTrue).s {
+			ds := demoSurface{BG: demoHex(st.bg), FG: demoHex(st.fg), Muted: demoHex(st.muted)}
+			for _, c := range st.colors {
+				ds.Colors = append(ds.Colors, demoHex(c))
+			}
+			dp.Surfaces = append(dp.Surfaces, ds)
 		}
 		f.Palettes = append(f.Palettes, dp)
 	}
@@ -445,7 +496,7 @@ func makeDemo(t *testing.T, limit int) *demoFrames {
 		fr := demoFrame{Keys: map[string]any{}, Preview: demoPreview(s.ms[0]), Screen: g + 1, Place: s.ms[0].position()}
 		for _, m := range s.ms {
 			var screen []int
-			for _, l := range strings.Split(m.render(), "\n") {
+			for _, l := range strings.Split(demoDraw(m), "\n") {
 				screen = append(screen, f.line(l))
 			}
 			fr.Screens = append(fr.Screens, screen)
@@ -497,7 +548,7 @@ func makeDemo(t *testing.T, limit int) *demoFrames {
 			if th := next.ms[0].set.Theme; th != s.ms[0].set.Theme {
 				name := th
 				if name == "" {
-					name = "Terminal"
+					name = defaultTheme
 				}
 				f.Frames[from].Keys[k.name] = []any{id, name}
 			} else {
