@@ -14,6 +14,11 @@ import (
 
 func TestEROFSCompressionRequiresKernelAndTool(t *testing.T) {
 	const modern = " -b#\tset block size\n -zX    X=compressor\n    lz4\n    lz4hc level 0-12\n    zstd\tlevel 1-19\n --tar=f\n"
+	// erofs-utils 1.9 explains the LZMA options after an empty line, before zstd.
+	const modern19 = " -b#\tset block size\n -zX[,level=Y]    X=compressor\n    [:...]    supported compressors and their option ranges are:\n" +
+		"    lz4\n    lz4hc\n      [,level=<0-12>]\t\t(default=9)\n    lzma\n      [,level=<0-9,100-109>]\n\n" +
+		"      LZMA advanced options (do not specify if unsure):\n      [,lc=<n>]  n = number of literal context bits\n" +
+		"    deflate\n    zstd\n      [,level=<0-22>]\t\t(default=3)\n -C#    cluster size\n --tar=X\n"
 	const legacy = " -zX    X=compressor\n --all-root\n\nAvailable compressors are: lz4, lz4hc\n"
 	for _, tc := range []struct {
 		name, mode, help string
@@ -24,6 +29,7 @@ func TestEROFSCompressionRequiresKernelAndTool(t *testing.T) {
 		{name: "default", help: modern, kernel: &kernelstore.Info{EROFSZip: []string{"lz4"}}, want: "lz4hc"},
 		{name: "legacy help", help: legacy, kernel: &kernelstore.Info{EROFSZip: []string{"lz4"}}, want: "lz4hc"},
 		{name: "zstd tar", mode: "zstd", help: modern, kernel: &kernelstore.Info{EROFSZip: []string{"zstd"}}, tar: true, want: "zstd"},
+		{name: "zstd in the list of 1.9", mode: "zstd", help: modern19, kernel: &kernelstore.Info{EROFSZip: []string{"zstd"}}, tar: true, want: "zstd"},
 		{name: "zstd lacks kernel support", mode: "zstd", help: modern, kernel: &kernelstore.Info{EROFSZip: []string{"lz4"}}},
 		{name: "tool lacks zstd", mode: "zstd", help: legacy, kernel: &kernelstore.Info{EROFSZip: []string{"zstd"}}},
 		{name: "tool lists lz4 but lacks lz4hc", help: " -zX    X=compressor\n    lz4\n --lz4hc-test\n", kernel: &kernelstore.Info{EROFSZip: []string{"lz4"}}},
@@ -43,7 +49,7 @@ func TestEROFSCompressionRequiresKernelAndTool(t *testing.T) {
 				b.RootTar = func(io.Writer) error { return nil }
 			}
 			want := []string(nil)
-			if tc.help == modern && (tc.want != "" || tc.tar || os.Getpagesize() != 4096) {
+			if strings.Contains(tc.help, "-b#") && (tc.want != "" || tc.tar || os.Getpagesize() != 4096) {
 				want = append(want, "-b4096")
 			}
 			if tc.want != "" {
