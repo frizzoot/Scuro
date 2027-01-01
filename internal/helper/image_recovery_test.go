@@ -152,7 +152,7 @@ func TestStoppedVaultKeepsCompleteSignedBootBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.releaseImagePin(pin)
+	s.releaseImagePin(pin, "")
 	// A later publication removes the old installed paths. All four original
 	// artifacts must still be available, with their original signing identity.
 	oldDir := filepath.Join(s.cfg.ImagesDir, ".old-fixture")
@@ -213,7 +213,7 @@ func TestUnstartedVaultUpgradeOutlastsANewImage(t *testing.T) {
 	}
 	writeHeader(t, raw, vaultformat.Header{Kind: vaultformat.KindSealed, Blob: []byte("old-blob"), Next: []byte("new-blob")})
 	for _, pin := range pins {
-		s.releaseImagePin(pin)
+		s.releaseImagePin(pin, "")
 	}
 
 	os.RemoveAll(filepath.Join(s.cfg.ImagesDir, "base"))

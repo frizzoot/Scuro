@@ -140,6 +140,7 @@ type running struct {
 	qmpMu    sync.Mutex // pause/resume keeps this reservation and socket identity stable
 
 	imagePin     *imagework.Dir // leased native artifacts, retained when a vault needs them
+	dropVault    string         // this VM's vault, when it is deleted after the VM stops
 	imageDigest  string         // authenticated manifest of the booted native generation
 	rollbackMode string         // rollback policy used for the booted generation
 	ownerLogin   bool           // this authenticated boot makes the owner's account
