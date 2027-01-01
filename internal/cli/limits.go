@@ -13,6 +13,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/imagebuild"
 	"scuro/internal/limits"
+	"scuro/internal/strictjson"
 	"scuro/internal/term"
 )
 
@@ -47,7 +48,9 @@ func limitsShow(args []string, stdout, stderr io.Writer) int {
 		return 1
 	case resp.Error != "":
 		hint := ""
-		if strings.Contains(resp.Error, "cannot read the limits") {
+		if strictjson.SaysNewer(resp.Error) {
+			hint = "Update Scuro to use it. No VM can start until then"
+		} else if strings.Contains(resp.Error, "cannot read the limits") {
 			hint = "Replace the file: scuro limits set -vcpus N -memory-mib N. Or remove the limits: scuro limits clear"
 		}
 		term.UIErr(stderr, resp.Error, hint)

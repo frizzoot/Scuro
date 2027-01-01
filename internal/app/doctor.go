@@ -80,7 +80,7 @@ func DoctorResults(checkPeers bool) (doctor.Env, []doctor.Result) {
 		return info, err
 	}
 	res = append(res, KernelFindings(ListManagedKernels(KernelStoreDir, os.Getenv("SCURO_KERNEL"), selectedKernel))...)
-	res = append(res, doctor.InGroup(doctor.Optional, secretStoreFindings())...)
+	res = append(res, stateFindings(quietDaemon)...)
 	res = append(res, doctor.InGroup(doctor.Optional, upgradeFindings(selectedKernel))...)
 	// Each group together, in the order of doctor.Groups.
 	slices.SortStableFunc(res, func(a, b doctor.Result) int {
@@ -89,20 +89,39 @@ func DoctorResults(checkPeers bool) (doctor.Env, []doctor.Result) {
 	return env, res
 }
 
-// secretStoreFindings asks the daemon whether the secret store is locked. A host
-// with no daemon to ask says nothing here: doctor checks the host, and a missing
-// daemon shows in other places. It makes no activity line, because the dashboard
-// shows the same list.
-func secretStoreFindings() []doctor.Result {
-	resp, err := daemon.Call(DaemonSocket, helperipc.Request{Op: helperipc.OpSecretListTyped})
-	if err != nil || resp.Error != "" || !resp.SecretsLocked {
+// stateFindings asks the daemon for what it keeps and cannot use: the limits,
+// saved VMs, secrets and a locked secret store. A host with no daemon to ask
+// says nothing here: doctor checks the host, and a missing daemon shows in
+// other places.
+func stateFindings(be Backend) []doctor.Result {
+	var out []doctor.Result
+	resp, err := be(helperipc.Request{Op: helperipc.OpLimits})
+	if err != nil {
 		return nil
 	}
-	return []doctor.Result{{
-		Level: doctor.Warn,
-		Msg:   "The secret store is locked, so VMs that use a secret cannot start",
-		Hint:  "Put the Secure Boot settings back, or start a new store with: sudo scuro secret reset",
-	}}
+	if strings.Contains(resp.Error, "cannot read the limits") {
+		out = append(out, doctor.Result{Level: doctor.Bad, Group: doctor.Required, Msg: "No VM can start: " + term.ErrText(errors.New(resp.Error)),
+			Hint: "See: scuro limits show"})
+	}
+	unread := func(req helperipc.Request) *helperipc.Response {
+		resp, err := be(req)
+		if err != nil || resp.Error != "" {
+			return &helperipc.Response{}
+		}
+		for _, u := range resp.Unread {
+			out = append(out, doctor.Result{Level: doctor.Warn, Group: doctor.Optional, Msg: term.UpperFirst(u.Problem)})
+		}
+		return resp
+	}
+	unread(helperipc.Request{Op: helperipc.OpList, All: true, SkipHealth: true})
+	if unread(helperipc.Request{Op: helperipc.OpSecretListTyped}).SecretsLocked {
+		out = append(out, doctor.Result{
+			Level: doctor.Warn, Group: doctor.Optional,
+			Msg:  "The secret store is locked, so VMs that use a secret cannot start",
+			Hint: "Put the Secure Boot settings back, or start a new store with: sudo scuro secret reset",
+		})
+	}
+	return out
 }
 
 // upgradeFindings compares the kernels, images and VMs with the installed Scuro,

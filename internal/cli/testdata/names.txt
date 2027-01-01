@@ -168,10 +168,12 @@ scuro exec
 scuro exec -check
 scuro exec -dir
 scuro exec -env
+scuro exec -instance
 scuro exec -json
 scuro exec -max-bytes
 scuro exec -no-stdin
 scuro exec -t
+scuro exec -tty
 scuro exec -wait
 scuro firewall
 scuro firewall -allow-host-ports

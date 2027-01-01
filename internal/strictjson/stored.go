@@ -13,9 +13,13 @@ type NewerError struct {
 	What string // what this build does not know
 }
 
-func (e *NewerError) Error() string {
-	return "it is probably from a newer version of Scuro, with " + e.What
-}
+const newer = "it is probably from a newer version of Scuro"
+
+func (e *NewerError) Error() string { return newer + ", with " + e.What }
+
+// SaysNewer reports whether the text of an error, such as one that came from
+// another process, has a NewerError in it.
+func SaysNewer(text string) bool { return strings.Contains(text, newer) }
 
 // Stored decodes a file that only Scuro writes. A field that this build does
 // not know is a NewerError. Use Unmarshal for a file that people write, where

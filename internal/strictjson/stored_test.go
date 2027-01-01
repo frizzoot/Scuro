@@ -19,7 +19,7 @@ func TestStored(t *testing.T) {
 		`{"a":1,"b":{"d":1}}`: `it is probably from a newer version of Scuro, with the unknown field "d"`,
 	} {
 		err := Stored([]byte(text), new(rec))
-		if (want == "") != (err == nil) || err != nil && (err.Error() != want || !IsNewer(fmt.Errorf("file: %w", err))) {
+		if (want == "") != (err == nil) || err != nil && (err.Error() != want || !IsNewer(fmt.Errorf("file: %w", err)) || err != nil && !SaysNewer("x: "+err.Error())) {
 			t.Errorf("%s: %v, want %q", text, err, want)
 		}
 	}
