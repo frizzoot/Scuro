@@ -1,5 +1,7 @@
 # Changelog
 
+## v0.1.0-alpha.5 (in development)
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and
