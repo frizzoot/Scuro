@@ -51,8 +51,9 @@ checkout previews its own recipes and can run its build commands.
 are determined during the build. `compression` reflects the verified guest kernel's
 capabilities. The preview warns when the kernel cannot use the requested codec.
 The build checks the host tool before compressing. `policy_preview.action`
-is `write` for a proposed policy, `reuse` for an existing policy, `template` for a
-recipe policy offered for review, or `none`. Use `signing.trusted_for_name` to check
+is `write` for a policy that the build writes, `reuse` for an existing policy, `template`
+for the policy of the recipe, which the build writes only with `-y`, or `none`. Add `-y` to
+the preview to see the policy of a build with `-y`. Use `signing.trusted_for_name` to check
 whether installation needs a grant.
 
 JSON previews do not ask questions, build or write settings. They reject `-save`,
@@ -186,7 +187,11 @@ the ports it serves. Anything not granted is denied. The policy is checked, show
 summary and written to `~/.config/scuro/policies/NAME.json` once the build succeeds.
 An existing file is replaced only if you agree. Then `scuro create -from NAME LABEL` makes a VM from it.
 With `-y`, a build of `base`, `debian` or `workbench` uses the policy that Scuro has for it,
-and the flags below change that policy. Later builds use the policy that exists.
+also when `-name` gives the image another name. The flags below change that policy. Later
+builds use the policy that exists.
+
+The summary of a build ends with the command that repeats it without questions, for the same
+image and the same policy.
 
 Any of these flags makes a policy without questions:
 

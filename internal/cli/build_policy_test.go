@@ -111,7 +111,7 @@ func TestAskPolicyCreate(t *testing.T) {
 	in := "1\n2\n3\n3\n\nnohost\napi.example.com:443\n\n\n8080:host\n"
 	pr, out := newAsker(in)
 	spec := &imagebuild.Spec{Name: "demo", Kernel: kernel}
-	a := askPolicy(pr, "demo", spec, root, nil, nil, []string{"other"})
+	a := askPolicy(pr, "demo", spec, root, "", nil, nil, []string{"other"})
 	if !a.active || a.VCPUs != 2 || a.Memory != 2048 || a.Scratch != 4096 || a.ScratchEncryption != "" || len(a.Read) != 1 || len(a.Full) != 0 || a.Listen[0] != "8080:host" {
 		t.Errorf("%+v", a)
 	}
@@ -128,12 +128,12 @@ func TestAskPolicyCopyAndSkip(t *testing.T) {
 	spec := &imagebuild.Spec{Name: "demo", Kernel: kernel}
 
 	pr, out := newAsker("2\nn\n") // copy cpu-agent, change nothing
-	a := askPolicy(pr, "demo", spec, root, templates, nil, nil)
+	a := askPolicy(pr, "demo", spec, root, "", templates, nil, nil)
 	if !a.active || a.base == nil || a.Memory != 256 || !strings.Contains(out.String(), "copy the policy cpu-agent") {
 		t.Errorf("%+v\n%s", a, out.String())
 	}
 	pr, _ = newAsker("3\n") // skip is the last choice
-	if a := askPolicy(pr, "demo", spec, root, templates, nil, nil); a.active {
+	if a := askPolicy(pr, "demo", spec, root, "", templates, nil, nil); a.active {
 		t.Error("skip still active")
 	}
 }
@@ -197,7 +197,7 @@ func TestAskPolicySelfRoute(t *testing.T) {
 	spec := &imagebuild.Spec{Name: "gpu-llm-server", Kernel: kernel}
 
 	pr, out := newAsker("2\nn\n") // copy llm-client, change nothing
-	a := askPolicy(pr, "gpu-llm-server", spec, root, templates, nil, nil)
+	a := askPolicy(pr, "gpu-llm-server", spec, root, "", templates, nil, nil)
 	if !a.active || len(a.Routes) != 0 || !strings.Contains(out.String(), "It points to this VM") {
 		t.Errorf("%+v\n%s", a, out.String())
 	}
@@ -208,7 +208,7 @@ func TestAskPolicySelfRoute(t *testing.T) {
 	// create new; cores; memory; scratch (none); read-only and full hosts
 	// none; self route refused, then none; listen
 	pr, out = newAsker("1\n\n\n\n\n\ngpu-llm-server:8080\n\n8080:host\n")
-	a = askPolicy(pr, "gpu-llm-server", spec, root, templates, nil, []string{"gpu-llm-server", "pi-box"})
+	a = askPolicy(pr, "gpu-llm-server", spec, root, "", templates, nil, []string{"gpu-llm-server", "pi-box"})
 	if !a.active || len(a.Routes) != 0 || !strings.Contains(out.String(), "cannot call itself") ||
 		!strings.Contains(out.String(), "Known VMs: pi-box\n") {
 		t.Errorf("%+v\n%s", a, out.String())
@@ -229,7 +229,7 @@ func TestAskPolicyPlainScratch(t *testing.T) {
 	root, kernel := srcTree(t)
 	spec := &imagebuild.Spec{Name: "demo", Kernel: kernel}
 	pr, out := newAsker("1\n\n\n2\nn\n\n\n\n")
-	a := askPolicy(pr, "demo", spec, root, nil, nil, nil)
+	a := askPolicy(pr, "demo", spec, root, "", nil, nil, nil)
 	if a.Scratch != 1024 || a.ScratchEncryption != policy.ScratchEncryptOff || !strings.Contains(out.String(), "The scratch disk is not encrypted") {
 		t.Fatalf("%+v\n%s", a, out.String())
 	}
@@ -311,7 +311,7 @@ func TestBuildYesAsksNothing(t *testing.T) {
 	}
 	out.Reset()
 	rc = buildCmd([]string{"-root", root, "-y", "-dry-run", "-name", "demo", "-kernel", kernel}, strings.NewReader(""), &out, &errb)
-	if rc != 0 || !strings.Contains(out.String(), "using the existing") || strings.Contains(out.String(), "Policy, written to") {
+	if rc != 0 || !strings.Contains(out.String(), "Policy: the existing ") || strings.Contains(out.String(), "Policy, written to") {
 		t.Fatalf("rc=%d out=%s err=%s", rc, out.String(), errb.String())
 	}
 }

@@ -156,7 +156,7 @@ func compressionPreviewText(r *imagebuild.Resolved, requested string) string {
 	return codec + " (subject to host mkfs.erofs support)"
 }
 
-func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath string, packaged bool, builderReason string, pol *policy.Policy, polPath, reused string, noPolicy bool) (buildPreview, error) {
+func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath string, packaged bool, builderReason string, plan policyPlan) (buildPreview, error) {
 	d, err := imagebuild.LoadDefaults(b.Root)
 	if err != nil {
 		return buildPreview{}, err
@@ -166,7 +166,7 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 		Name: s.Name, Architecture: runtime.GOARCH, Backend: buildBackend(packaged, s), BackendAvailable: !packaged, Install: b.Install,
 		Release: d.Release, Snapshot: d.Snapshot, SourceDateEpoch: d.SourceDateEpoch,
 		Packages: []string{}, Warnings: []string{}, Requested: b.Compression, Compression: r.PreviewCompression(b.Compression),
-		Kernel: previewKernel{Kind: "custom", EROFSZip: []string{}}, Policy: previewPolicy{Action: "none"},
+		Kernel: previewKernel{Kind: "custom", EROFSZip: []string{}}, Policy: previewPolicy{plan.action, plan.path, plan.policy},
 	}
 	if s.Release != "" {
 		p.Release = s.Release
@@ -240,21 +240,9 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 	}
 	p.Workload = previewWorkload{w.Argv, w.UID, w.GID, s.LoginHome}
 
-	switch {
-	case pol != nil:
-		p.Policy = previewPolicy{"write", polPath, pol}
-	case reused != "":
-		p.Policy.Action, p.Policy.Path = "reuse", reused
-		p.Policy.Policy, _, err = policy.Read(reused)
-		if err != nil {
+	if plan.action == policyReuse {
+		if p.Policy.Policy, _, err = policy.Read(plan.path); err != nil {
 			return p, err
-		}
-	case !noPolicy:
-		path := filepath.Join(b.Root, "images", s.Name, "policy.json")
-		if template, _, err := policy.Read(path); err == nil {
-			p.Policy = previewPolicy{"template", path, template}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			p.Warnings = append(p.Warnings, "The recipe policy could not be read")
 		}
 	}
 	p.Signing = inspectBuildSigning(s.Name, keyPath)
