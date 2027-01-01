@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -149,7 +148,7 @@ type running struct {
 	slot         int
 	uid          int  // the VM's host uid
 	ready        bool // the start finished; until then nothing may command the VM
-	cmd          *exec.Cmd
+	qemu         *qemuProcess
 	cg           *cgroup
 	qmp          string
 	scratch      string

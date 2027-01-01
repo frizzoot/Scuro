@@ -220,6 +220,16 @@ less space. Add `-json` to use the result in a script.
 The preview reserves nothing. Scuro checks capacity again at start, then
 allocates the storage and prepares the VM.
 
+### What a start confirms
+
+A start is a success when QEMU has set up the VM and runs it. If QEMU cannot do that, the command
+fails with the reason, and `scuro logs VM` has the full text. If the VM stops a moment after its
+start, the command says so. A short workload does this too.
+
+A success does not mean that the programs in the VM are ready. To wait until a VM takes commands,
+use `scuro exec -check -wait 60 VM`. `scuro ssh -check VM` asks the SSH server once. `scuro ps`
+shows the health.
+
 ## Who may do what
 
 On a host with more than one user, each VM belongs to the user who started it. Only the owner

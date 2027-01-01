@@ -57,6 +57,17 @@
 - Shell completion knows `scuro kernel build -install`, `scuro agent remove -dry-run` and
   `scuro help -all`.
 
+- `scuro start`, `run`, `restart`, `create -start` and `clone -start` now fail if QEMU cannot
+  run the VM, and give the reason of QEMU. Before, they said that the VM was started. A new
+  vault or disk of a VM that did not run is removed again. If a VM stops a moment after its
+  start, the command says so.
+
+- `scuro logs` still works after a VM started with `-forget-on-stop` has stopped. So you can
+  read why it stopped.
+
+- `scuro forward -d` now waits until the forward listens. With `-raw`, it said that the forward
+  was started also when the port was in use.
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and

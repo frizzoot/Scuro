@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -544,12 +545,9 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	if err != nil {
 		return info, err
 	}
-	advanceFloor := !maintenance && img.Release > minRel
-	if advanceFloor {
-		// Ensure QEMU finished setup before changing durable rollback state.
-		// The guest must not run until the new floor has been recorded.
-		argv = append(argv, "-S")
-	}
+	// The guest waits until QEMU has set up the VM. So a start fails when QEMU
+	// cannot run the VM, and the guest has not written to a disk by then.
+	argv = append(argv, "-S")
 
 	// Opened here and not by QEMU: see vm.VsockFD.
 	vsockDev, err := os.OpenFile(s.cfg.DevVsock, os.O_RDWR, 0)
@@ -574,38 +572,47 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 			return info, fmt.Errorf("helper: cannot save the initial vault boot: %w", err)
 		}
 	}
-	if err = cmd.Start(); err != nil {
+	// A virtual TPM can have written to the same log.
+	logged, err := stderr.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return info, err
+	}
+	qemu, err := startQEMU(cmd)
+	if err != nil {
 		return info, fmt.Errorf("helper: starting qemu: %w", err)
 	}
-	if advanceFloor {
-		defer func() {
-			if rollback {
-				cmd.Process.Kill()
-				cmd.Wait()
-			}
-		}()
-		if err = waitForQMP(r.qmp, uid, 10*time.Second); err != nil {
-			return info, fmt.Errorf("helper: QEMU did not reach the pre-boot pause: %w", err)
+	defer func() {
+		if rollback {
+			qemu.kill()
 		}
-		if err := RaiseMinRelease(s.cfg.MinReleaseDir, image, img.Release, s.cfg.requireRoot()); err != nil {
-			if rerr := releaseRecordError(image, p.Image.RollbackProtection, err); rerr != nil {
-				return info, rerr
+	}()
+	if err = qemu.waitReady(r.qmp, uid, launchLimit); err != nil {
+		err = s.launchError(p.Name, qemu, err, logged)
+		return info, err
+	}
+	recorded := ""
+	if !maintenance && img.Release > minRel {
+		// The guest must not run until the new floor has been recorded.
+		if rerr := RaiseMinRelease(s.cfg.MinReleaseDir, image, img.Release, s.cfg.requireRoot()); rerr != nil {
+			if err = releaseRecordError(image, p.Image.RollbackProtection, rerr); err != nil {
+				return info, err
 			}
-			s.log.Warn("could not record the image release", "image", image, "release", img.Release, "err", err)
-		}
-		// A lost cont reply can mean the guest already ran. Preserve new
-		// persistent disks and growth once the command might be delivered.
-		rollback = false
-		if err = qmpRun(r.qmp, uid, "cont", 5*time.Second); err != nil {
-			cmd.Process.Kill()
-			r.cmd = cmd
-			// The outer error defer still owns the image pin in this path.
-			r.imagePin = nil
-			s.reap(r, p.GPU.Devices)
-			return info, fmt.Errorf("helper: QEMU resume was not confirmed after recording release %d. Retry the same image release after checking its QEMU log: %w", img.Release, err)
+			s.log.Warn("could not record the image release", "image", image, "release", img.Release, "err", rerr)
+		} else {
+			recorded = fmt.Sprintf(" after recording release %d. Retry the same image release after checking its QEMU log", img.Release)
 		}
 	}
-	r.cmd = cmd
+	// A lost reply can mean that the guest already ran. Preserve new
+	// persistent disks and growth once the command might be delivered.
+	rollback = false
+	r.qemu = qemu
+	if err = qmpRun(r.qmp, uid, "cont", 5*time.Second); err != nil {
+		cmd.Process.Kill()
+		// The outer error defer still owns the image pin in this path.
+		r.imagePin = nil
+		s.reap(r, p.GPU.Devices)
+		return info, fmt.Errorf("helper: QEMU did not confirm that %s runs%s: %w", p.Name, recorded, err)
+	}
 	s.mu.Lock()
 	r.info.PID = cmd.Process.Pid
 	r.info.Started = time.Now().Unix()
@@ -623,7 +630,7 @@ func (s *Server) reap(r *running, gpus []string) {
 	if r.imagePin != nil {
 		defer s.releaseImagePin(r.imagePin)
 	}
-	err := r.cmd.Wait()
+	err := r.qemu.wait()
 	s.log.Info("vm exited", "name", s.nameOf(r), "err", err)
 	// A failed device reset quarantines the card. Cleanup of unrelated
 	// resources still runs, and any failed UID cleanup retains the slot.
