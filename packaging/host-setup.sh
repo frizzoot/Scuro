@@ -330,10 +330,11 @@ setup_debian_policy() {
 
 # copy_recipes ROOT DEFAULTS DEST: copy the image recipes that scuro build can use
 # without a source folder, their policies and their pinned versions (DEFAULTS) to the
-# new folder DEST. Every kind of installation has the same ones.
+# new folder DEST. Every kind of installation has the same ones. Each folder is named,
+# because the install of Ubuntu 26.04 gives -m only to the folders that it is given.
 copy_recipes() {
   for _recipe in base workbench; do
-    install -d -m 0755 "$3/images/$_recipe" &&
+    install -d -m 0755 "$3" "$3/images" "$3/images/$_recipe" &&
       install -m 0644 "$1/images/$_recipe/spec.json" "$1/images/$_recipe/workload.json" \
         "$1/images/$_recipe/policy.json" "$3/images/$_recipe/" || return 1
   done
