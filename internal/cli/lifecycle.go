@@ -544,11 +544,12 @@ func reportLog(resp *helperipc.Response, stderr io.Writer) {
 	}
 }
 
-// settleStart is how long a start waits for the secure channel and the TPM
-// to leave Pending before it reports them.
-var settleStart = func(v helperipc.VMInfo) helperipc.VMInfo {
+// settleStart waits a short time for the secure channel and the TPM to leave
+// Pending, before a start reports them. live is false when the VM stopped in
+// that time.
+var settleStart = func(v helperipc.VMInfo) (now helperipc.VMInfo, live bool) {
 	if v.NoAgent {
-		return v
+		return v, true
 	}
 	pending := func(v helperipc.VMInfo) bool {
 		return v.Channel == "waiting" || v.TPM == helperipc.TPMWaiting
@@ -562,19 +563,25 @@ var settleStart = func(v helperipc.VMInfo) helperipc.VMInfo {
 		if err != nil || resp.Error != "" {
 			break
 		}
-		for _, now := range resp.VMs {
-			if now.Name == v.Name && now.Instance == v.Instance {
-				v.Channel, v.ChannelKeyExchange, v.TPM = now.Channel, now.ChannelKeyExchange, now.TPM
-			}
+		at := slices.IndexFunc(resp.VMs, func(x helperipc.VMInfo) bool { return x.Name == v.Name && x.Instance == v.Instance })
+		if at < 0 {
+			return v, false
 		}
+		v.Channel, v.ChannelKeyExchange, v.TPM = resp.VMs[at].Channel, resp.VMs[at].ChannelKeyExchange, resp.VMs[at].TPM
 	}
-	return v
+	return v, true
 }
 
 func writeStarted(stdout io.Writer, vms []helperipc.VMInfo, verb string) {
 	for _, v := range vms {
 		term.UIOK(stdout, "%s %s", verb, v.Name)
-		writeStartSummary(stdout, settleStart(v))
+		v, live := settleStart(v)
+		if !live {
+			// A short workload does this too, so it is not an error.
+			term.UIWarn(stdout, "The VM %s has already stopped. Read its log: scuro logs %s", v.Name, v.Name)
+			continue
+		}
+		writeStartSummary(stdout, v)
 	}
 }
 

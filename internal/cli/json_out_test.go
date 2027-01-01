@@ -159,9 +159,9 @@ func TestStartSummary(t *testing.T) {
 func TestWriteStartedReportsSettledValues(t *testing.T) {
 	old := settleStart
 	defer func() { settleStart = old }()
-	settleStart = func(v helperipc.VMInfo) helperipc.VMInfo {
+	settleStart = func(v helperipc.VMInfo) (helperipc.VMInfo, bool) {
 		v.Channel, v.TPM = "secure", helperipc.TPMMeasured
-		return v
+		return v, true
 	}
 	var out bytes.Buffer
 	writeStarted(&out, []helperipc.VMInfo{{Name: "web", Channel: "waiting", TPM: helperipc.TPMWaiting, Scratch: helperipc.ScratchEncrypted, EndToEnd: helperipc.EndToEndOn}}, "started")
@@ -173,6 +173,30 @@ func TestWriteStartedReportsSettledValues(t *testing.T) {
 		"    TPM         Measured\n"
 	if out.String() != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+// A VM can stop while the start still waits for its channel. The rows would
+// then say that it is pending.
+func TestWriteStartedOfAVMThatStopped(t *testing.T) {
+	started := helperipc.VMInfo{Name: "web", Instance: "boot-1", Channel: "waiting"}
+	for name, c := range map[string]struct {
+		now  []helperipc.VMInfo
+		want string
+	}{
+		"stopped":  {nil, "Warning: The VM web has already stopped. Read its log: scuro logs web\n"},
+		"new boot": {[]helperipc.VMInfo{{Name: "web", Instance: "boot-2", Channel: "secure"}}, "Warning: The VM web has already stopped. Read its log: scuro logs web\n"},
+		"runs":     {[]helperipc.VMInfo{{Name: "web", Instance: "boot-1", Channel: "secure"}}, "    Channel     Secure\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scriptedDaemonLists(t, func(helperipc.Request) helperipc.Response { return helperipc.Response{VMs: c.now} }, true)
+			var out bytes.Buffer
+			writeStarted(&out, []helperipc.VMInfo{started}, "started")
+			if got := out.String(); !strings.HasPrefix(got, "OK: Started web\n") || !strings.Contains(got, c.want) ||
+				strings.Contains(got, "stopped") == strings.Contains(got, "Network") {
+				t.Errorf("got:\n%s", got)
+			}
+		})
 	}
 }
 

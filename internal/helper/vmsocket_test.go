@@ -66,7 +66,7 @@ func TestDialVMAcceptsOnlyTheVMsOwnSocket(t *testing.T) {
 		case "link through a qmp quit":
 			err = qmpQuit(c.path, c.uid, time.Second)
 		case "link through a qmp probe":
-			err = waitForQMP(c.path, c.uid, time.Second)
+			err = (&qemuProcess{}).waitReady(c.path, c.uid, time.Second)
 		default:
 			_, err = dialVM(c.path, c.uid, time.Second)
 		}

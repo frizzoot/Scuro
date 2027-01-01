@@ -3,10 +3,7 @@ package helper
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"syscall"
 	"time"
 )
 
@@ -64,16 +61,4 @@ func qmpRun(socket string, uid int, command string, timeout time.Duration) error
 		}
 	}
 	return nil
-}
-
-func waitForQMP(socket string, uid int, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		err := qmpRun(socket, uid, "query-status", time.Until(deadline))
-		if err == nil || time.Now().After(deadline) ||
-			(!errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED)) {
-			return err
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
 }

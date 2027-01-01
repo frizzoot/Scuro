@@ -20,7 +20,7 @@ var taken = map[string]bool{
 	"RecoveryKernelSHA": true, "RequireNewVault": true, "Reattach": true, "Runtime": true, "Name": true, "Lines": true,
 	"ExpectedInstance": true, "ExpectedManifest": true, "ExpectedVaultID": true, "ExpectedDiskID": true,
 	"Manifest": true, "Signature": true, "PreserveManifest": true, "SignMsg": true, "Endorsement": true,
-	"Peer": true, "Follow": true,
+	"Peer": true, "Follow": true, "RecordedOwner": true,
 }
 
 func TestHelperTakesOnlyTheFieldsOfAnOp(t *testing.T) {

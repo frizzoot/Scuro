@@ -49,7 +49,7 @@ func CheckHelperFields(req Request) error {
 	case OpPeerCross:
 		want.Name, want.Endorsement = req.Name, req.Endorsement
 	case OpLogs:
-		want.Name, want.Owner, want.Follow = req.Name, req.Owner, req.Follow
+		want.Name, want.Owner, want.Follow, want.RecordedOwner = req.Name, req.Owner, req.Follow, req.RecordedOwner
 		if req.Owner < 0 {
 			return fmt.Errorf("helper: invalid VM owner")
 		}

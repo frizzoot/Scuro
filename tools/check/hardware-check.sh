@@ -13,10 +13,12 @@
 #               without limits. It sets everything back
 #   -gpu        also hand one graphics card to Scuro, start the Debian image
 #               under the debian-gpu policy with nvidia-smi, and give that card
-#               back (needs `scuro gpu setup` done, 20 GiB of room for the VM's
-#               vault, and `sh packaging/gpu-passwordless.sh on` so that no
-#               prompt waits for a password). The desktop on that card stops,
-#               so log out of it first and run the check over SSH
+#               back. Before that, a start must fail cleanly when QEMU
+#               cannot open the card. It needs sudo, `scuro gpu setup` done,
+#               20 GiB of room for the VM's vault, and `sh
+#               packaging/gpu-passwordless.sh on` so that no prompt waits for
+#               a password. The desktop on that card stops, so log out of it
+#               first and run the check over SSH
 #   -card ADDR  the card for -gpu, such as 0000:01:00.0. Without it, the host's
 #               only card. The host must be using the card when the check starts
 #
@@ -104,6 +106,7 @@ N_SKIP=0
 FAILED=""
 NAMES=""
 GPU_TAKEN=0
+NODE=""
 VM=""
 CLONE=""
 LIMITED=0
@@ -304,6 +307,7 @@ host_back() {
 cleanup() {
   trap - EXIT INT TERM HUP
   left=0
+  [ -z "$NODE" ] || free_node || left=1
   remove_backup || left=1
   host_back || left=1
   for name in $NAMES; do
@@ -652,6 +656,30 @@ t_gpu_policy() {
   grep -Fq "\"card\": \"$CARD\"" "$WORK/gpu-policy.json" ||
     { echo "The debian-gpu policy does not choose its card with \"card\""; return 1; }
 }
+# t_gpu_fail: a file in place of the card's device node ends QEMU while the VM has
+# the card. The start must fail with the reason and leave nothing. The checks after
+# this one need the card. A card that is always with VMs has its node already.
+t_gpu_fail() {
+  group=$(readlink "/sys/bus/pci/devices/$CARD/iommu_group") || return 1
+  NODE=/dev/vfio/${group##*/}
+  free_node || return 1
+  if [ -e "$NODE" ]; then
+    echo "$NODE exists before the start, so this is not checked"
+    return 0
+  fi
+  sudo -n touch "$NODE" || return 1
+  started=0
+  t_gpu_run >"$WORK/failed-start" 2>&1 && started=1
+  cat "$WORK/failed-start"
+  free_node || return 1
+  [ "$started" -eq 0 ] || { echo "The VM started without the card"; return 1; }
+  grep -Fq "QEMU could not start" "$WORK/failed-start" || { echo "The start did not fail in QEMU"; return 1; }
+  listed "$GPUVM"
+  [ "$?" -eq 1 ] || { echo "The failed start left a VM or a vault"; return 1; }
+}
+# free_node: remove the file of t_gpu_fail, also one of an earlier run. A device
+# node is no regular file and stays.
+free_node() { [ ! -f "$NODE" ] || sudo -n rm -f "$NODE"; }
 t_gpu_run() { start_checked "$GPUVM" scuro create -json -start -forget-on-stop -hostname "$GPUVM" -from "$WORK/gpu-policy.json" -image debian "$GPUVM"; }
 t_smi() { scuro ssh "$GPUVM" nvidia-smi -L | grep -q GPU; }
 t_gpu_stop() { stop_started "$GPUVM"; }
@@ -675,7 +703,7 @@ if ! command -v scuro >/dev/null 2>&1; then
   exit 2
 fi
 
-if [ "$DO_HOST" -eq 1 ]; then
+if [ "$DO_HOST" -eq 1 ] || [ "$DO_GPU" -eq 1 ]; then
   sudo -v || exit 2
   # The first start can take longer than sudo remembers the password.
   while sleep 60; do sudo -n -v || exit; done </dev/null >/dev/null 2>&1 &
@@ -826,6 +854,11 @@ if [ "$DO_GPU" -eq 1 ]; then
     run_check "The debian-gpu policy is installed" t_gpu_policy; then
     if run_check "The card is handed to Scuro" t_gpu_take; then
       GPU_TAKEN=1
+      run_check "A start that fails with the card gives the reason" t_gpu_fail
+      if [ -e "$WORK/instance-$GPUVM" ]; then
+        # The start that had to fail made a VM. Stop it, so that the next one can start.
+        t_gpu_stop </dev/null >>"$LOG" 2>&1 && wait_for 120 "The unexpected VM is gone from the list" stopped "$GPUVM"
+      fi
       run_check "The debian-gpu VM starts" t_gpu_run
       rc=$?
 

@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"scuro/internal/app"
 	"scuro/internal/daemon"
@@ -101,7 +103,7 @@ func TestForwardRunArgv(t *testing.T) {
 		t.Fatalf("%+v %v", a, err)
 	}
 	got := strings.Join(app.ForwardRunArgv("/s", "u.service", a), " ")
-	want := "/usr/bin/systemd-run --user --quiet --collect --unit=u.service /s forward vm 8080 -listen 127.0.0.1:9 -key-file /k"
+	want := "/usr/bin/systemd-run --user --quiet --collect --property=Type=notify --unit=u.service /s forward vm 8080 -listen 127.0.0.1:9 -key-file /k"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -240,5 +242,50 @@ func TestForwardHandler(t *testing.T) {
 	bad.ServeHTTP(w, r)
 	if w.Code != 502 {
 		t.Errorf("unreachable VM: %d", w.Code)
+	}
+}
+
+// scuro forward -d reports a forward that listens, so a forward tells systemd
+// only then that it is ready. One that cannot listen ends instead.
+func TestForwardIsReadyWhenItListens(t *testing.T) {
+	scriptedDaemon(t, func(helperipc.Request) helperipc.Response {
+		return helperipc.Response{Error: proto.CodeConnectFailed + ": the VM is starting"}
+	})
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	sock := filepath.Join(t.TempDir(), "notify")
+	n, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: sock, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	t.Setenv("NOTIFY_SOCKET", sock)
+
+	if rc := forwardCmd([]string{"vm", "8080", "-listen", addr, "-raw"}, io.Discard, io.Discard); rc != 1 {
+		t.Errorf("a port in use: exit %d, want 1", rc)
+	}
+	l.Close()
+	ended := make(chan int, 1)
+	go func() {
+		ended <- forwardCmd([]string{"vm", "8080", "-listen", addr, "-raw"}, io.Discard, io.Discard)
+	}()
+	buf := make([]byte, 64)
+	n.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if c, err := n.Read(buf); err != nil || string(buf[:c]) != "READY=1" {
+		t.Fatalf("got %q %v", buf[:c], err)
+	}
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Errorf("ready, but it does not listen: %v", err)
+	} else {
+		io.Copy(io.Discard, c) // until its dial of the VM ended, which needs the scripted daemon
+		c.Close()
+	}
+	syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	if rc := <-ended; rc != 0 {
+		t.Errorf("stopped: exit %d", rc)
 	}
 }

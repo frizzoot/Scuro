@@ -167,8 +167,9 @@ func (s *Server) recordLogOwner(name string, owner int) error {
 }
 
 // mayReadLogs refuses the logs of a VM of another user. owner 0 may read every
-// log. The logs of v0.1.0-alpha.1 have no record.
-func (s *Server) mayReadLogs(name string, owner int) error {
+// log. The logs of v0.1.0-alpha.1 have no record. recorded refuses those too:
+// nothing else says whose they are.
+func (s *Server) mayReadLogs(name string, owner int, recorded bool) error {
 	if !policy.ValidName(name) {
 		return fmt.Errorf("helper: bad VM name %q", name)
 	}
@@ -176,10 +177,11 @@ func (s *Server) mayReadLogs(name string, owner int) error {
 		return nil
 	}
 	b, err := os.ReadFile(filepath.Join(s.cfg.LogDir, name+logOwnerExt))
-	if errors.Is(err, os.ErrNotExist) {
+	missing := errors.Is(err, os.ErrNotExist)
+	if missing && !recorded {
 		return nil
 	}
-	if err != nil {
+	if err != nil && !missing {
 		return fmt.Errorf("helper: %w", err)
 	}
 	if string(b) != strconv.Itoa(owner) {

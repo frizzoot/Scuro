@@ -220,6 +220,16 @@ less space. Add `-json` to use the result in a script.
 The preview reserves nothing. Scuro checks capacity again at start, then
 allocates the storage and prepares the VM.
 
+### What a start confirms
+
+A start is a success when QEMU has set up the VM and runs it. If QEMU cannot do that, the command
+fails with the reason, and `scuro logs VM` has the full text. If the VM stops a moment after its
+start, the command says so. A short workload does this too.
+
+A success does not mean that the programs in the VM are ready. To wait until a VM takes commands,
+use `scuro exec -check -wait 60 VM`. `scuro ssh -check VM` asks the SSH server once. `scuro ps`
+shows the health.
+
 ## Who may do what
 
 On a host with more than one user, each VM belongs to the user who started it. Only the owner
@@ -259,7 +269,8 @@ scuro dashboard        # all of this live, with keys instead of commands
 
 The host keeps the end of what a VM prints: once a console log takes 16 MiB on the disk, only its
 last 4 MiB stay. `scuro logs -f` ends when the VM stops, and a restart does not continue it. When the
-host removes text before `-f` has printed it, a warning marks the place.
+host removes text before `-f` has printed it, a warning marks the place. The log of a VM stays after the VM stops,
+also with `-forget-on-stop`, until a VM with the same hostname starts.
 
 `scuro ps` prints one line for each VM: name, state, health, uptime, CPU, memory, scratch and
 vault use, image and a security summary. `scuro ps -v` adds a second line under each running VM
