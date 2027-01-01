@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,112 @@ type policyAnswers struct {
 	Listen  []string // PORT:FROM[,FROM]
 	Volumes []string // NAME[:MOUNT]
 	base    *policy.Policy
+	from    string // where base is from, as -policy-from takes it
+}
+
+// What a build does about the policy of its image, in the words of a preview.
+const (
+	policyWrite    = "write"
+	policyReuse    = "reuse"    // there is one
+	policyTemplate = "template" // the build writes none, but with -y it writes this one
+	policyNone     = "none"
+)
+
+// policyPlan is what a build does about the policy of its image. The preview, the
+// summary, the build and the command that repeats it use the same plan.
+type policyPlan struct {
+	action  string
+	path    string         // of the policy, or of the one in the recipe
+	policy  *policy.Policy // nil when there is none, or one is reused
+	answers policyAnswers  // what made the policy
+	asked   bool           // the answers are from questions
+}
+
+// policyFlags are the flags that make a policy.
+type policyFlags struct {
+	from                                             string
+	vcpus, memory, scratch                           int
+	plainScratch, noTPM, requireTPM                  bool
+	gpuCard                                          string
+	gpuDevices, read, full, routes, listens, volumes []string
+}
+
+// any reports whether one of the flags is there.
+func (f policyFlags) any() bool { return !reflect.DeepEqual(f, policyFlags{}) }
+
+// shippedPolicy is the policy of the recipe with this spec file in root, or "". None
+// of these policies has a GPU, so they do not fit an image with an NVIDIA driver.
+func shippedPolicy(root, specPath string, spec *imagebuild.Spec) string {
+	specPath, err := filepath.Abs(specPath)
+	dir := filepath.Dir(specPath)
+	if err != nil || spec.NVIDIA != "" || filepath.Base(specPath) != "spec.json" || filepath.Dir(dir) != filepath.Join(root, "images") {
+		return ""
+	}
+	path := filepath.Join(dir, "policy.json")
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
+}
+
+// writtenPolicy is the policy that a build of spec writes without questions: the
+// one of the recipe or a default one, changed by the flags.
+func writtenPolicy(spec *imagebuild.Spec, f policyFlags, shipped string) (policyPlan, error) {
+	a := policyAnswers{active: true}
+	from := f.from
+	if from == "" {
+		from = shipped
+	}
+	if from != "" {
+		p, err := loadPolicyArg(from)
+		if err != nil {
+			return policyPlan{}, err
+		}
+		a = answersFromPolicy(p)
+		a.from = from
+	}
+	if f.vcpus > 0 {
+		a.VCPUs = f.vcpus
+	}
+	if f.memory > 0 {
+		a.Memory = f.memory
+	}
+	if f.scratch > 0 {
+		a.Scratch = f.scratch
+	}
+	if f.plainScratch {
+		a.ScratchEncryption = policy.ScratchEncryptOff
+	}
+	switch {
+	case f.noTPM && f.requireTPM:
+		return policyPlan{}, errors.New("-insecure-no-tpm and -require-tpm contradict each other")
+	case f.noTPM:
+		a.TPM = policy.TPMOff
+	case f.requireTPM:
+		a.TPM = policy.TPMRequired
+	}
+	if f.gpuCard != "" || len(f.gpuDevices) > 0 {
+		a.GPUCard, a.GPU = f.gpuCard, f.gpuDevices
+	}
+	a.Read = append(a.Read, f.read...)
+	a.Full = append(a.Full, f.full...)
+	a.Routes = append(a.Routes, f.routes...)
+	a.Listen = append(a.Listen, f.listens...)
+	a.Volumes = append(a.Volumes, f.volumes...)
+	if spec.NVIDIA != "" && len(a.GPU) == 0 && a.GPUCard == "" {
+		if len(detectGPU(gpu.Sysfs("/sys"), "/sys")) == 0 {
+			return policyPlan{}, errors.New("the image needs a GPU, and this host has no supported one. " + gpu.Needs + ". For a policy of another host, pass -gpu-card ADDR")
+		}
+		a.GPUCard = policy.GPUCardAuto
+	}
+	a.setDefaults(spec.NVIDIA != "")
+	return policyOfAnswers(spec.Name, a)
+}
+
+// policyOfAnswers is the plan to write the policy that the answers make.
+func policyOfAnswers(name string, a policyAnswers) (policyPlan, error) {
+	p, err := makePolicy(name, a)
+	return policyPlan{action: policyWrite, path: filepath.Join(policyWriteDir(), name+".json"), policy: p, answers: a}, err
 }
 
 func (a *policyAnswers) setDefaults(gpuOn bool) {
@@ -253,11 +360,14 @@ func describePolicy(p *policy.Policy) string {
 	b.WriteString(row("Full Access", none(a.Full)))
 	b.WriteString(row("May Call", none(a.Routes)))
 	b.WriteString(row("Serves", none(a.Listen)))
+	if p.Network.HostExec {
+		b.WriteString(row("Host May Run", "commands and file copies"))
+	}
 	b.WriteString(row("Volumes", none(a.Volumes)))
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// equivalentPolicyFlags is the flags form of the answers.
+// equivalentPolicyFlags is the flags form of answers that started from no policy.
 func equivalentPolicyFlags(a policyAnswers) []string {
 	c := []string{fmt.Sprintf("-vcpus %d", a.VCPUs), fmt.Sprintf("-memory %d", a.Memory)}
 	if a.Scratch > 0 {
@@ -273,25 +383,25 @@ func equivalentPolicyFlags(a policyAnswers) []string {
 		c = append(c, "-require-tpm")
 	}
 	if a.GPUCard != "" {
-		c = append(c, "-gpu-card "+a.GPUCard)
+		c = append(c, "-gpu-card "+term.ShellWord(a.GPUCard))
 	}
 	for _, g := range a.GPU {
-		c = append(c, "-gpu-device "+g)
+		c = append(c, "-gpu-device "+term.ShellWord(g))
 	}
 	for _, e := range a.Read {
-		c = append(c, "-allow-read "+e)
+		c = append(c, "-allow-read "+term.ShellWord(e))
 	}
 	for _, e := range a.Full {
-		c = append(c, "-allow-full "+e)
+		c = append(c, "-allow-full "+term.ShellWord(e))
 	}
 	for _, r := range a.Routes {
-		c = append(c, "-route "+r)
+		c = append(c, "-route "+term.ShellWord(r))
 	}
 	for _, l := range a.Listen {
-		c = append(c, "-listen "+l)
+		c = append(c, "-listen "+term.ShellWord(l))
 	}
 	for _, v := range a.Volumes {
-		c = append(c, "-volume "+v)
+		c = append(c, "-volume "+term.ShellWord(v))
 	}
 	return c
 }
@@ -375,16 +485,21 @@ func volumeNames(dir string) []string {
 }
 
 // askPolicy asks what the VM may do. It returns inactive answers when the user
-// skips. root is the source tree; gpuAuto and others come from the environment.
-func askPolicy(p *prompter, name string, spec *imagebuild.Spec, root string, templates []knownPolicy, detected, known []string) policyAnswers {
+// skips. root is the source tree, and shipped is the policy of the recipe or "". The
+// rest comes from the environment.
+func askPolicy(p *prompter, name string, spec *imagebuild.Spec, root, shipped string, templates []knownPolicy, detected, known []string) policyAnswers {
 	p.heading("Now the policy: what may this VM do?",
 		"A policy is a small file that limits a VM: its CPU and memory, the GPU, and what it can reach.\nAnything not listed is denied. `scuro create` uses the one with the same name as the image ("+name+").")
 	opts := []option{{"create a new policy", "answer a few questions"}}
-	for _, k := range templates {
+	usual := 0
+	for i, k := range templates {
 		opts = append(opts, option{"copy the policy " + k.name, relTo(root, k.path)})
+		if k.path == shipped {
+			usual = i + 1
+		}
 	}
 	opts = append(opts, option{"skip for now", "write one by hand later (scuro help guide policy)"})
-	idx, _ := p.choose(opts, 0, "", nil)
+	idx, _ := p.choose(opts, usual, "", nil)
 	if idx == len(opts)-1 {
 		return policyAnswers{}
 	}
@@ -395,6 +510,7 @@ func askPolicy(p *prompter, name string, spec *imagebuild.Spec, root string, tem
 			term.UIWarn(p.out, "%v. Starting a new policy", err)
 		} else {
 			a = answersFromPolicy(pol)
+			a.from = templates[idx-1].path
 			fmt.Fprintf(p.out, "\nCopied %s:\n%s\n\n", templates[idx-1].name, describePolicy(pol))
 			// A client's policy copied for its server would route to itself.
 			kept := a.Routes[:0]

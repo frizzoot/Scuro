@@ -1,10 +1,13 @@
 package router
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -213,5 +216,101 @@ func TestHostExecReadinessAcrossGuestVersions(t *testing.T) {
 				t.Fatalf("got %s %q, want %s %q", code, msg, tc.want, wantMsg)
 			}
 		})
+	}
+}
+
+// An agent from before terminals cannot read a request with a size, and nothing
+// runs. Only that one is too old. Any other lost reply leaves the outcome open, and
+// the router never sends a command twice.
+func TestLostExecReply(t *testing.T) {
+	size := &proto.ExecSize{Cols: 80, Rows: 24}
+	shell := proto.ExecRequest{Kind: proto.ExecTTY, Argv: []string{"sh"}, Size: size}
+	check := proto.ExecRequest{Kind: proto.ExecCheck, Size: size}
+	// An agent gets a connection, and says whether it replies.
+	current := func(x *proto.ExecRequest) bool { return true }
+	old := func(x *proto.ExecRequest) bool { return x.Size == nil }
+	losesCommands := func(x *proto.ExecRequest) bool { return x.Kind == proto.ExecCheck }
+	losesAll := func(*proto.ExecRequest) bool { return false }
+	for _, tc := range []struct {
+		name    string
+		agent   func(*proto.ExecRequest) bool
+		req     proto.ExecRequest
+		code    string
+		message string
+	}{
+		{"current", current, shell, proto.CodeOK, ""},
+		{"old agent, terminal", old, shell, proto.CodeUnsupported, ""},
+		{"old agent, check", old, check, proto.CodeUnsupported, ""},
+		{"old agent, command", old, proto.ExecRequest{Argv: []string{"sh"}}, proto.CodeOK, ""},
+		{"lost reply to a terminal", losesCommands, shell, proto.CodeUnconfirmed, "whether the command started. Check its effects"},
+		{"lost reply to a command", losesCommands, proto.ExecRequest{Argv: []string{"sh"}}, proto.CodeUnconfirmed, "whether the command started. Check its effects"},
+		{"lost reply to a copy", losesCommands, proto.ExecRequest{Kind: proto.ExecPut, Path: "/scratch"}, proto.CodeUnconfirmed, "whether the copy started. Check the files"},
+		{"lost reply to a check", losesAll, check, proto.CodeConnectFailed, "that the VM takes commands"},
+		{"agent is gone", losesAll, shell, proto.CodeUnconfirmed, "whether the command started"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.vms["box"] = execVM(t, "box", true)
+			var mu sync.Mutex
+			sent := 0
+			h.r.DialVM = func(context.Context, uint32) (net.Conn, error) {
+				a, b := net.Pipe()
+				go func() {
+					defer b.Close()
+					var hdr proto.InboundHeader
+					if proto.Read(b, proto.TypeInboundHeader, &hdr) != nil {
+						return
+					}
+					if hdr.Exec.Kind != proto.ExecCheck {
+						mu.Lock()
+						sent++
+						mu.Unlock()
+					}
+					if tc.agent(hdr.Exec) {
+						proto.Write(b, proto.TypeExecReply, proto.ConnectReply{Code: proto.CodeOK})
+					}
+				}()
+				return a, nil
+			}
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			var code, message string
+			h.r.ServeHostExec(server, "box", "", tc.req, func(c, m string) error { code, message = c, m; return nil })
+			if code != tc.code || !strings.Contains(message, tc.message) {
+				t.Errorf("the reply is %q %q, want %q %q", code, message, tc.code, tc.message)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if tc.req.Kind != proto.ExecCheck && sent != 1 {
+				t.Errorf("the command was sent %d times", sent)
+			}
+		})
+	}
+}
+
+// The request with a size is not readable for an agent from before terminals, as
+// TestLostExecReply expects.
+func TestOldAgentRefusesASize(t *testing.T) {
+	var old struct {
+		From string `json:"from"`
+		Port int    `json:"port"`
+		Exec *struct {
+			Kind      string   `json:"kind,omitempty"`
+			Argv      []string `json:"argv,omitempty"`
+			Dir       string   `json:"dir,omitempty"`
+			Env       []string `json:"env,omitempty"`
+			Path      string   `json:"path,omitempty"`
+			Recursive bool     `json:"recursive,omitempty"`
+		} `json:"exec"`
+	}
+	for _, size := range []*proto.ExecSize{nil, {Cols: 80, Rows: 24}} {
+		var b bytes.Buffer
+		if err := proto.Write(&b, proto.TypeInboundHeader, proto.InboundHeader{From: policy.PeerHost, Exec: &proto.ExecRequest{Kind: proto.ExecCheck, Size: size}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := proto.Read(&b, proto.TypeInboundHeader, &old); (err == nil) != (size == nil) {
+			t.Errorf("a request with the size %v: %v", size, err)
+		}
 	}
 }

@@ -99,7 +99,7 @@ func TestBuildDryRunFromFlags(t *testing.T) {
 	}
 	out.Reset()
 	rc = buildCmd([]string{"-root", root, "-y", "-dry-run", "-package", "git", "demo"}, strings.NewReader(""), &out, &errb)
-	if rc != 0 || !strings.Contains(out.String(), "-package curl") || !strings.Contains(out.String(), "-package git") {
+	if rc != 0 || !strings.Contains(out.String(), "packages     curl git") || !strings.Contains(out.String(), " -package git demo\n") {
 		t.Fatalf("rc=%d out=%s err=%s", rc, out.String(), errb.String())
 	}
 }
@@ -230,7 +230,12 @@ func TestAskSpecStartsFromSavedSpec(t *testing.T) {
 		[]byte(`{"version":1,"name":"box","kernel":"`+kernel+`","packages":["git"]}`), 0o644)
 	pr, out := newAsker("2\nn\n") // saved spec box, change nothing
 	s := &imagebuild.Spec{}
-	if err := askSpec(pr, s, askEnv{root: root, installedDir: filepath.Join(root, "none")}, false); err != nil {
+	load := func(recipe string) error {
+		loaded, err := imagebuild.LoadSpec(filepath.Join(root, "images", recipe, "spec.json"))
+		*s = *loaded
+		return err
+	}
+	if err := askSpec(pr, s, askEnv{root: root, installedDir: filepath.Join(root, "none"), load: load}, false); err != nil {
 		t.Fatal(err)
 	}
 	if s.Name != "box" || s.Packages[0] != "git" || !strings.Contains(out.String(), "saved spec box") {
@@ -337,7 +342,7 @@ func TestDebianBuildUsesShippedPolicy(t *testing.T) {
 	t.Setenv("SCURO_POLICY_PATH", policyDir)
 	out.Reset()
 	if rc := buildCmd(args, strings.NewReader(""), &out, &errb); rc != 0 ||
-		!strings.Contains(out.String(), "using the existing") {
+		!strings.Contains(out.String(), "Policy: the existing ") {
 		t.Fatalf("existing policy was not selected: rc=%d, stdout=%s, stderr=%s", rc, &out, &errb)
 	}
 }
@@ -497,7 +502,7 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 	if rc != 0 || !strings.Contains(packaged, "ripgrep") || !strings.Contains(packaged, "Debian trixie, archive of 2") || !strings.Contains(packaged, "Nothing was built") {
 		t.Fatalf("%d %s %s", rc, packaged, errs)
 	}
-	if rc, source, errs := build("workbench", "-dry-run", "-root", repo); rc != 0 || source != packaged {
+	if rc, source, errs := build("workbench", "-dry-run", "-root", repo); rc != 0 || strings.Replace(source, " -root "+repo, "", 1) != packaged {
 		t.Errorf("a source tree shows another build: %d %s\n%s\nwant\n%s", rc, errs, source, packaged)
 	}
 	if rc, _, errs := build("workbench"); rc != 1 || !strings.Contains(errs, "signed CPU kernel") {
@@ -565,7 +570,16 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 			t.Fatalf("wrong plan: %s", raw)
 		}
 	}
-	rc, raw, errs := call("workbench", "-dry-run", "-json")
+	// -y gives a recipe the policy that Scuro has for it, and flags change that one.
+	rc, raw, errs := call("workbench", "-dry-run", "-json", "-y", "-kernel", kernel, "-memory", "4096")
+	var written struct {
+		Policy previewPolicy `json:"policy_preview"`
+	}
+	if rc != 0 || errs != "" || json.Unmarshal([]byte(raw), &written) != nil || written.Policy.Action != "write" ||
+		!written.Policy.Policy.Network.HostExec || written.Policy.Policy.Resources.ScratchMiB != 4096 || written.Policy.Policy.Resources.MemoryMiB != 4096 {
+		t.Errorf("the policy of a recipe with -y: %d %s %s", rc, raw, errs)
+	}
+	rc, raw, errs = call("workbench", "-dry-run", "-json")
 	var portablePlan struct {
 		Backend       string         `json:"backend"`
 		Available     bool           `json:"backend_available"`

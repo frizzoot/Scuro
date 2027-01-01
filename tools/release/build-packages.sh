@@ -68,7 +68,7 @@ fi
 stage="$work/stage"
 mkdir -p "$stage/bin" "$stage/libexec/kernel" "$stage/libexec/packaging" "$stage/libexec/images/gpu" \
   "$stage/systemd" "$stage/completions" "$stage/doc" \
-  "$stage/share/release" "$stage/share/policies" "$stage/share/keys" "$stage/share/images/workbench" "$stage/share/images/base"
+  "$stage/share/release" "$stage/share/policies" "$stage/share/keys"
 
 install -m 0755 "$repo"/bin/scuro "$repo"/bin/scuro-helper "$repo"/bin/scuro-agent "$stage/bin/"
 for hook in preinstall postinstall preremove; do
@@ -103,12 +103,9 @@ done
 cp "$src/cpu.tar" "$stage/share/release/cpu.tar"
 cp -R "$src/debian" "$stage/share/release/debian"
 install -m 0644 "$repo/images/debian/policy.json" "$stage/share/policies/debian.json"
-# For scuro build -dry-run without a checkout: the recipes and the pinned versions.
-for recipe in base workbench; do
-  install -m 0644 "$repo/images/$recipe/spec.json" "$repo/images/$recipe/workload.json" \
-    "$repo/images/$recipe/policy.json" "$stage/share/images/$recipe/"
-done
-( cd "$repo" && GOARCH='' go run ./tools/release/image-defaults images/mkosi/mkosi.conf ) > "$stage/share/images/defaults.json"
+# For scuro build without a checkout: the recipes and the pinned versions.
+# shellcheck source=../../packaging/host-setup.sh
+( . "$repo/packaging/host-setup.sh" && copy_recipes "$repo" "$repo/build/image-defaults.json" "$stage/share" )
 install -m 0644 "$repo/packaging/apparmor/swtpm-scuro" "$stage/share/apparmor-swtpm"
 install -m 0644 "$work/kernel-keys/scuro-release.pub" "$stage/share/keys/kernel-scuro-release.pub"
 install -m 0644 "$work/image-keys/scuro-release.pub" "$stage/share/keys/image-scuro-release.pub"

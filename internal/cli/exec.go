@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -48,12 +49,25 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	asJSON := fs.Bool("json", false, "wait, then print the exit code and output as JSON")
 	wait := fs.Int("wait", 0, "with -check, wait this many seconds for the guest agent on this VM instance to accept commands")
 	check := fs.Bool("check", false, "check whether the VM can accept commands without starting one")
+	tty := fs.Bool("tty", false, "give the command a terminal. Without COMMAND, open a shell. With -check, check whether the VM can do this")
+	instance := fs.String("instance", "", "use only the VM instance with this ID")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	rest := fs.Args()
 	if flagGiven(fs, "max-bytes") && (*maxBytes <= 0 || *check) {
 		term.UIErr(stderr, "Use -max-bytes with a command and a positive byte count")
+		return 2
+	}
+	if flagGiven(fs, "instance") {
+		if !validInstance(*instance) || expected != "" && expected != *instance {
+			fmt.Fprint(stderr, execUsage)
+			return 2
+		}
+		expected = *instance
+	}
+	if *tty && !*check && (*asJSON || *noStdin || *maxBytes != 0) {
+		term.UIErr(stderr, "A command with -tty has no -json, -no-stdin or -max-bytes")
 		return 2
 	}
 	if *wait < 0 || *wait > 3600 || !*check && *wait != 0 {
@@ -69,14 +83,26 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if !ok {
 			return 1
 		}
-		return checkExec(m.Name, expected, time.Duration(*wait)*time.Second, *asJSON, stdout, stderr)
+		var size *proto.ExecSize
+		if *tty {
+			size = &proto.ExecSize{Cols: 80, Rows: 24}
+		}
+		return checkExec(m.Name, expected, time.Duration(*wait)*time.Second, size, *asJSON, stdout, stderr)
 	}
 	if len(rest) > 1 && rest[1] == "--" {
 		rest = append(rest[:1:1], rest[2:]...)
 	}
+	if *tty && len(rest) == 1 {
+		rest = append(rest, execShell...)
+	}
 	if len(rest) < 2 || *secs < 0 {
 		fmt.Fprint(stderr, execUsage)
 		return 2
+	}
+	in, out, isTTY := terminalFiles(stdin, stdout)
+	if *tty && !isTTY {
+		term.UIErr(stderr, "Cannot open a terminal session. The input and the output must be a terminal")
+		return 1
 	}
 	m, ok := vmArg(rest[0], stderr)
 	if !ok {
@@ -84,6 +110,11 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	name := m.Name
 	req := &proto.ExecRequest{Kind: proto.ExecRun, Argv: rest[1:], Dir: *dir, Env: env}
+	if *tty {
+		size := terminalSize(out)
+		req.Kind, req.Size = proto.ExecTTY, &size
+		req.Env = append(terminalEnv(os.Getenv("TERM"), os.Getenv("COLORTERM")), env...)
+	}
 	if err := req.Validate(); err != nil {
 		term.UIErr(stderr, term.ErrText(err))
 		return 2
@@ -103,7 +134,20 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	timeout := time.Duration(*secs) * time.Second
 	if !*asJSON {
-		code, timedOut, err := runExecSession(conn, stdin, limitStdout(guestOutput(stdout), *maxBytes), guestOutput(stderr), timeout)
+		var code int32
+		var timedOut bool
+		if *tty {
+			code, timedOut, err = runTerminalSession(conn, in, out, timeout)
+		} else {
+			so, se := guestOutput(stdout), guestOutput(stderr)
+			code, timedOut, err = runExecSession(conn, stdin, limitStdout(so, *maxBytes), se, timeout)
+			restoreTerminal(so)
+			restoreTerminal(se)
+		}
+		if errors.Is(err, errLeftTerminal) {
+			fmt.Fprintf(stderr, "Left the session in %s. Its programs are stopped.\n", name)
+			return 1
+		}
 		if err != nil {
 			term.UIErr(stderr, term.ErrText(err))
 			return 1
@@ -163,23 +207,32 @@ func guestOutput(w io.Writer) io.Writer {
 	return w
 }
 
-func checkExec(name, expected string, wait time.Duration, asJSON bool, stdout, stderr io.Writer) int {
+// checkExec asks the agent whether it takes commands, or with a size whether it
+// can also give one a terminal.
+func checkExec(name, expected string, wait time.Duration, size *proto.ExecSize, asJSON bool, stdout, stderr io.Writer) int {
 	if !helperipc.ValidImageName(name) {
 		term.UIErr(stderr, fmt.Sprintf("%q is not a VM name", name))
 		return 2
 	}
 	var err error
 	if wait == 0 {
-		var c net.Conn
-		c, err = dialExecInstance(app.DaemonSocket, name, &proto.ExecRequest{Kind: proto.ExecCheck}, expected)
-		if err == nil {
-			c.Close()
+		req := helperipc.Request{Op: helperipc.OpExec, Name: name, ExpectedInstance: expected, Exec: &proto.ExecRequest{Kind: proto.ExecCheck, Size: size}}
+		var resp *helperipc.Response
+		if resp, err = daemon.CallTimeout(app.DaemonSocket, req, 30*time.Second); err == nil && resp.Error != "" {
+			reason := execRefusalReason(resp)
+			if reason == "" {
+				reason = execWaitTimeout
+			}
+			err = &execWaitError{reason, errors.New(resp.Error)}
 		}
 	} else {
-		err = waitExec(name, expected, wait)
+		err = waitExecSize(name, expected, wait, size)
 	}
 	if err != nil {
 		term.UIErr(stderr, term.ErrText(err), execHint(err))
+		if asJSON {
+			writeJSONObject(stdout, stderr, map[string]any{"name": name, "ready": false, "reason": execWaitReason(err)})
+		}
 		return 1
 	}
 	if asJSON {
@@ -206,13 +259,45 @@ func execHint(err error) string {
 // dialExec asks the daemon for an exec session in the VM. When it returns
 // without error the connection carries exec frames.
 func dialExecInstance(socket, name string, req *proto.ExecRequest, expected string) (net.Conn, error) {
-	return app.DialStream(socket, helperipc.Request{Op: helperipc.OpExec, Name: name, Exec: req, ExpectedInstance: expected})
+	conn, err := app.DialStream(socket, helperipc.Request{Op: helperipc.OpExec, Name: name, Exec: req, ExpectedInstance: expected})
+	if lost := (*app.LostReplyError)(nil); errors.As(err, &lost) {
+		err = errors.New("exec in " + name + ": " + proto.LostExecReply("the service", req.Kind))
+	}
+	return conn, err
 }
 
 // runExecSession sends stdin to the command, copies its output, and returns its
 // exit status. A timeout closes the session, which makes the agent kill the
 // command.
 func runExecSession(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, timeout time.Duration) (code int32, timedOut bool, err error) {
+	go sendExecInput(conn, stdin)
+	return readExecSession(conn, stdout, stderr, timeout)
+}
+
+// sendExecInput sends stdin to the command, and its end.
+func sendExecInput(conn net.Conn, stdin io.Reader) {
+	frames := proto.ExecFrameWriter{W: conn}
+	if stdin == nil {
+		frames.WriteFrame(proto.ExecStdinEOF, nil)
+		return
+	}
+	buf := make([]byte, proto.MaxExecChunk)
+	for {
+		n, rerr := stdin.Read(buf)
+		if n > 0 {
+			if frames.WriteFrame(proto.ExecStdin, buf[:n]) != nil {
+				return
+			}
+		}
+		if rerr != nil {
+			frames.WriteFrame(proto.ExecStdinEOF, nil)
+			return
+		}
+	}
+}
+
+// readExecSession copies the output of the command until it ends.
+func readExecSession(conn net.Conn, stdout, stderr io.Writer, timeout time.Duration) (code int32, timedOut bool, err error) {
 	var mu sync.Mutex
 	done, expired := false, false
 	if timeout > 0 {
@@ -224,26 +309,6 @@ func runExecSession(conn net.Conn, stdin io.Reader, stdout, stderr io.Writer, ti
 		})
 		defer t.Stop()
 	}
-	go func() {
-		frames := proto.ExecFrameWriter{W: conn}
-		if stdin == nil {
-			frames.WriteFrame(proto.ExecStdinEOF, nil)
-			return
-		}
-		buf := make([]byte, proto.MaxExecChunk)
-		for {
-			n, rerr := stdin.Read(buf)
-			if n > 0 {
-				if frames.WriteFrame(proto.ExecStdin, buf[:n]) != nil {
-					return
-				}
-			}
-			if rerr != nil {
-				frames.WriteFrame(proto.ExecStdinEOF, nil)
-				return
-			}
-		}
-	}()
 	out := proto.ExecFrameReader{R: conn}
 	for {
 		ch, data, rerr := out.ReadFrame()
@@ -349,10 +414,31 @@ func execWaitReason(err error) string {
 	return execWaitTimeout
 }
 
-// waitExec never reads stdin. Bind every probe to the first observed boot,
+// execRefusalReason is why a check was refused, or "" when a later one can work.
+// A replaced or stopped boot comes first: it is not a refusal, and a policy
+// change would not help. An older agent does not learn the check by waiting.
+func execRefusalReason(resp *helperipc.Response) string {
+	switch {
+	case resp.ExecCode == proto.CodeInstanceChanged || resp.ExecCode == proto.CodeStopped:
+		return execWaitChanged
+	case resp.ExecCode == proto.CodeUnsupported:
+		return execWaitUnsupported
+	case resp.ExecCode == proto.CodeBadRequest || resp.ExecCode == proto.CodeDenied || strings.Contains(resp.Error, proto.MsgHostExecOff):
+		return execWaitOff
+	}
+	return ""
+}
+
+// waitExec waits until the VM takes commands.
+func waitExec(name, expected string, wait time.Duration) error {
+	return waitExecSize(name, expected, wait, nil)
+}
+
+// waitExecSize is waitExec, or with a size it waits until the VM can also give
+// a command a terminal. It never reads stdin. Bind every probe to the first observed boot,
 // and share one deadline between the inventory and all agent round trips.
 // The probe is the agent's own check, which runs no program in the guest.
-func waitExec(name, expected string, wait time.Duration) error {
+func waitExecSize(name, expected string, wait time.Duration, size *proto.ExecSize) error {
 	deadline := time.Now().Add(wait)
 	fail := func(reason string, err error) error { return &execWaitError{reason: reason, err: err} }
 	list, err := daemon.CallTimeout(app.DaemonSocket, helperipc.Request{Op: helperipc.OpList, SkipHealth: true}, wait)
@@ -369,7 +455,7 @@ func waitExec(name, expected string, wait time.Duration) error {
 	if v.NoAgent || v.ExecState == "disabled" || v.State == helperipc.StatePaused {
 		return fail(execWaitOff, fmt.Errorf("commands unavailable for %s. Check its guest agent, running state and network.host_exec", name))
 	}
-	req := helperipc.Request{Op: helperipc.OpExec, Name: name, ExpectedInstance: v.Instance, Exec: &proto.ExecRequest{Kind: proto.ExecCheck}}
+	req := helperipc.Request{Op: helperipc.OpExec, Name: name, ExpectedInstance: v.Instance, Exec: &proto.ExecRequest{Kind: proto.ExecCheck, Size: size}}
 	last := "no agent reply"
 	delay := 50 * time.Millisecond
 	for time.Until(deadline) > 0 {
@@ -381,16 +467,12 @@ func waitExec(name, expected string, wait time.Duration) error {
 			return nil
 		}
 		last = resp.Error
-		// A replaced or stopped boot is checked first: it is not a refusal,
-		// and a policy change would not help.
-		switch {
-		case resp.ExecCode == proto.CodeInstanceChanged || resp.ExecCode == proto.CodeStopped:
-			return fail(execWaitChanged, fmt.Errorf("%s. Inspect scuro logs -n 20 %s", last, name))
-		case resp.ExecCode == proto.CodeUnsupported:
-			// Waiting longer cannot teach an older agent the check.
-			return fail(execWaitUnsupported, errors.New(last))
-		case resp.ExecCode == proto.CodeBadRequest || resp.ExecCode == proto.CodeDenied || strings.Contains(last, proto.MsgHostExecOff):
-			return fail(execWaitOff, fmt.Errorf("%s. Inspect scuro logs -n 20 %s", last, name))
+		switch reason := execRefusalReason(resp); reason {
+		case "":
+		case execWaitUnsupported:
+			return fail(reason, errors.New(last))
+		default:
+			return fail(reason, fmt.Errorf("%s. Inspect scuro logs -n 20 %s", last, name))
 		}
 		time.Sleep(min(delay, time.Until(deadline)))
 		delay = min(delay*2, time.Second)

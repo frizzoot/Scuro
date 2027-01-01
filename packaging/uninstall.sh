@@ -224,6 +224,8 @@ if [ -f "$SSH_CONFIG" ] && grep -q '^# >>> scuro: ' "$SSH_CONFIG" 2>/dev/null; t
 fi
 DOCS=/usr/local/share/doc/scuro
 [ -e "$DOCS" ] && info "Remove $DOCS"
+SHARE=/usr/local/share/scuro
+[ -e "$SHARE" ] && info "Remove $SHARE (image recipes)"
 AA_BLOCK=0
 if [ -f "$AA_LOCAL" ] && grep -q '^# BEGIN scuro' "$AA_LOCAL" 2>/dev/null; then
   AA_BLOCK=1
@@ -335,9 +337,9 @@ fi
 # shellcheck disable=SC2086 # fixed paths without spaces
 sudo rm -f -- $PROGRAMS $COMPLETIONS "$MODULES_CONF" "$POLKIT_RULE"
 if [ "$PURGE" -eq 1 ]; then
-  sudo rm -rf -- "$LIBEXEC" "$DOCS"
+  sudo rm -rf -- "$LIBEXEC" "$DOCS" "$SHARE"
 else
-  sudo rm -rf -- "$DOCS"
+  sudo rm -rf -- "$DOCS" "$SHARE"
   if [ -e "$LIBEXEC" ]; then
     # shellcheck disable=SC2086 # fixed paths without spaces
     keep=$(for f in $KEPT_UNINSTALLER; do printf ' ! -path %s' "$f"; done)
@@ -347,7 +349,7 @@ else
       die "Could not remove the files in $LIBEXEC"
   fi
 fi
-ok "Programs, guides, shell completion and GPU hand-off files removed"
+ok "Programs, guides, image recipes, shell completion and GPU hand-off files removed"
 # shellcheck disable=SC2086
 sudo rm -rf -- $RUNTIME
 if [ "$AA_BLOCK" -eq 1 ]; then

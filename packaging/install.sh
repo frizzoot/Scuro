@@ -770,6 +770,20 @@ else
   ok "Guides installed in /usr/local/share/doc/scuro (scuro help guide)"
 fi
 
+# The image recipes, for scuro build outside a source folder.
+DEFAULTS=build/image-defaults.json
+[ "$PREBUILT" -eq 0 ] || DEFAULTS=images/defaults.json
+SHARE=/usr/local/share/scuro
+copy_recipes . "$DEFAULTS" "$TMP/recipes" || die "Could not prepare the image recipes"
+if diff -rq "$TMP/recipes" "$SHARE" >/dev/null 2>&1; then
+  ok "Image recipes up to date"
+else
+  sudo rm -rf "$SHARE"
+  sudo install -d -m 0755 "$SHARE"
+  sudo cp -R --preserve=mode "$TMP/recipes/." "$SHARE/" || die "Could not install the image recipes in $SHARE"
+  ok "Image recipes installed in $SHARE (scuro build -list)"
+fi
+
 # The custom kernel build script and its configuration, for `scuro kernel build`. Root-owned
 # copies, so what builds a guest kernel is what this install shipped.
 if [ -d /usr/local/libexec/scuro/kernel ] && diff -rq images/kernel /usr/local/libexec/scuro/kernel >/dev/null 2>&1; then

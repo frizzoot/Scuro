@@ -56,15 +56,21 @@ type execSpec struct {
 	env      []string
 	uid, gid int
 	machine  bool
+	size     *proto.ExecSize // of its terminal; nil: no terminal
 }
 
 // execProc is a started command.
 type execProc struct {
 	stdin          io.WriteCloser
-	stdout, stderr io.ReadCloser
-	wait           func() int32 // blocks until exit; 128+signal when killed
-	kill           func()       // kill the command and everything it started
+	stdout, stderr io.ReadCloser        // no stderr with a terminal
+	wait           func() int32         // blocks until exit; 128+signal when killed
+	kill           func()               // kill the command and everything it started
+	resize         func(proto.ExecSize) // nil without a terminal
 }
+
+// execProbe is how often an empty frame checks that the host is still there
+// while the command does not take its input. Nothing reads the connection then.
+var execProbe = 5 * time.Second // tests shorten it
 
 // spawnExec starts a command. Tests replace it; init_linux's version applies
 // the workload's restrictions.
@@ -109,9 +115,17 @@ func handleExec(c net.Conn, hdr proto.InboundHeader) {
 		reply(proto.CodeConnectFailed, err.Error())
 		return
 	}
+	outputs := map[byte]io.ReadCloser{proto.ExecStdout: p.stdout}
+	if p.stderr != nil {
+		outputs[proto.ExecStderr] = p.stderr
+	}
+	closeOutputs := func() {
+		for _, out := range outputs {
+			out.Close()
+		}
+	}
 	defer p.stdin.Close()
-	defer p.stdout.Close()
-	defer p.stderr.Close()
+	defer closeOutputs()
 	reply(proto.CodeOK, "")
 	c.SetDeadline(time.Time{})
 
@@ -122,7 +136,7 @@ func handleExec(c net.Conn, hdr proto.InboundHeader) {
 		defer wmu.Unlock()
 		return frames.WriteFrame(ch, b)
 	}
-	pumped := make(chan struct{}, 2)
+	pumped := make(chan struct{}, len(outputs))
 	pump := func(r io.Reader, ch byte) {
 		defer func() { pumped <- struct{}{} }()
 		buf := make([]byte, proto.MaxExecChunk)
@@ -137,8 +151,27 @@ func handleExec(c net.Conn, hdr proto.InboundHeader) {
 			}
 		}
 	}
-	go pump(p.stdout, proto.ExecStdout)
-	go pump(p.stderr, proto.ExecStderr)
+	for ch, out := range outputs {
+		go pump(out, ch)
+	}
+	var writing atomic.Bool
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		tick := time.NewTicker(execProbe)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ended:
+				return
+			case <-tick.C:
+				if writing.Load() && send(proto.ExecStdout, nil) != nil {
+					p.kill()
+					return
+				}
+			}
+		}
+	}()
 	go func() {
 		in := proto.ExecFrameReader{R: c}
 		for {
@@ -149,22 +182,27 @@ func handleExec(c net.Conn, hdr proto.InboundHeader) {
 			}
 			switch ch {
 			case proto.ExecStdin:
+				writing.Store(true)
 				p.stdin.Write(data)
+				writing.Store(false)
 			case proto.ExecStdinEOF:
 				p.stdin.Close()
+			case proto.ExecResize:
+				if size, err := proto.ParseExecSize(data); err == nil && p.resize != nil {
+					p.resize(size)
+				}
 			}
 		}
 	}()
 	code := p.wait()
 	timer := time.NewTimer(execDrain)
 	defer timer.Stop()
-	for i := 0; i < 2; i++ {
+	for left := len(outputs); left > 0; left-- {
 		select {
 		case <-pumped:
 		case <-timer.C:
-			p.stdout.Close()
-			p.stderr.Close()
-			i = 2
+			closeOutputs()
+			left = 0
 		}
 	}
 	p.stdin.Close()
@@ -192,6 +230,12 @@ func buildExecSpec(ec *execContext, req *proto.ExecRequest) (execSpec, error) {
 	env = append(env, ec.env...)
 	env = append(env, req.Env...)
 	spec := execSpec{dir: dir, env: env, uid: ec.uid, gid: ec.gid, machine: ec.machine}
+	if req.Kind == proto.ExecTTY {
+		spec.size = req.Size
+		if envValue(env, "LANG")+envValue(env, "LC_ALL")+envValue(env, "LC_CTYPE") == "" {
+			spec.env = append(spec.env, "LANG=C.UTF-8") // a terminal shows UTF-8
+		}
+	}
 	switch req.Kind {
 	case proto.ExecPut, proto.ExecGet:
 		verb := req.Kind

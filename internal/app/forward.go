@@ -125,6 +125,13 @@ func RunTool(stdout, stderr io.Writer, argv ...string) int {
 	return 0
 }
 
+// LostReplyError: the service got the request, and no reply arrived. The outcome of
+// the request is unknown.
+type LostReplyError struct{ Err error }
+
+func (e *LostReplyError) Error() string { return e.Err.Error() }
+func (e *LostReplyError) Unwrap() error { return e.Err }
+
 // DialStream sends req to the daemon and, if it accepts, returns the
 // connection: what follows on it is the stream the op sets up.
 func DialStream(socket string, req helperipc.Request) (net.Conn, error) {
@@ -146,6 +153,9 @@ func dialStream(socket string, req helperipc.Request) (net.Conn, *helperipc.Resp
 	var resp helperipc.Response
 	if err := daemon.ReadCLIResponse(c, &resp); err != nil {
 		c.Close()
+		if !errors.Is(err, daemon.ErrCLIUserDenied) {
+			err = &LostReplyError{err}
+		}
 		return nil, nil, err
 	}
 	if resp.Error != "" {

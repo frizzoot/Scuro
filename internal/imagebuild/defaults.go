@@ -14,7 +14,7 @@ import (
 )
 
 // DefaultsFile has the pinned defaults of the image builds, relative to the
-// folder that a package installs. A source checkout has them in mkosi.conf.
+// folder that Scuro installs. A source checkout has them in mkosi.conf.
 const DefaultsFile = "images/defaults.json"
 
 // Defaults are the values that a spec does not have to give.
@@ -26,8 +26,8 @@ type Defaults struct {
 	Packages        []string `json:"packages"`          // in every image
 }
 
-// ErrPreviewOnly is the answer to a build with the files of a package.
-var ErrPreviewOnly = errors.New("the installed package can show the plan of a build with -dry-run. To build the image, go to a Scuro source checkout or pass -root DIR")
+// ErrPreviewOnly is the answer to a build with the installed recipes.
+var ErrPreviewOnly = errors.New("the installed recipes can show the plan of a build with -dry-run. To build the image, go to a Scuro source checkout or pass -root DIR")
 
 // LoadDefaults reads the defaults of a source tree or of the installed files.
 func LoadDefaults(root string) (Defaults, error) {
@@ -93,13 +93,13 @@ func mkosiDefaults(conf string) Defaults {
 	return d
 }
 
-// HasPackageDefaults reports whether dir has the image files of a package.
+// HasPackageDefaults reports whether dir has the image files that Scuro installs.
 func HasPackageDefaults(dir string) bool {
 	st, err := os.Stat(filepath.Join(dir, DefaultsFile))
 	return err == nil && st.Mode().IsRegular()
 }
 
-// checkSource refuses work that needs more than the files of a package.
+// checkSource refuses work that needs more than the installed image files.
 func (b *Builder) checkSource() error {
 	if _, err := os.Stat(filepath.Join(b.Root, MkosiDir, "mkosi.conf")); err != nil {
 		if HasPackageDefaults(b.Root) {

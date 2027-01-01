@@ -14,10 +14,23 @@ func Ioctl(fd int, req uintptr, arg unsafe.Pointer) error {
 	return nil
 }
 
+// IsTerminal reports whether f is a terminal. /dev/null, for example, is not.
+func IsTerminal(f *os.File) bool {
+	var t syscall.Termios
+	return Ioctl(int(f.Fd()), syscall.TCGETS, unsafe.Pointer(&t)) == nil
+}
+
 // MakeRaw puts the terminal on fd into raw input mode: keys arrive one byte at
 // a time with no echo, no line editing, and no signal characters (Ctrl-C is
 // the byte 0x03). restore puts it back as it was.
-func MakeRaw(fd int) (restore func(), err error) {
+func MakeRaw(fd int) (restore func(), err error) { return makeRaw(fd, true) }
+
+// MakeTransparent is MakeRaw for a terminal that shows the output of another
+// terminal. That one has changed the line ends already, so this one must not
+// change them again: a full-screen program uses a line feed to go straight down.
+func MakeTransparent(fd int) (restore func(), err error) { return makeRaw(fd, false) }
+
+func makeRaw(fd int, lineEnds bool) (restore func(), err error) {
 	var old syscall.Termios
 	if err := Ioctl(fd, syscall.TCGETS, unsafe.Pointer(&old)); err != nil {
 		return nil, err
@@ -27,6 +40,9 @@ func MakeRaw(fd int) (restore func(), err error) {
 	t.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
 	t.Cflag &^= syscall.CSIZE | syscall.PARENB
 	t.Cflag |= syscall.CS8
+	if !lineEnds {
+		t.Oflag &^= syscall.OPOST
+	}
 	// Reads give up after a tenth of a second with nothing, so the reader can
 	// notice the dashboard has ended and stop, instead of staying blocked and
 	// swallowing the first key typed at the shell afterwards.

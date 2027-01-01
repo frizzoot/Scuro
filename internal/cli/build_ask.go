@@ -16,8 +16,15 @@ import (
 
 // askEnv is what the questions look at to offer real choices.
 type askEnv struct {
-	root         string // Scuro source tree
-	installedDir string // where built images are installed
+	root         string                    // Scuro source tree
+	installedDir string                    // where built images are installed
+	load         func(recipe string) error // fills in the spec from images/RECIPE
+}
+
+// savedSpec is the spec of images/RECIPE.
+type savedSpec struct {
+	*imagebuild.Spec
+	recipe string
 }
 
 type option struct{ label, detail string }
@@ -122,13 +129,13 @@ func describeSpec(root string, s *imagebuild.Spec) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func listSpecs(root string) []*imagebuild.Spec {
+func listSpecs(root string) []savedSpec {
 	paths, _ := filepath.Glob(filepath.Join(root, "images", "*", "spec.json"))
 	sort.Strings(paths)
-	var out []*imagebuild.Spec
+	var out []savedSpec
 	for _, p := range paths {
 		if s, err := imagebuild.LoadSpec(p); err == nil && s.Name != "" {
-			out = append(out, s)
+			out = append(out, savedSpec{s, filepath.Base(filepath.Dir(p))})
 		}
 	}
 	return out
@@ -226,7 +233,9 @@ func askSpec(p *prompter, s *imagebuild.Spec, env askEnv, review bool) error {
 			}
 			idx, _ := p.choose(opts, 0, "", nil)
 			if idx > 0 {
-				*s = *saved[idx-1]
+				if err := env.load(saved[idx-1].recipe); err != nil {
+					return err
+				}
 				fmt.Fprintf(p.out, "\nLoaded %s:\n%s\n\n", s.Name, describeSpec(env.root, s))
 				review = p.yesNo("Change anything?", false)
 				if !review {

@@ -97,7 +97,7 @@ opens an SSH session, and it removes the VM and its vault when you type `exit`.
 
 This procedure uses the `workbench` image and its offline policy to run tasks for a coding agent in a temporary VM. Choose which files to copy into the VM. Run the task, copy out the results you need, and remove the VM.
 
-On a package install, `scuro build` builds `workbench` inside an isolated builder VM (no source checkout or host `mkosi` required). First check that your local signing key is trusted for `workbench`:
+`scuro build` builds `workbench` inside an isolated builder VM. It needs no source checkout and no `mkosi` on the host. First check that your local signing key is trusted for `workbench`:
 
 ```sh
 scuro image key-status -name workbench
@@ -112,14 +112,12 @@ scuro image trust-local -scope workbench
 Then build `workbench` once with its offline policy:
 
 ```sh
-scuro build -y -policy-from /usr/share/scuro/images/workbench/policy.json workbench
+scuro build -y workbench
 ```
 
-In a Scuro source checkout (with the [image build tools](images.md#build-an-image) installed), run the build from the checkout root instead:
-
-```sh
-scuro build -y -policy-from images/workbench/policy.json workbench
-```
+In the folder of a Scuro source checkout, the same command builds with the
+[image build tools](images.md#build-an-image) of the host. Add `-backend builder` there to use the
+builder VM.
 
 The AI agent's whole job, as one command. `scuro try` starts a new VM from the `workbench`
 policy with a name of its own, copies `data.csv` in, runs the command, copies `result.txt` out

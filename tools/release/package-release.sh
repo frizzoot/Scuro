@@ -37,7 +37,7 @@ for key in "$kernel_pub" "$image_pub"; do
 done
 
 umask 022
-make bin/scuro bin/scuro-helper bin/scuro-agent
+make bin/scuro bin/scuro-helper bin/scuro-agent build/image-defaults.json
 stage=$(mktemp -d -- "$(dirname "$archive")/.scuro-release.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 root="$stage/scuro"
@@ -65,6 +65,7 @@ git ls-files -z -- docs SECURITY.md skills/scuro \
   images/mkosi images/base images/debian images/workbench > "$stage/builder-files"
 tar --null -T "$stage/builder-files" -cf "$stage/builder.tar"
 tar -C "$root" -xf "$stage/builder.tar"
+install -m 0644 build/image-defaults.json "$root/images/defaults.json"
 install -m 0644 "$cpu" "$root/release/cpu.tar"
 for name in manifest.json manifest.sig vmlinuz root.raw; do
   install -m 0644 "$debian/$name" "$root/release/debian/$name"

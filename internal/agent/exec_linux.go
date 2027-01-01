@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"scuro/internal/proto"
 )
 
 // spawnProcess starts spec as the workload's user with the workload's
@@ -17,34 +19,46 @@ func spawnProcess(s execSpec) (*execProc, error) {
 	if s.machine && os.Geteuid() != 0 {
 		return nil, fmt.Errorf("machine commands require the guest agent's root identity")
 	}
-	inR, inW, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	outR, outW, err := os.Pipe()
-	if err != nil {
-		inR.Close()
-		inW.Close()
-		return nil, err
-	}
-	errR, errW, err := os.Pipe()
-	if err != nil {
-		inR.Close()
-		inW.Close()
-		outR.Close()
-		outW.Close()
-		return nil, err
-	}
-	closeAll := func() {
-		for _, f := range []*os.File{inR, inW, outR, outW, errR, errW} {
+	// The agent keeps one end of the input and the output, the command gets the other.
+	var p execProc
+	var theirs [3]*os.File
+	var opened []*os.File
+	closeFiles := func(files []*os.File) {
+		for _, f := range files {
 			f.Close()
 		}
 	}
+	if s.size != nil {
+		master, slave, err := openTerminal(*s.size, s.uid)
+		if err != nil {
+			return nil, err
+		}
+		opened = []*os.File{slave, master}
+		theirs = [3]*os.File{slave, slave, slave}
+		p.stdin, p.stdout = terminalInput{master}, master
+		p.resize = func(size proto.ExecSize) { resizeTerminal(master, size) }
+	} else {
+		var ours [3]*os.File
+		for i := range ours {
+			r, w, err := os.Pipe()
+			if err != nil {
+				closeFiles(opened)
+				return nil, err
+			}
+			opened = append(opened, r, w)
+			theirs[i], ours[i] = w, r
+			if i == 0 {
+				theirs[i], ours[i] = r, w
+			}
+		}
+		p.stdin, p.stdout, p.stderr = ours[0], ours[1], ours[2]
+	}
 	cmd := &exec.Cmd{
 		Path: s.argv[0], Args: s.argv, Env: s.env, Dir: s.dir,
-		Stdin: inR, Stdout: outW, Stderr: errW,
+		Stdin: theirs[0], Stdout: theirs[1], Stderr: theirs[2],
 		SysProcAttr: &syscall.SysProcAttr{
 			Setsid:     true,
+			Setctty:    s.size != nil,
 			Credential: &syscall.Credential{Uid: uint32(s.uid), Gid: uint32(s.gid), Groups: []uint32{}},
 		},
 	}
@@ -57,35 +71,32 @@ func spawnProcess(s execSpec) (*execProc, error) {
 	}
 	done, err := startChild(cmd, start)
 	if err != nil {
-		closeAll()
+		closeFiles(opened)
 		return nil, err
 	}
-	inR.Close()
-	outW.Close()
-	errW.Close()
+	closeFiles(theirs[:])
 	pid := cmd.Process.Pid
-	kill := func() { syscall.Kill(-pid, syscall.SIGKILL) }
+	p.kill = func() { syscall.Kill(-pid, syscall.SIGKILL) }
+	if s.size != nil {
+		p.kill = func() { killSession(pid) }
+	}
 	if !s.machine {
 		if _, err := confirmHardened(pid); err != nil {
-			kill()
+			p.kill()
 			<-done
-			inW.Close()
-			outR.Close()
-			errR.Close()
+			closeFiles(opened)
 			return nil, fmt.Errorf("command not started: %w", err)
 		}
 	}
-	return &execProc{
-		stdin: inW, stdout: outR, stderr: errR, kill: kill,
-		wait: func() int32 {
-			st := <-done
-			switch {
-			case st.Exited():
-				return int32(st.ExitStatus())
-			case st.Signaled():
-				return 128 + int32(st.Signal())
-			}
-			return -1
-		},
-	}, nil
+	p.wait = func() int32 {
+		st := <-done
+		switch {
+		case st.Exited():
+			return int32(st.ExitStatus())
+		case st.Signaled():
+			return 128 + int32(st.Signal())
+		}
+		return -1
+	}
+	return &p, nil
 }

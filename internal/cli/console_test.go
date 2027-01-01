@@ -68,7 +68,7 @@ func TestStreamConsole(t *testing.T) {
 	a, b := net.Pipe() // a: our end; b: the daemon's end
 	inR, inW := io.Pipe()
 	var out syncBuf
-	res := make(chan bool, 1)
+	res := make(chan error, 1)
 	go func() { res <- streamConsole(a, inR, &out) }()
 
 	got := make(chan string, 1)
@@ -88,8 +88,8 @@ func TestStreamConsole(t *testing.T) {
 	}
 	inW.Write([]byte("\x1dq"))
 	select {
-	case left := <-res:
-		if !left {
+	case err := <-res:
+		if err != errLeftTerminal {
 			t.Error("leaving was reported as the guest ending")
 		}
 	case <-time.After(2 * time.Second):
@@ -106,12 +106,12 @@ func TestStreamConsoleGuestEnds(t *testing.T) {
 	inR, inW := io.Pipe()
 	defer inW.Close()
 	var out syncBuf
-	res := make(chan bool, 1)
+	res := make(chan error, 1)
 	go func() { res <- streamConsole(a, inR, &out) }()
 	go func() { b.Write([]byte("bye\r\n")); b.Close() }()
 	select {
-	case left := <-res:
-		if left {
+	case err := <-res:
+		if err != nil {
 			t.Error("the guest ending was reported as the user leaving")
 		}
 	case <-time.After(2 * time.Second):
@@ -119,6 +119,39 @@ func TestStreamConsoleGuestEnds(t *testing.T) {
 	}
 	if out.String() != "bye\r\n" {
 		t.Errorf("output %q", out.String())
+	}
+}
+
+// A guest that reads nothing does not keep the user in the console. What the user
+// typed before the keys to leave still arrives when the guest takes it.
+func TestStreamConsoleLeavesABlockedGuest(t *testing.T) {
+	for _, reads := range []bool{true, false} {
+		a, b := net.Pipe()
+		defer b.Close()
+		inR, inW := io.Pipe()
+		res, got := make(chan error, 1), make(chan string, 1)
+		go func() { res <- streamConsole(a, inR, io.Discard) }()
+		if reads {
+			go func() {
+				all, _ := io.ReadAll(b)
+				got <- string(all)
+			}()
+		}
+		const typed = "poweroff\r"
+		go inW.Write([]byte(typed + "~~."))
+		select {
+		case err := <-res:
+			if err != errLeftTerminal {
+				t.Error("leaving was reported as the guest ending")
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the keys to leave did nothing")
+		}
+		if reads {
+			if s := <-got; s != typed {
+				t.Errorf("the guest got %q, want %q", s, typed)
+			}
+		}
 	}
 }
 

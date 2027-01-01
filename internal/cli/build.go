@@ -47,12 +47,12 @@ no spec in a terminal and it asks for what is missing.
                    (also SCURO_UNPINNED=1)
   -i               ask every question, with the current answers as defaults
   -y               ask nothing: use the spec and the defaults. Keeps an existing policy for the
-                   image, otherwise writes a default one (4 cores, 8 GiB and the detected GPU
-                   with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
-                   debian uses its shipped policy: Debian sources, SSH, encrypted vault.
+                   image. Otherwise base, debian and workbench get the policy that Scuro has for
+                   them, and another image gets a default one (4 cores, 8 GiB and the detected
+                   GPU with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
   -save            write the answers to images/NAME/spec.json
   -dry-run         check the inputs and show what would be built. Outside a source checkout
-                   this uses the recipes and pinned versions of the installed package
+                   this uses the recipes and pinned versions installed with Scuro
   -json            print a JSON object with -dry-run or -list
   -list            list the recipes available for preview
   -root DIR        Scuro source or extracted release tree (default: found from the current directory)
@@ -214,8 +214,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	root, err := findSourceRoot(*rootDir)
-	// Outside a source tree, the files of an installed package let portable
-	// recipes preview and build with the isolated builder VM.
+	// Outside a source tree, the recipes that were installed with Scuro let
+	// portable recipes preview and build with the isolated builder VM.
 	packaged := err != nil && *rootDir == "" && imagebuild.HasPackageDefaults(packageDir)
 	if packaged {
 		if *backend == "mkosi" {
@@ -246,64 +246,84 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if _, err := os.Stat(cand); err == nil {
 			path = cand
 		} else if packaged {
-			return fmt.Errorf("the installed package has no recipe for the image %s. It has these: %s. For an image of your own, use -name or -spec", positional[0], strings.Join(specNames(root), ", "))
+			return fmt.Errorf("this installation has no recipe for the image %s. It has these: %s. For an image of your own, use -name or -spec", positional[0], strings.Join(specNames(root), ", "))
 		} else if !set["name"] {
 			*name, set["name"] = positional[0], true
 		}
 	}
-	if path != "" {
-		if spec, err = imagebuild.LoadSpec(path); err != nil {
-			return err
+	// load reads the spec file, if there is one. Flags override it.
+	load := func() error {
+		if path != "" {
+			loaded, err := imagebuild.LoadSpec(path)
+			if err != nil {
+				return err
+			}
+			*spec = *loaded
 		}
-	}
-	// Flags override.
-	if set["name"] {
-		spec.Name = *name
-	}
-	if set["kernel"] {
-		spec.Kernel = *kernel
-	}
-	if set["release"] {
-		spec.Release = *release
-	}
-	if set["snapshot"] {
-		spec.Snapshot = *snapshot
-	}
-	if set["nvidia"] {
-		spec.NVIDIA = *nvidia
-	}
-	if set["workload"] {
-		spec.Workload = *workload
-	}
-	if set["login"] {
-		spec.LoginHome = *login
-	}
-	spec.Packages = append(spec.Packages, pkgs...)
-	spec.Repos = append(spec.Repos, repos...)
-	spec.Trees = append(spec.Trees, trees...)
-	for _, f := range files {
-		ff, err := parseFileFlag(f)
-		if err != nil {
-			return err
+		if set["name"] {
+			spec.Name = *name
 		}
-		spec.Files = append(spec.Files, ff)
+		if set["kernel"] {
+			spec.Kernel = *kernel
+		}
+		if set["release"] {
+			spec.Release = *release
+		}
+		if set["snapshot"] {
+			spec.Snapshot = *snapshot
+		}
+		if set["nvidia"] {
+			spec.NVIDIA = *nvidia
+		}
+		if set["workload"] {
+			spec.Workload = *workload
+		}
+		if set["login"] {
+			spec.LoginHome = *login
+		}
+		spec.Packages = append(spec.Packages, pkgs...)
+		spec.Repos = append(spec.Repos, repos...)
+		spec.Trees = append(spec.Trees, trees...)
+		for _, f := range files {
+			ff, err := parseFileFlag(f)
+			if err != nil {
+				return err
+			}
+			spec.Files = append(spec.Files, ff)
+		}
+		return nil
+	}
+	if err := load(); err != nil {
+		return err
 	}
 
 	useBuilder := *backend == "builder" || (packaged && !*dryRun)
 	interactive := !useBuilder && !packaged && !*asJSON && !*yes && isTerminal(stdin)
 	missing := spec.Name == "" || spec.Kernel == ""
-	asked := false
+	asked, changed, otherKernel := false, false, ""
+	given, saved := *spec, path != "" // before the answers
 	// One reader for all questions: a second one would lose input the first buffered.
 	pr := &prompter{in: bufio.NewReader(stdin), out: stdout}
 	if interactive && (*ask || missing) {
-		env := askEnv{root: root, installedDir: app.DefaultImagesDir}
+		env := askEnv{root: root, installedDir: app.DefaultImagesDir, load: func(recipe string) error {
+			// As if the recipe was among the arguments.
+			path = filepath.Join(root, "images", recipe, "spec.json")
+			originalArgs = append([]string{recipe}, originalArgs...)
+			err := load()
+			given = *spec
+			return err
+		}}
 		if err := askSpec(pr, spec, env, *ask); err != nil {
 			return err
 		}
-		asked = true
+		asked, changed = true, !sameImage(given, *spec)
 	}
 	if !useBuilder && !(packaged && !set["kernel"] && (spec.Kernel == "" || spec.Kernel == "cpu")) {
+		usual := chooseBuildKernel(given.Kernel, spec.NVIDIA, "", false)
 		spec.Kernel = chooseBuildKernel(spec.Kernel, spec.NVIDIA, os.Getenv("SCURO_KERNEL"), set["kernel"] || asked)
+		if !set["kernel"] && spec.Kernel != usual {
+			otherKernel = spec.Kernel // from an answer or the environment
+		}
 	}
 	if *backend == "mkosi" && spec.System != nil {
 		return errors.New("-backend mkosi does not build Debian machine images")
@@ -352,94 +372,44 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return nil
 	}
 
-	var ans policyAnswers
-	var pol *policy.Policy
-	var reusePolicy string
+	plan := policyPlan{action: policyNone}
 	if !*noPolicy {
-		flagged := *policyFrom != "" || *vcpus > 0 || *memory > 0 || *scratch > 0 ||
-			*plainScratch || *noTPM || *requireTPM || len(gpuDev)+len(*gpuCard)+len(read)+len(full)+len(routes)+len(listens)+len(volumes) > 0
-		debian := spec.System != nil && spec.Name == "debian" &&
-			path == filepath.Join(root, "images", "debian", "spec.json") && !*ask
+		flags := policyFlags{
+			from: *policyFrom, vcpus: *vcpus, memory: *memory, scratch: *scratch,
+			plainScratch: *plainScratch, noTPM: *noTPM, requireTPM: *requireTPM, gpuCard: *gpuCard, gpuDevices: gpuDev,
+			read: read, full: full, routes: routes, listens: listens, volumes: volumes,
+		}
+		shipped := shippedPolicy(root, path, spec)
 		existing, _ := app.FindPolicy(spec.Name, app.PolicyDirs())
 		switch {
-		case (*asJSON || *yes || debian) && !flagged && existing != "":
-			reusePolicy = existing
-			if !*asJSON {
-				term.UINote(stdout, "policy: using the existing %s", existing)
-			}
-		case flagged, *yes, debian:
-			ans.active = true
-			template := *policyFrom
-			if template == "" && debian {
-				template = filepath.Join(root, "images", "debian", "policy.json")
-			}
-			if template != "" {
-				p, err := loadPolicyArg(template)
-				if err != nil {
-					return err
-				}
-				ans = answersFromPolicy(p)
-			}
-			if *vcpus > 0 {
-				ans.VCPUs = *vcpus
-			}
-			if *memory > 0 {
-				ans.Memory = *memory
-			}
-			if *scratch > 0 {
-				ans.Scratch = *scratch
-			}
-			if *plainScratch {
-				ans.ScratchEncryption = policy.ScratchEncryptOff
-			}
-			if *noTPM && *requireTPM {
-				return errors.New("-insecure-no-tpm and -require-tpm contradict each other")
-			}
-			if *noTPM {
-				ans.TPM = policy.TPMOff
-			}
-			if *requireTPM {
-				ans.TPM = policy.TPMRequired
-			}
-			switch {
-			case set["gpu-card"]:
-				ans.GPUCard, ans.GPU = *gpuCard, nil
-			case set["gpu-device"]:
-				ans.GPUCard, ans.GPU = "", gpuDev
-			}
-			ans.Read = append(ans.Read, read...)
-			ans.Full = append(ans.Full, full...)
-			ans.Routes = append(ans.Routes, routes...)
-			ans.Listen = append(ans.Listen, listens...)
-			ans.Volumes = append(ans.Volumes, volumes...)
-			if spec.NVIDIA != "" && len(ans.GPU) == 0 && ans.GPUCard == "" {
-				if len(detectGPU(gpu.Sysfs("/sys"), "/sys")) == 0 {
-					return errors.New("the image needs a GPU, and this host has no supported one. " + gpu.Needs + ". For a policy of another host, pass -gpu-card ADDR")
-				}
-				ans.GPUCard = policy.GPUCardAuto
-			}
-			ans.setDefaults(spec.NVIDIA != "")
-		case interactive:
-			if existing != "" && !*ask {
-				term.UINote(stdout, "policy: using the existing %s", existing)
-			} else {
-				templates := knownPolicies(root)
-				known := installedImages(app.DefaultImagesDir)
-				for _, template := range templates {
-					known = append(known, template.name)
-				}
-				ans = askPolicy(pr, spec.Name, spec, root, templates, detectGPU(gpu.Sysfs("/sys"), "/sys"), known)
-				asked = true
-			}
-		}
-		if ans.active {
-			var err error
-			if pol, err = makePolicy(spec.Name, ans); err != nil {
+		case !flags.any() && existing != "" && !(interactive && *ask):
+			plan = policyPlan{action: policyReuse, path: existing}
+		case flags.any(), *yes, shipped != "" && spec.System != nil && !(interactive && *ask):
+			if plan, err = writtenPolicy(spec, flags, shipped); err != nil {
 				return err
 			}
+		case interactive:
+			templates := knownPolicies(root)
+			known := installedImages(app.DefaultImagesDir)
+			for _, template := range templates {
+				known = append(known, template.name)
+			}
+			ans := askPolicy(pr, spec.Name, spec, root, shipped, templates, detectGPU(gpu.Sysfs("/sys"), "/sys"), known)
+			asked = true
+			if ans.active {
+				if plan, err = policyOfAnswers(spec.Name, ans); err != nil {
+					return err
+				}
+				plan.asked = true
+			}
+		case shipped != "":
+			// This build writes none, but -y would.
+			if plan, err = writtenPolicy(spec, flags, shipped); err != nil {
+				return err
+			}
+			plan.action, plan.path = policyTemplate, shipped
 		}
 	}
-	polPath := filepath.Join(policyWriteDir(), spec.Name+".json")
 
 	resolved := portable
 	if resolved == nil {
@@ -449,7 +419,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 	}
 	if *asJSON {
-		preview, err := makeBuildPreview(b, resolved, *keyPath, packaged, builderReason, pol, polPath, reusePolicy, *noPolicy)
+		preview, err := makeBuildPreview(b, resolved, *keyPath, packaged, builderReason, plan)
 		if err != nil {
 			return err
 		}
@@ -466,39 +436,32 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			term.UIWarn(stdout, "%s", portable.KernelProblem)
 		}
 	}
-	var polFlags []string
-	if pol != nil {
-		fmt.Fprintf(stdout, "\nPolicy, written to %s after the build:\n%s\n", polPath, describePolicy(pol))
-		polFlags = equivalentPolicyFlags(ans)
-	} else if !*noPolicy {
-		fmt.Fprintf(stdout, "\nPolicy: none. No policy is written. A new VM needs a policy (scuro help guide policy).\n")
-	}
-	if set["backend"] {
-		polFlags = append(polFlags, "-backend "+*backend)
-	} else if portable != nil && !packaged {
-		polFlags = append(polFlags, "-backend builder")
-	}
-	if set["compress"] {
-		polFlags = append(polFlags, "-compress "+*compress)
-	}
-	command := equivalentCommand(spec, polFlags)
-	if spec.System != nil {
-		// System settings are spec-only. Keep the original spec selection and
-		// policy arguments instead of printing a different image as flags.
-		command = "scuro build"
-		if !*yes {
-			command += " -y"
-		}
-		for _, arg := range originalArgs {
-			// -dry-run in any spelling, -dry-run=true too, is left out.
-			if name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); !strings.HasPrefix(arg, "-") || (name != "dry-run" && name != "json") {
-				command += " " + shellQuote(arg)
-			}
+	switch plan.action {
+	case policyWrite:
+		fmt.Fprintf(stdout, "\nPolicy, written to %s after the build:\n%s\n", plan.path, describePolicy(plan.policy))
+	case policyReuse:
+		fmt.Fprintf(stdout, "\nPolicy: the existing %s\n", plan.path)
+	default:
+		if !*noPolicy {
+			fmt.Fprintf(stdout, "\nPolicy: none. No policy is written. A new VM needs a policy (scuro help guide policy).\n")
 		}
 	}
-	fmt.Fprintf(stdout, "\nTo repeat it without questions:\n  %s\n\n", command)
+	again := repeatedBuild{
+		fs: fs, args: originalArgs, spec: spec, kernel: otherKernel, unpinned: b.Unpinned, plan: plan,
+		shipped: shippedPolicy(root, path, spec) != "", changed: changed,
+	}
+	if changed && spec.System != nil {
+		// These settings have no flags.
+		fmt.Fprintf(stdout, "\nTo repeat it without questions, save these answers with -save. Then build the image by its name.\n\n")
+	} else {
+		command, needsFile := again.command()
+		fmt.Fprintf(stdout, "\nTo repeat it without questions:\n  %s\n\n", command)
+		if needsFile && *dryRun {
+			term.UINote(stdout, "This command needs the policy file, which only a build writes")
+		}
+	}
 
-	if *save || (asked && path == "" && interactive && !packaged) {
+	if *save || (asked && !saved && interactive && !packaged) {
 		dest := filepath.Join(root, "images", spec.Name, "spec.json")
 		doSave := *save
 		if !doSave {
@@ -541,10 +504,10 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
-	if pol == nil {
+	if plan.action != policyWrite {
 		return nil
 	}
-	return writePolicy(pr, interactive, polPath, pol, stdout, stderr)
+	return writePolicy(pr, interactive, plan.path, plan.policy, stdout, stderr)
 }
 
 // newImageBuilder builds images in root, signs them with the key at keyPath and
@@ -646,8 +609,8 @@ func requiredTools(s *imagebuild.Spec, prebuilt bool) []string {
 	return t
 }
 
-// packageDir is where a package installs its files. Tests change it.
-var packageDir = app.PackageDir
+// packageDir is where this installation keeps the recipes. Tests change it.
+var packageDir = app.ShareDir()
 
 // findSourceRoot finds a source or release tree: -root, else the nearest parent of
 // the current directory that holds images/mkosi/mkosi.conf.
@@ -708,45 +671,6 @@ func relTo(root, p string) string {
 		return r
 	}
 	return p
-}
-
-// equivalentCommand is the flags-only form of a spec, so an interactive build
-// can be repeated in a script.
-func equivalentCommand(s *imagebuild.Spec, extra []string) string {
-	c := []string{"scuro build", "-name " + s.Name, "-kernel " + s.Kernel}
-	if s.Release != "" {
-		c = append(c, "-release "+s.Release)
-	}
-	if s.Snapshot != "" {
-		c = append(c, "-snapshot "+s.Snapshot)
-	}
-	for _, r := range s.Repos {
-		c = append(c, "-repo "+r)
-	}
-	for _, p := range s.Packages {
-		c = append(c, "-package "+p)
-	}
-	if s.NVIDIA != "" {
-		c = append(c, "-nvidia "+s.NVIDIA)
-	}
-	if s.Workload != "" {
-		c = append(c, "-workload "+s.Workload)
-	}
-	for _, f := range s.Files {
-		x := "-file " + f.Src + ":" + f.Dest
-		if f.SHA256 != "" {
-			x += ":" + f.SHA256
-		}
-		c = append(c, x)
-	}
-	for _, t := range s.Trees {
-		c = append(c, "-tree "+t)
-	}
-	if s.LoginHome != "" {
-		c = append(c, "-login "+s.LoginHome)
-	}
-	c = append(c, extra...)
-	return strings.Join(c, " \\\n    ")
 }
 
 // saveSpec writes a spec, using ~/ for paths under the home directory so the

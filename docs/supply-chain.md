@@ -89,8 +89,9 @@ To add an inventory to an image that has none, rebuild it.
 | `qemu-img` | Importing qcow2, vmdk, vhdx and vdi disks | Optional |
 | OVMF firmware | Importing UEFI VMs | Optional. `scuro doctor` reports whether the host has it. |
 
-Packages install programs in `/usr/bin` and `/usr/libexec/scuro`. Source installs
-use `/usr/local/bin` and `/usr/local/libexec/scuro`. Both use a `scuro` system user,
+Packages install programs in `/usr/bin` and `/usr/libexec/scuro`, and shared files in
+`/usr/share/scuro`. Source installs use `/usr/local/bin`, `/usr/local/libexec/scuro` and
+`/usr/local/share/scuro`. Both use a `scuro` system user,
 `/etc/scuro`, `/var/lib/scuro`, `/var/lib/scuro-daemon`, `/var/log/scuro` and `/run/scuro*`.
 
 Building native images from source requires `go`, `make`, `mkfs.erofs`,

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -409,5 +410,28 @@ func TestExecStdoutBudget(t *testing.T) {
 		if code != tc.code || out.String() != tc.output || code == 1 && !strings.Contains(diag.String(), "-max-bytes") {
 			t.Errorf("%v: %d %q %q", tc.args, code, out.String(), diag.String())
 		}
+	}
+}
+
+// A request without a reply can have started its command, so Scuro does not say that
+// nothing ran, and does not send the request again in another way.
+func TestLostServiceReply(t *testing.T) {
+	var requests atomic.Int32
+	vaultCLIBackend(t, func(net.Conn, helperipc.Request) { requests.Add(1) })
+	var out, errs bytes.Buffer
+	if rc := execInstance(context.Background(), []string{"-no-stdin", "job", "--", "x"}, nil, &out, &errs, ""); rc == 0 ||
+		!strings.Contains(errs.String(), "lost contact with the service before it could confirm whether the command started") {
+		t.Errorf("exec: %d %s%s", rc, &out, &errs)
+	}
+	errs.Reset()
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rc := cpCmd([]string{file, "job:/scratch/file"}, &out, &errs); rc == 0 || !strings.Contains(errs.String(), "whether the copy started") {
+		t.Errorf("cp: %d %s%s", rc, &out, &errs)
+	}
+	if n := requests.Load(); n != 2 {
+		t.Errorf("%d requests for two commands", n)
 	}
 }
