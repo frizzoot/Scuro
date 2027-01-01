@@ -55,6 +55,12 @@
 - Shell completion knows `scuro kernel build -install`, `scuro agent remove -dry-run` and
   `scuro help -all`.
 
+- The new guide [Compatibility and support](docs/compatibility.md) says what stays the same from
+  the first beta version, how something is removed, and what is supported or experimental.
+
+- Shell completion knows `scuro kernel build -install`, `scuro agent remove -dry-run` and
+  `scuro help -all`.
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and
