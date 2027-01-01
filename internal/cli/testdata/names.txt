@@ -1,0 +1,572 @@
+mcp scuro_copy_in (changes something)
+mcp scuro_copy_in dest
+mcp scuro_copy_in name
+mcp scuro_copy_in source
+mcp scuro_copy_out (changes something)
+mcp scuro_copy_out name
+mcp scuro_copy_out source
+mcp scuro_doctor (only reads)
+mcp scuro_exec (changes something)
+mcp scuro_exec command
+mcp scuro_exec dir
+mcp scuro_exec name
+mcp scuro_exec stdin
+mcp scuro_exec timeout_seconds
+mcp scuro_firewall (only reads)
+mcp scuro_kernels (only reads)
+mcp scuro_list_images (only reads)
+mcp scuro_list_vms (only reads)
+mcp scuro_peers (only reads)
+mcp scuro_policy_check (only reads)
+mcp scuro_policy_check policy
+mcp scuro_policy_show (only reads)
+mcp scuro_policy_show policy
+mcp scuro_remove (changes something)
+mcp scuro_remove name
+mcp scuro_report (only reads)
+mcp scuro_start (changes something)
+mcp scuro_start image
+mcp scuro_start policy
+mcp scuro_stop (changes something)
+mcp scuro_stop name
+mcp scuro_vm_info (only reads)
+mcp scuro_vm_info name
+scuro agent
+scuro agent install
+scuro agent install -agent
+scuro agent install -config
+scuro agent install -dry-run
+scuro agent install -init
+scuro agent install -key
+scuro agent install -policy
+scuro agent install -root
+scuro agent install -stage
+scuro agent install -y
+scuro agent remove
+scuro agent remove -dry-run
+scuro agent remove -key
+scuro agent remove -policy
+scuro agent remove -root
+scuro agent remove -stage
+scuro agent remove -y
+scuro agent status
+scuro agent status -root
+scuro attest
+scuro attest -json
+scuro attest -quote-only
+scuro build
+scuro build -allow-full
+scuro build -allow-read
+scuro build -backend
+scuro build -compress
+scuro build -download-only
+scuro build -dry-run
+scuro build -file
+scuro build -gpu-card
+scuro build -gpu-device
+scuro build -i
+scuro build -insecure-no-tpm
+scuro build -insecure-plain-scratch
+scuro build -json
+scuro build -kernel
+scuro build -key
+scuro build -list
+scuro build -listen
+scuro build -login
+scuro build -memory
+scuro build -name
+scuro build -no-install
+scuro build -no-policy
+scuro build -nvidia
+scuro build -package
+scuro build -policy-from
+scuro build -release
+scuro build -repo
+scuro build -require-tpm
+scuro build -root
+scuro build -route
+scuro build -save
+scuro build -scratch
+scuro build -snapshot
+scuro build -spec
+scuro build -tree
+scuro build -unpinned
+scuro build -vcpus
+scuro build -volume
+scuro build -workload
+scuro build -y
+scuro clone
+scuro clone -base
+scuro clone -definition
+scuro clone -dry-run
+scuro clone -hostname
+scuro clone -image
+scuro clone -json
+scuro clone -project
+scuro clone -start
+scuro completion
+scuro console
+scuro console -raw
+scuro control
+scuro control network
+scuro control network block
+scuro control network block -all
+scuro control network block -json
+scuro control network block -y
+scuro control network restore
+scuro control network restore -all
+scuro control network restore -json
+scuro control network restore -y
+scuro control status
+scuro control status -all
+scuro control status -json
+scuro control vms
+scuro control vms pause
+scuro control vms pause -all
+scuro control vms pause -json
+scuro control vms pause -y
+scuro control vms resume
+scuro control vms resume -all
+scuro control vms resume -json
+scuro control vms resume -y
+scuro cp
+scuro cp -i
+scuro cp -instance
+scuro cp -json
+scuro cp -max-mib
+scuro cp -port
+scuro cp -r
+scuro cp -stdin-cancel
+scuro cp -transport
+scuro cp -v
+scuro create
+scuro create -connect
+scuro create -dry-run
+scuro create -forget-on-stop
+scuro create -from
+scuro create -hostname
+scuro create -image
+scuro create -json
+scuro create -project
+scuro create -reuse-disk
+scuro create -reuse-vault
+scuro create -start
+scuro dashboard
+scuro dashboard -interval
+scuro dashboard -read-only
+scuro disk
+scuro disk ls
+scuro disk ls -json
+scuro disk rm
+scuro disk rm -id
+scuro disk rm -y
+scuro disk rm -yes
+scuro doctor
+scuro doctor -json
+scuro doctor -peers
+scuro exec
+scuro exec -check
+scuro exec -dir
+scuro exec -env
+scuro exec -instance
+scuro exec -json
+scuro exec -max-bytes
+scuro exec -no-stdin
+scuro exec -t
+scuro exec -tty
+scuro exec -wait
+scuro firewall
+scuro firewall -allow-host-ports
+scuro firewall -allow-internal
+scuro firewall -peers-dir
+scuro firewall -resolv-conf
+scuro firewall -router-uid
+scuro firewall -saved
+scuro firewall -settings-out
+scuro firewall -vm-uids
+scuro firewall allow-host-port
+scuro firewall allow-internal
+scuro firewall deny-host-port
+scuro firewall deny-internal
+scuro firewall ls
+scuro firewall ls -json
+scuro forward
+scuro forward -d
+scuro forward -key-file
+scuro forward -listen
+scuro forward -raw
+scuro forward -stdio
+scuro forward check
+scuro forward check -json
+scuro forward ls
+scuro forward ls -json
+scuro forward stop
+scuro gpu
+scuro gpu give
+scuro gpu keep
+scuro gpu ls
+scuro gpu preflight
+scuro gpu reserve
+scuro gpu reserve -y
+scuro gpu setup
+scuro gpu setup -driver
+scuro gpu setup -keep-kernel
+scuro gpu setup -rebuild-kernel
+scuro gpu setup -y
+scuro gpu take
+scuro gpu take -y
+scuro gpu unreserve
+scuro help
+scuro help -all
+scuro image
+scuro image check
+scuro image check -export-key
+scuro image check -json
+scuro image key-status
+scuro image key-status -json
+scuro image key-status -name
+scuro image keygen
+scuro image keygen -dir
+scuro image ls
+scuro image ls -json
+scuro image prune
+scuro image prune -dry-run
+scuro image prune -json
+scuro image prune -y
+scuro image prune -yes
+scuro image pull
+scuro image reconcile
+scuro image reconcile -json
+scuro image reconcile -y
+scuro image recover
+scuro image recover -json
+scuro image recover -y
+scuro image rm
+scuro image rm -manifest
+scuro image rm -y
+scuro image rm -yes
+scuro image sign
+scuro image sign -all
+scuro image sign -dir
+scuro image sign -images
+scuro image sign -key
+scuro image sign -min-release
+scuro image sign -name
+scuro image sign -preserve-manifest
+scuro image sign -release
+scuro image sign -volume
+scuro image sign -y
+scuro image trust-local
+scuro image trust-local -check
+scuro image trust-local -dry-run
+scuro image trust-local -key
+scuro image trust-local -scope
+scuro image update
+scuro image update -dry-run
+scuro image update -y
+scuro import
+scuro import -bus
+scuro import -firmware
+scuro import -format
+scuro import -gpu
+scuro import -key
+scuro import -libvirt
+scuro import -memory
+scuro import -name
+scuro import -no-policy
+scuro import -policy-out
+scuro import -qemu
+scuro import -qemu-file
+scuro import -stage
+scuro import -vcpus
+scuro import -y
+scuro import-oci
+scuro import-oci -kernel
+scuro import-oci -key
+scuro import-oci -memory
+scuro import-oci -name
+scuro import-oci -no-install
+scuro import-oci -no-policy
+scuro import-oci -replace-policy
+scuro import-oci -root
+scuro import-oci -scratch
+scuro import-oci -vcpus
+scuro import-oci -writable
+scuro import-oci -y
+scuro info
+scuro info -json
+scuro kernel
+scuro kernel -details
+scuro kernel -json
+scuro kernel build
+scuro kernel build -install
+scuro kernel check
+scuro kernel install
+scuro kernel install -details
+scuro kernel install -dry-run
+scuro kernel install -json
+scuro kernel install -keys
+scuro kernel install -store
+scuro kernel ls
+scuro kernel ls -details
+scuro kernel ls -json
+scuro kernel pack
+scuro kernel pack -key
+scuro kernel pack -module-cert
+scuro kernel pack -release
+scuro kernel refresh-signature
+scuro kernel refresh-signature -key
+scuro kernel verify
+scuro kernel verify -details
+scuro kernel verify -installed
+scuro kernel verify -json
+scuro kernel verify -keys
+scuro kernel verify -store
+scuro limits
+scuro limits clear
+scuro limits set
+scuro limits set -memory-mib
+scuro limits set -vcpus
+scuro limits show
+scuro limits show -json
+scuro logs
+scuro logs -f
+scuro logs -n
+scuro mcp
+scuro mcp -allow-run
+scuro mcp -any-vm
+scuro mcp -dir
+scuro mcp -policy
+scuro net
+scuro net activity
+scuro net activity -instance
+scuro net activity -json
+scuro pause
+scuro pause -instance
+scuro pause -json
+scuro peer
+scuro peer add
+scuro peer add -code
+scuro peer add -name
+scuro peer disable
+scuro peer enable
+scuro peer id
+scuro peer ls
+scuro peer ls -json
+scuro peer pair
+scuro peer pair -as
+scuro peer pair -timeout
+scuro peer ping
+scuro peer rm
+scuro peer ssh-allow
+scuro peer ssh-key
+scuro peer via
+scuro policy
+scuro policy apply
+scuro policy apply -allow-read
+scuro policy apply -base
+scuro policy apply -dry-run
+scuro policy apply -instance
+scuro policy apply -json
+scuro policy apply -y
+scuro policy check
+scuro policy check -json
+scuro policy new
+scuro policy new -allow-full
+scuro policy new -allow-read
+scuro policy new -image
+scuro policy new -memory
+scuro policy new -network
+scuro policy new -o
+scuro policy new -scratch
+scuro policy new -vcpus
+scuro policy routes
+scuro policy routes -json
+scuro policy save
+scuro policy save -json
+scuro policy show
+scuro policy show -json
+scuro project
+scuro project accept
+scuro project accept -base
+scuro project accept -dry-run
+scuro project accept -json
+scuro project add
+scuro project add -base
+scuro project add -dry-run
+scuro project add -json
+scuro project check
+scuro project check -json
+scuro project connect
+scuro project connect -base
+scuro project connect -dry-run
+scuro project connect -json
+scuro project create
+scuro project create -json
+scuro project delete
+scuro project delete -base
+scuro project delete -dry-run
+scuro project delete -json
+scuro project delete -y
+scuro project disconnect
+scuro project disconnect -base
+scuro project disconnect -dry-run
+scuro project disconnect -json
+scuro project init
+scuro project init -dry-run
+scuro project ls
+scuro project ls -json
+scuro project remove
+scuro project remove -base
+scuro project remove -dry-run
+scuro project remove -json
+scuro project remove -y
+scuro project rename
+scuro project rename -json
+scuro project show
+scuro project show -json
+scuro ps
+scuro ps -a
+scuro ps -json
+scuro ps -v
+scuro release
+scuro release sign
+scuro release sign -key
+scuro release sign -sums
+scuro release verify
+scuro release verify -all
+scuro release verify -key
+scuro release verify -signature
+scuro release verify -sums
+scuro rename
+scuro rename -definition
+scuro rename -json
+scuro report
+scuro report -json
+scuro report -summary
+scuro restart
+scuro restart -f
+scuro restart -force
+scuro restart -instance
+scuro restart -json
+scuro restart -t
+scuro resume
+scuro resume -instance
+scuro resume -json
+scuro rm
+scuro rm -definition
+scuro rm -dry-run
+scuro rm -instance
+scuro rm -json
+scuro rm -y
+scuro secret
+scuro secret ls
+scuro secret ls -json
+scuro secret reset
+scuro secret reset -y
+scuro secret rm
+scuro secret rm -y
+scuro secret set
+scuro secret set -file
+scuro secret set -if-revision
+scuro secret set -json
+scuro secret set -type
+scuro ssh
+scuro ssh -check
+scuro ssh -config
+scuro ssh -forget
+scuro ssh -i
+scuro ssh -instance
+scuro ssh -no-pin
+scuro ssh -no-wait
+scuro ssh -pinned
+scuro ssh -port
+scuro ssh -remove
+scuro ssh -setup
+scuro ssh -stdio
+scuro ssh -user
+scuro start
+scuro start -definition
+scuro start -dry-run
+scuro start -instance
+scuro start -json
+scuro start -policy
+scuro start -recover
+scuro stop
+scuro stop -f
+scuro stop -force
+scuro stop -instance
+scuro stop -json
+scuro stop -t
+scuro storage
+scuro storage ls
+scuro storage ls -json
+scuro try
+scuro try -image
+scuro try -in
+scuro try -json
+scuro try -keep
+scuro try -out
+scuro try -t
+scuro try -to
+scuro try -wait
+scuro uninstall
+scuro uninstall -check
+scuro uninstall -purge
+scuro uninstall -y
+scuro upgrade
+scuro upgrade -backup-dir
+scuro upgrade -check
+scuro upgrade -json
+scuro upgrade -no-backup
+scuro upgrade -offline
+scuro upgrade -only
+scuro upgrade -recipient-file
+scuro upgrade -restart
+scuro upgrade -root
+scuro upgrade -y
+scuro user
+scuro user -json
+scuro user add
+scuro user ls
+scuro user ls -json
+scuro user rm
+scuro vault
+scuro vault backup
+scuro vault backup -id
+scuro vault backup -json
+scuro vault backup -o
+scuro vault backup -recipient-file
+scuro vault backup -with-image
+scuro vault create
+scuro vault create -dry-run
+scuro vault create -mount
+scuro vault create -owner
+scuro vault create -size
+scuro vault image
+scuro vault keygen
+scuro vault keygen -dir
+scuro vault ls
+scuro vault ls -json
+scuro vault move
+scuro vault move -dry-run
+scuro vault move -mount
+scuro vault recover-boot
+scuro vault recover-boot -image
+scuro vault recover-boot -kernel-sha256
+scuro vault recover-boot -policy
+scuro vault restore
+scuro vault restore -identity
+scuro vault restore -image
+scuro vault restore -json
+scuro vault rm
+scuro vault rm -id
+scuro vault rm -y
+scuro vault show
+scuro vault upgrade
+scuro vault upgrade -policy
+scuro vault upgrade -y
+scuro vault verify
+scuro vault verify -identity
+scuro version
+scuro version -json

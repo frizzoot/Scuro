@@ -23,6 +23,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/secret"
+	"scuro/internal/strictjson"
 )
 
 // Limits on stored secrets.
@@ -156,6 +157,9 @@ func (s *Secrets) read(name string) (storedSecret, error) {
 		return storedSecret{}, err
 	}
 	v, err := decodeStoredSecret(data, name)
+	if strictjson.IsNewer(err) {
+		return storedSecret{}, newerSecretError(name, err)
+	}
 	if err != nil {
 		return storedSecret{}, fmt.Errorf("secret %s: the stored file is damaged or in the removed untyped format. Root can remove it with scuro secret rm, then set it again", name)
 	}
@@ -167,8 +171,11 @@ func (s *Secrets) read(name string) (storedSecret, error) {
 		if err != nil {
 			return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged or was not sealed by this host. Retain it for review", name)
 		}
-		var p credential.Record
-		if err := json.Unmarshal([]byte(plain), &p); err != nil {
+		p, err := credential.Stored([]byte(plain))
+		if strictjson.IsNewer(err) {
+			return storedSecret{}, newerSecretError(name, err)
+		}
+		if err != nil {
 			return storedSecret{}, fmt.Errorf("secret %s: damaged typed payload", name)
 		}
 		v.Payload = &p
@@ -178,6 +185,30 @@ func (s *Secrets) read(name string) (storedSecret, error) {
 		return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged or unsupported. Retain it for review", name)
 	}
 	return v, nil
+}
+
+// newerSecretError says that a newer version of Scuro wrote the secret.
+func newerSecretError(name string, err error) error {
+	return fmt.Errorf("secret %s cannot be used: %w. Update Scuro to use it", name, err)
+}
+
+// ofAnother reports whether the file of a secret that cannot be read names
+// another owner than uid.
+func (s *Secrets) ofAnother(uid int, name string) bool {
+	if s.dir == "" || !policy.ValidName(name) {
+		return false
+	}
+	owner := savedOwner(s.path(name))
+	return owner >= 0 && !s.mayUse(uid, owner)
+}
+
+// forUser returns err, the reason why the secret name cannot be read. Of a
+// secret that belongs to another user, uid learns only that.
+func (s *Secrets) forUser(uid int, name string, err error) error {
+	if s.ofAnother(uid, name) {
+		return fmt.Errorf("secret %s belongs to another user", name)
+	}
+	return err
 }
 
 // meta reads a secret file's name, owner, time and whether it is sealed,
@@ -199,6 +230,9 @@ func (s *Secrets) meta(name string) (storedSecret, error) {
 		return storedSecret{}, err
 	}
 	v, err := decodeStoredSecret(data, name)
+	if strictjson.IsNewer(err) {
+		return storedSecret{}, newerSecretError(name, err)
+	}
 	if err != nil {
 		return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged", name)
 	}
@@ -634,11 +668,21 @@ func (d *Daemon) removeSecret(uid int, name string) error {
 		return fmt.Errorf("there is no secret called %s", name)
 	case err != nil && !policy.ValidName(name):
 		return err
+	case err == nil && !d.secretAllowed(uid, m.Owner), err != nil && s.ofAnother(uid, name):
+		return fmt.Errorf("secret %s belongs to another user, and only its owner or root may remove it", name)
+	}
+	if err == nil {
+		// The value can be from a newer version of Scuro too.
+		if _, verr := s.read(name); strictjson.IsNewer(verr) {
+			err = verr
+		}
+	}
+	switch {
+	case strictjson.IsNewer(err):
+		return fmt.Errorf("%w. Nothing was removed", err)
 	case err != nil && !d.secretAllowed(uid, 0):
 		// A file that cannot even be read for its owner: root only.
 		return fmt.Errorf("secret %s is damaged, and only root may remove it", name)
-	case err == nil && !d.secretAllowed(uid, m.Owner):
-		return fmt.Errorf("secret %s belongs to another user, and only its owner or root may remove it", name)
 	}
 	if s.dir == "" {
 		delete(s.mem, name)
@@ -672,7 +716,7 @@ func (s *Secrets) ResolveHeader(name string, owner int, expected credential.Kind
 	defer s.mu.Unlock()
 	v, err := s.read(name)
 	if err != nil {
-		return "", err
+		return "", s.forUser(owner, name, err)
 	}
 	if !s.mayUse(owner, v.Owner) {
 		return "", fmt.Errorf("secret %s does not belong to this VM's owner", name)
@@ -685,7 +729,7 @@ func (s *Secrets) ResolveBasic(name string, owner int) (credential.BasicAuth, er
 	defer s.mu.Unlock()
 	v, err := s.read(name)
 	if err != nil {
-		return credential.BasicAuth{}, err
+		return credential.BasicAuth{}, s.forUser(owner, name, err)
 	}
 	if !s.mayUse(owner, v.Owner) {
 		return credential.BasicAuth{}, fmt.Errorf("secret %s does not belong to this VM's owner", name)
@@ -710,7 +754,7 @@ func (d *Daemon) checkSecrets(owner int, p *policy.Policy) error {
 		case errors.Is(err, os.ErrNotExist):
 			return fmt.Errorf("secret %s is not set. Set it with: scuro secret set %s", r.Name, r.Name)
 		case err != nil:
-			return err
+			return d.Secrets.forUser(owner, r.Name, err)
 		case !d.Secrets.mayUse(owner, v.Owner):
 			return fmt.Errorf("secret %s belongs to another user. A VM can only use secrets of the user who starts it", r.Name)
 		}

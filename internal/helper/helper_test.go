@@ -19,6 +19,7 @@ import (
 	"scuro/internal/imagesig"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
+	"scuro/internal/strictjson"
 	"scuro/internal/vm"
 )
 
@@ -187,6 +188,7 @@ func TestLoadImage(t *testing.T) {
 		"traversal":           strings.Replace(goodManifest, `"root.raw"`, `"../../x"`, 1),
 		"unknown field":       strings.Replace(goodManifest, `"version":2,`, `"version":2,"extra":1,`, 1),
 		"version 1":           strings.Replace(goodManifest, `"version":2,`, `"version":1,`, 1),
+		"later version":       strings.Replace(goodManifest, `"version":2,"tier":"native"`, `"version":4,"tier":["native"]`, 1),
 		"no kernel sum":       strings.Replace(goodManifest, kernelHash, "", 1),
 		"invalid agent":       strings.Replace(goodManifest, `"version":2,`, `"version":2,"agent_sha256":"not-hex",`, 1),
 		"invalid inventory":   strings.Replace(goodManifest, `"version":2,`, `"version":2,"inventory_sha256":"not-hex",`, 1),
@@ -194,8 +196,8 @@ func TestLoadImage(t *testing.T) {
 	} {
 		d := t.TempDir()
 		writeImage(t, d, m)
-		if load(d) == nil {
-			t.Errorf("%s: accepted", name)
+		if err := load(d); err == nil || strictjson.IsNewer(err) != (name == "unknown field" || name == "later version") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
 	"scuro/internal/imagework"
+	"scuro/internal/strictjson"
 )
 
 // Lock coordinates cooperating publishers, starts, signing and removal. The
@@ -189,6 +190,9 @@ func (p Publisher) Publish(input io.Reader) (committed bool, err error) {
 			return false, err
 		}
 		old, err := p.Validate(p.ImagesDir, p.Name)
+		if strictjson.IsNewer(err) {
+			return false, fmt.Errorf("the installed image %s cannot be replaced: %w. Update Scuro", p.Name, err)
+		}
 		if err != nil {
 			return false, fmt.Errorf("the installed image %s is damaged (%w). Remove it first: scuro image rm %s", p.Name, err, p.Name)
 		}

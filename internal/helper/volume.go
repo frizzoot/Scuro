@@ -77,7 +77,7 @@ func loadVolume(volumesDir, name, mount string, requireRoot bool, keys []imagesi
 		return nil, nil, fmt.Errorf("volume %s: %w", name, err)
 	}
 	var m volumeManifest
-	if err := strictjson.Unmarshal(data, &m); err != nil {
+	if err := strictjson.StoredVersion(data, &m, "version", VolumeManifestVersion); err != nil {
 		return nil, nil, fmt.Errorf("volume %s: manifest: %w", name, err)
 	}
 	if m.Version != VolumeManifestVersion {

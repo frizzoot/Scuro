@@ -87,6 +87,26 @@ func Parse(data []byte) (Record, error) {
 	return r, err
 }
 
+// Stored is Parse for a record that Scuro itself wrote. What this build does not
+// know in it is a strictjson.NewerError. It names no field: that could be a part
+// of a secret.
+func Stored(data []byte) (Record, error) {
+	if err := strictjson.Version(strictjson.VersionIn(data, "schema"), Schema); err != nil {
+		return Record{}, err
+	}
+	var head struct {
+		Type Kind `json:"type"`
+	}
+	if json.Unmarshal(data, &head) == nil && head.Type != "" && !head.Type.Supported() {
+		return Record{}, &strictjson.NewerError{What: "an unknown secret type"}
+	}
+	type plain Record
+	if strictjson.IsNewer(strictjson.Stored(data, new(plain))) {
+		return Record{}, &strictjson.NewerError{What: "an unknown field in its value"}
+	}
+	return Parse(data)
+}
+
 func NewScalar(kind Kind, value string) (Record, error) {
 	if !kind.HeaderCompatible() {
 		return Record{}, errors.New("unsupported secret type for a single value")

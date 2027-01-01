@@ -48,7 +48,7 @@ func Read(r io.Reader) (Plan, error) {
 	if len(data) > 1<<20 {
 		return p, errors.New("the list of files is too long")
 	}
-	return p, strictjson.Unmarshal(data, &p)
+	return p, strictjson.Stored(data, &p)
 }
 
 // Add adds what p names to the root tree in dir.

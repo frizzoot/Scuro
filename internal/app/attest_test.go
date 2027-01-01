@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"scuro/internal/agent"
-	"scuro/internal/alpha1test"
 	"scuro/internal/helperipc"
 	"scuro/internal/kernelstore"
+	"scuro/internal/olddata"
 	"scuro/internal/tpm"
 )
 
@@ -62,8 +62,8 @@ func TestSignedBoot(t *testing.T) {
 		replaced    = "sha256:0ebbe755a1ab6448b12f79ad917ed9de0c8263acf312dd60679f8483b082d402"
 		installed   = "sha256:732bb45f3c9c45c03497eae4eb0e232f4fd364b36caf0f5923a01b1c61a90ecd"
 	)
-	images, keys := alpha1test.Dir(t, "helper/images"), alpha1test.Dir(t, "etc/image-keys")
-	kernels := &kernelstore.Store{Dir: alpha1test.Dir(t, "helper/kernels"), KeysDir: alpha1test.Dir(t, "etc/kernel-keys")}
+	images, keys := olddata.Alpha1.Dir(t, "helper/images"), olddata.Alpha1.Dir(t, "etc/image-keys")
+	kernels := &kernelstore.Store{Dir: olddata.Alpha1.Dir(t, "helper/kernels"), KeysDir: olddata.Alpha1.Dir(t, "etc/kernel-keys")}
 	selected, err := kernels.Current("gpu")
 	if err != nil {
 		t.Fatal(err)

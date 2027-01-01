@@ -27,11 +27,11 @@ func (d *Daemon) typedSecretOperation(uid int, req helperipc.Request) helperipc.
 		return fail(errors.New("unexpected fields for typed secret operation"))
 	}
 	if req.Op == helperipc.OpSecretListTyped {
-		list, err := d.listTypedSecrets(uid)
+		list, unread, err := d.listTypedSecrets(uid)
 		if err != nil {
 			return fail(err)
 		}
-		return helperipc.Response{TypedSecrets: list, SecretsLocked: d.Secrets.Locked()}
+		return helperipc.Response{TypedSecrets: list, Unread: unread, SecretsLocked: d.Secrets.Locked()}
 	}
 	var err error
 	if req.Credential == nil {
@@ -103,7 +103,7 @@ func (d *Daemon) writeTypedSecret(uid int, name string, payload credential.Recor
 			return fmt.Errorf("this user already has %d secrets", MaxSecretsPerOwner)
 		}
 	default:
-		return err
+		return s.forUser(uid, name, err)
 	}
 	return s.write(storedSecret{Name: name, Owner: owner, Set: time.Now().Unix(),
 		Version: typedSecretVersion, Type: payload.Type, Schema: payload.Schema,
@@ -132,23 +132,30 @@ func (s *Secrets) namesLocked() ([]string, error) {
 	return names, nil
 }
 
-func (d *Daemon) listTypedSecrets(uid int) ([]helperipc.TypedSecretInfo, error) {
+func (d *Daemon) listTypedSecrets(uid int) ([]helperipc.TypedSecretInfo, []helperipc.Unread, error) {
 	if d.Secrets == nil {
-		return nil, errors.New("secrets are unavailable on this daemon")
+		return nil, nil, errors.New("secrets are unavailable on this daemon")
 	}
 	s := d.Secrets
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	names, err := s.namesLocked()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	users := d.secretUsage()
 	locked := s.locked
 	var out []helperipc.TypedSecretInfo
+	var unread []helperipc.Unread
 	for _, name := range names {
 		v, err := s.meta(name)
-		if err != nil || !d.secretAllowed(uid, v.Owner) {
+		if err != nil {
+			if owner := savedOwner(s.path(name)); d.secretAllowed(uid, owner) {
+				unread = append(unread, helperipc.Unread{Name: name, Problem: err.Error()})
+			}
+			continue
+		}
+		if !d.secretAllowed(uid, v.Owner) {
 			continue
 		}
 		out = append(out, helperipc.TypedSecretInfo{
@@ -158,5 +165,5 @@ func (d *Daemon) listTypedSecrets(uid int) ([]helperipc.TypedSecretInfo, error) 
 			Fields: v.kind().FieldNames(),
 		})
 	}
-	return out, nil
+	return out, unread, nil
 }

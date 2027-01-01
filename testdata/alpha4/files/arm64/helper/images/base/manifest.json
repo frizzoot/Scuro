@@ -1,0 +1,2 @@
+{"version":3,"release":1,"architecture":"arm64","tier":"native","kernel":"vmlinuz","kernel_sha256":"8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a","root":"root.raw",
+ "verity":{"data_blocks":10,"root_hash":"8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a","salt":"-"}}

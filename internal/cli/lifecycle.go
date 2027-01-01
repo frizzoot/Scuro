@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -502,6 +503,7 @@ func psCmd(args []string, stdout, stderr io.Writer) int {
 		if !ok {
 			return 1
 		}
+		reportUnread(resp, stderr)
 		return writeJSON(stdout, stderr, "vms", resp.VMs)
 	}
 	return callDaemon(helperipc.Request{Op: helperipc.OpList, All: *all}, *verbose, stdout, stderr)
@@ -521,6 +523,13 @@ func lifecycleCall(req helperipc.Request, stderr io.Writer) (*helperipc.Response
 	}
 	reportLog(resp, stderr)
 	return resp, true
+}
+
+// reportUnread names what a list lacks.
+func reportUnread(resp *helperipc.Response, stderr io.Writer) {
+	for _, u := range resp.Unread {
+		term.UIWarn(stderr, "%s", term.ErrText(errors.New(u.Problem)))
+	}
 }
 
 // reportLog prints the warnings of a daemon reply, one in each line.

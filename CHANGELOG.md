@@ -42,6 +42,21 @@
   and `scuro exec` and `scuro cp` sessions. A connection without any data still ends after ten
   minutes.
 
+- When an older version of Scuro reads a file that a newer version wrote, the message says so.
+  Before, it called a good file damaged, and for a secret or a saved VM it advised to remove
+  it. The file stays as it is: also `scuro rm` and `scuro secret rm` refuse it. An update of
+  Scuro makes it work again.
+  `scuro ps -a`, `scuro secret ls`, `scuro report`, `scuro doctor` and the dashboard name each
+  saved VM and secret that cannot be used. Before, they left it out.
+  `scuro doctor` also says when no VM can start because it cannot read the limits of the host.
+  Another user of the host does not learn why such a saved VM or secret cannot be used.
+
+- The new guide [Compatibility and support](docs/compatibility.md) says what stays the same from
+  the first beta version, how something is removed, and what is supported or experimental.
+
+- Shell completion knows `scuro kernel build -install`, `scuro agent remove -dry-run` and
+  `scuro help -all`.
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and

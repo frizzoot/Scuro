@@ -149,7 +149,7 @@ func LoadStore(dir string) (*Store, error) {
 
 func parseStore(b []byte) (*Store, error) {
 	var s Store
-	if err := strictjson.Unmarshal(b, &s); err != nil {
+	if err := strictjson.StoredVersion(b, &s, "version", storeVersion); err != nil {
 		return nil, fmt.Errorf("peers file: %w", err)
 	}
 	if err := s.validate(); err != nil {

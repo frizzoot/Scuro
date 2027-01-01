@@ -43,7 +43,7 @@ func LoadSettings(path string) (*Settings, error) {
 		return nil, err
 	}
 	var s Settings
-	if err := strictjson.Unmarshal(data, &s); err != nil {
+	if err := strictjson.Stored(data, &s); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if _, err := s.Config(nil, nil); err != nil {

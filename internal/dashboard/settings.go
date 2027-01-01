@@ -202,7 +202,7 @@ func loadDashSettings(path string) (dashSettings, error) {
 		return s, errors.New("the file is too large")
 	}
 	var got dashSettings
-	if err := strictjson.Unmarshal(b, &got); err != nil {
+	if err := strictjson.Stored(b, &got); err != nil {
 		return s, err
 	}
 	if got.Theme != "" && got.Theme != themeTerminal {

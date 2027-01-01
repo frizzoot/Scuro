@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"os/user"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -18,6 +19,8 @@ type StorageData struct {
 	Disks  []helperipc.DiskInfo
 	Cards  []helperipc.GPUCard
 	VMs    []helperipc.VMInfo
+	// Unread are saved VMs that exist but cannot be used.
+	Unread []helperipc.Unread
 	// Kernels and ImageKernels are read from files on this machine, not from
 	// the daemon: the guest kernels, and which kernel each image boots.
 	Kernels      []KernelInfo
@@ -35,6 +38,11 @@ func VMOfName(vms []helperipc.VMInfo, name string) (helperipc.VMInfo, bool) {
 		}
 	}
 	return helperipc.VMInfo{}, false
+}
+
+// IsUnread reports whether unread has name.
+func IsUnread(unread []helperipc.Unread, name string) bool {
+	return slices.ContainsFunc(unread, func(u helperipc.Unread) bool { return u.Name == name })
 }
 
 // ImageUsers lists the VMs, running or saved, that boot from image.
@@ -85,7 +93,7 @@ func ReadStorage(be Backend, force bool) (*StorageData, error) {
 		kwg.Wait()
 		return nil, err
 	}
-	d.VMs = r.VMs
+	d.VMs, d.Unread = r.VMs, r.Unread
 	// The cards are extra: a daemon without the request still shows the rest.
 	if r, err = get(helperipc.Request{Op: helperipc.OpGPUs}); err == nil {
 		d.Cards = r.Cards
@@ -97,9 +105,13 @@ func ReadStorage(be Backend, force bool) (*StorageData, error) {
 }
 
 // VMColumn says what the VM of that name is, for a vault or a disk: running,
-// paused, stopped (saved), or none (the vault or disk was left behind).
-func VMColumn(vms []helperipc.VMInfo, name string) (string, string) {
+// paused, stopped (saved), one that cannot be used, or none (the vault or disk
+// was left behind).
+func VMColumn(vms []helperipc.VMInfo, unread []helperipc.Unread, name string) (string, string) {
 	v, ok := VMOfName(vms, name)
+	if !ok && IsUnread(unread, name) {
+		return "Cannot be used", term.AnsiYellow
+	}
 	if !ok {
 		return "No VM", term.AnsiYellow
 	}

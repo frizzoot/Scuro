@@ -80,7 +80,8 @@ func callDaemon(req helperipc.Request, verbose bool, stdout, stderr io.Writer) i
 		}
 	default:
 		writeVMs(stdout, resp.VMs, verbose, time.Now())
-		if req.Op == helperipc.OpList && len(resp.VMs) == 0 {
+		reportUnread(resp, stderr)
+		if req.Op == helperipc.OpList && len(resp.VMs) == 0 && len(resp.Unread) == 0 {
 			if req.All {
 				term.UINote(stderr, "No running or saved VMs")
 			} else {

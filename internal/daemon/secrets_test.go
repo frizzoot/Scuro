@@ -49,7 +49,7 @@ func TestSecretsStore(t *testing.T) {
 	if err := d.removeSecret(1000, "gh"); err == nil {
 		t.Error("another user removed the secret")
 	}
-	if l, _ := d.listTypedSecrets(1000); len(l) != 0 {
+	if l, _, _ := d.listTypedSecrets(1000); len(l) != 0 {
 		t.Errorf("another user sees %v", l)
 	}
 	// Owner rotates; root may too and keeps the owner.
@@ -62,7 +62,7 @@ func TestSecretsStore(t *testing.T) {
 	if v, _ := d.Secrets.Get("gh", 1005); v != "tok-3" {
 		t.Errorf("rotated value %q", v)
 	}
-	l, _ := d.listTypedSecrets(1005)
+	l, _, _ := d.listTypedSecrets(1005)
 	if len(l) != 1 || l[0].Bytes != 5 || l[0].OwnerUID != 1005 {
 		t.Errorf("list %+v", l)
 	}
@@ -140,7 +140,7 @@ func TestSecretListShowsUsers(t *testing.T) {
 	if err := d.Saved.Put(SavedVM{Name: "demo", Image: "base", Policy: withSecret, Owner: 1005}); err != nil {
 		t.Fatal(err)
 	}
-	l, _ := d.listTypedSecrets(1005)
+	l, _, _ := d.listTypedSecrets(1005)
 	if len(l) != 2 {
 		t.Fatalf("list %v", l)
 	}

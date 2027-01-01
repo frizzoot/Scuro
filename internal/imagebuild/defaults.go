@@ -46,7 +46,7 @@ func LoadDefaults(root string) (Defaults, error) {
 		return Defaults{}, err
 	}
 	var d Defaults
-	if err := strictjson.Unmarshal(data, &d); err != nil {
+	if err := strictjson.Stored(data, &d); err != nil {
 		return Defaults{}, fmt.Errorf("%s: %w", DefaultsFile, err)
 	}
 	return d, d.check()

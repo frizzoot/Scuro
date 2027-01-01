@@ -18,6 +18,7 @@ import (
 	"scuro/internal/cli"
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
+	"scuro/internal/strictjson"
 	"scuro/internal/term"
 )
 
@@ -84,7 +85,12 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 	set, setErr := loadDashSettings(setPath)
 	m.set = set
 	if setPath != "" {
-		m.saveSettings = func(s dashSettings) error { return saveDashSettings(setPath, s) }
+		m.saveSettings = func(s dashSettings) error {
+			if strictjson.IsNewer(setErr) {
+				return setErr // that version still uses the file
+			}
+			return saveDashSettings(setPath, s)
+		}
 	}
 	m.depth, m.fine = termCaps(os.Getenv)
 	term.FineBars.Store(m.fine)

@@ -1,0 +1,2 @@
+{"version":1,"verity":{"data_blocks":2,"root_hash":"8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a","salt":"cd"},
+ "driver":{"vendor":"nvidia","version":"595.112.07","revision":2,"kernel_sha256":"8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a","devices":["2484"]}}

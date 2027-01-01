@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"scuro/internal/imagesig"
+	"scuro/internal/strictjson"
 )
 
 const goodVolume = `{"version":1,"verity":{"data_blocks":2,"root_hash":"` +
@@ -94,8 +95,8 @@ func TestLoadVolumeRejects(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		writeVolume(t, dir, "model", m)
-		if load(dir, "model") == nil {
-			t.Errorf("%s: accepted", name)
+		if err := load(dir, "model"); err == nil || strictjson.IsNewer(err) != (name != "no blocks") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 

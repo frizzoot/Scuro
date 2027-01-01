@@ -250,7 +250,7 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 		return nil, fmt.Errorf("kernel signature: %w", err)
 	}
 	var m Manifest
-	if err := strictjson.Unmarshal(data, &m); err != nil {
+	if err := strictjson.StoredVersion(data, &m, "schema_version", 1); err != nil {
 		return nil, err
 	}
 	if err := m.validate(kind); err != nil {
@@ -454,7 +454,7 @@ func verifyStream(input io.Reader, kind string, keys []imagesig.PublicKey) (*Inf
 		return nil, fmt.Errorf("kernel signature: %w", err)
 	}
 	var m Manifest
-	if err := strictjson.Unmarshal(data, &m); err != nil {
+	if err := strictjson.StoredVersion(data, &m, "schema_version", 1); err != nil {
 		return nil, err
 	}
 	if err := m.validate(kind); err != nil {

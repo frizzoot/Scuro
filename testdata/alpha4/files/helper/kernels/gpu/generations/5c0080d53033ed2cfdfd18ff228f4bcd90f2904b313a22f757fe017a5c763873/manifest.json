@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "gpu",
+  "version": "6.18.63-scuro-gpu",
+  "architecture": "amd64",
+  "release": 1,
+  "kernel_sha256": "f57e65575b72473d5b2a709c19156359a893706c5f2810427d87b4d346130dd9",
+  "config_sha256": "8dfbca50a7b1b8116ebe17dbdfc16d97e3daf0d4e316975cdec4be669606872b",
+  "module_cert_sha256": "82a15df016493726c203fd465930fc8497a3d6e44041a56a387ddce2b6bc8496"
+}

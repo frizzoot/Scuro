@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +21,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/ovmf"
 	"scuro/internal/policy"
+	"scuro/internal/strictjson"
 	"scuro/internal/vm"
 )
 
@@ -379,8 +381,15 @@ func readDiskMeta(dir string) (*diskMeta, error) {
 		return nil, err
 	}
 	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return nil, err
+	}
+	if err := strictjson.Version(strictjson.VersionIn(data, "version"), 1); err != nil {
+		return nil, fmt.Errorf("disk record %s: %w", dir, err)
+	}
 	var m diskMeta
-	if err := json.NewDecoder(io.LimitReader(f, 64<<10)).Decode(&m); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&m); err != nil {
 		return nil, fmt.Errorf("disk record %s: %w", dir, err)
 	}
 	if m.Version != 1 || m.Size <= 0 || !helperipc.ValidImageName(m.Image) {

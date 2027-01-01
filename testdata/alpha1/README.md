@@ -2,7 +2,7 @@
 
 `files` has what alpha 1 keeps on a host: VMs, secrets, vaults, images, disks, kernels, peers, settings, a vault backup, and the question that a new package asks the daemon that still runs. The code of alpha 1 wrote all of it. The names, secrets and keys are made up and protect nothing.
 
-Tests named `Alpha1` read it with the code of today. They take a copy from `internal/alpha1test`.
+Tests named `Old` read it with the code of today. They take a copy from `internal/olddata`, and they also read the data of [alpha 4](../alpha4/README.md).
 
 **Do not change a file here to make a test pass.** Such a failure means that an upgrade from alpha 1 would lose something. Keep the old form readable, or change the data to a new form when Scuro first reads it, with a test for that.
 

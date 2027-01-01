@@ -474,7 +474,7 @@ func (m *dashModel) storageScreen(w, room int) []string {
 			}
 			prot, pst := vaultProtectionCell(v)
 			use, ust := useColumn(v.InUse)
-			vm, vst := app.VMColumn(d.VMs, v.Name)
+			vm, vst := app.VMColumn(d.VMs, d.Unread, v.Name)
 			rows = append(rows, []tcell{{v.Name, term.AnsiBold}, {term.HumanBytes(uint64(v.MiB) << 20), ""}, {prot, pst}, {m.ownerLabel(v.OwnerUID), ""}, {use, ust}, {vm, vst}})
 		}
 		sel := max(min(m.stSel[stVaults], len(d.Vaults)-1), 0)
@@ -499,7 +499,7 @@ func (m *dashModel) storageScreen(w, room int) []string {
 	var rows [][]tcell
 	for _, dk := range d.Disks {
 		if dk.Unreadable {
-			vm, vst := app.VMColumn(d.VMs, dk.Name)
+			vm, vst := app.VMColumn(d.VMs, d.Unread, dk.Name)
 			rows = append(rows, []tcell{{dk.Name, term.AnsiBold}, {"-", ""}, {"Record Unreadable", term.AnsiYellow}, {"Unknown", ""}, {"Unknown", ""}, {"Unknown", ""}, {vm, vst}})
 			continue
 		}
@@ -508,7 +508,7 @@ func (m *dashModel) storageScreen(w, room int) []string {
 			kept = "Until Stop"
 		}
 		use, ust := useColumn(dk.InUse)
-		vm, vst := app.VMColumn(d.VMs, dk.Name)
+		vm, vst := app.VMColumn(d.VMs, d.Unread, dk.Name)
 		rows = append(rows, []tcell{{dk.Name, term.AnsiBold}, {term.HumanBytes(dk.Bytes), ""}, {dk.Image, ""}, {kept, ""}, {m.ownerLabel(dk.OwnerUID), ""}, {use, ust}, {vm, vst}})
 	}
 	return m.table(cols, rows, m.stSel[stDisks], w, room)

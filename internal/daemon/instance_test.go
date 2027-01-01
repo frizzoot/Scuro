@@ -201,8 +201,8 @@ func TestUnreadableDefinitionKeepsItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reason, owner, ok := d.saved().Unreadable("demo"); !ok || owner != 1000 || !strings.Contains(reason, "access") {
-		t.Fatalf("unreadable: %q %d %v", reason, owner, ok)
+	if u, ok := d.saved().Unreadable("demo"); !ok || u.owner != 1000 || u.newer || !strings.Contains(u.reason, "access") {
+		t.Fatalf("unreadable: %+v %v", u, ok)
 	}
 	r := d.DoAs(1000, helperipc.Request{Op: helperipc.OpCreate, Policy: pol, Image: "base"})
 	if r.Error == "" || !strings.Contains(r.Error, "cannot be read") {

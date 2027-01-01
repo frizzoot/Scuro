@@ -152,7 +152,7 @@ func loadImageDirWith(dir, name string, requireRoot bool, keys []imagesig.Public
 		return nil, fmt.Errorf("image %s: %w (the installer trusts the installing user's key)", name, err)
 	}
 	var m Manifest
-	if err := strictjson.Unmarshal(data, &m); err != nil {
+	if err := strictjson.StoredVersion(data, &m, "version", ManifestVersion); err != nil {
 		return nil, fmt.Errorf("image %s: manifest: %w", name, err)
 	}
 	switch {

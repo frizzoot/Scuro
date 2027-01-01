@@ -1,0 +1,2 @@
+{"version":1,"name":"api","image":{"min_tier":"native"},"resources":{"vcpus":1,"memory_mib":256},"gpu":{"mode":"none"},
+ "network":{"secure_channel":"required","routes":[{"to":"db","port":5432}]}}

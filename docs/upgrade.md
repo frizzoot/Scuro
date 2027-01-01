@@ -141,6 +141,9 @@ and keeps what it is not sure about. If it names an image, see
 
 ### Go back to the previous versions
 
+This section is about the image and the kernel of a VM. An older version of the Scuro programs can refuse files of a newer
+one. See [Newer and older versions](compatibility.md#newer-and-older-versions).
+
 If a VM does not work with its new versions, read `scuro logs NAME` first. Then stop the VM and try the previous
 versions once. In these examples the VM is `web`:
 

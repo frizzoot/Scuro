@@ -79,6 +79,7 @@ The guides follow the screens of the dashboard: Home, Machines, Network, Assets,
 |---|---|
 | [Command reference](cli.md) | Commands by screen, shell completion, JSON and exit codes |
 | [Dashboard](dashboard.md) | Mouse and keyboard controls, plus a guide to each screen |
+| [Compatibility and support](compatibility.md) | What stays the same in later versions, and what is supported |
 | [Terms](glossary.md) | The terms used in Scuro and its guides |
 | [Reporting vulnerabilities](../SECURITY.md) | How to report a security problem |
 

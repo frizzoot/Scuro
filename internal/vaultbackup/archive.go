@@ -193,7 +193,7 @@ func Inspect(r io.Reader, disk io.Writer) (Manifest, []byte, error) {
 		return fail(err)
 	}
 	var m Manifest
-	if err := Decode(mdata, &m); err != nil {
+	if err := DecodeVersion(mdata, &m, Version); err != nil {
 		return fail(err)
 	}
 	if m.Version != Version {
@@ -289,7 +289,7 @@ func Preflight(r io.ReaderAt, size int64, identity []byte) (Manifest, error) {
 		return fail(err)
 	}
 	var m Manifest
-	if err := Decode(mdata, &m); err != nil {
+	if err := DecodeVersion(mdata, &m, Version); err != nil {
 		return fail(err)
 	}
 	if m.Version != Version {
@@ -426,11 +426,24 @@ func Decode(data []byte, v any) error {
 	if _, err := d.Token(); err != io.EOF {
 		return errors.New("vault backup metadata: trailing JSON")
 	}
-	if err := strictjson.Unmarshal(data, v); err != nil {
+	if err := strictjson.Stored(data, v); err != nil {
+		if strictjson.IsNewer(err) {
+			return err
+		}
 		return errors.New("vault backup metadata: invalid fields or values")
 	}
 	return nil
 }
+
+// DecodeVersion is Decode for metadata with a format version. One later than
+// known is from a newer version of Scuro, whatever else Decode would refuse.
+func DecodeVersion(data []byte, v any, known int) error {
+	if err := strictjson.Version(strictjson.VersionIn(data, "version"), known); err != nil {
+		return err
+	}
+	return Decode(data, v)
+}
+
 func value(d *json.Decoder, depth int) error {
 	if depth > 16 {
 		return errors.New("nesting too deep")

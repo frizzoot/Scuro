@@ -15,6 +15,7 @@ import (
 	"scuro/internal/atomicdir"
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
+	"scuro/internal/strictjson"
 	"scuro/internal/vaultbackup"
 	"scuro/internal/vaultformat"
 )
@@ -86,7 +87,7 @@ func readVaultMeta(dir string) (*vaultMeta, error) {
 		return nil, err
 	}
 	var m vaultMeta
-	if err := vaultbackup.Decode(data, &m); err != nil {
+	if err := vaultbackup.DecodeVersion(data, &m, 1); err != nil {
 		return nil, fmt.Errorf("vault record: %w", err)
 	}
 	if m.Version != 1 || m.Owner < 0 || m.MiB < 16 || int64(m.MiB) > vaultbackup.MaxDisk>>20 {
@@ -445,7 +446,11 @@ func (s *Server) vaults(owner int) ([]helperipc.VaultInfo, error) {
 		m, err := readVaultMeta(s.vaultDir(e.Name()))
 		if err != nil {
 			if owner == 0 {
-				out = append(out, helperipc.VaultInfo{Name: e.Name(), OwnerUID: -1, Error: "The vault record cannot be read; preserve its files and inspect it before taking action"})
+				problem := "The vault record cannot be read; preserve its files and inspect it before taking action"
+				if strictjson.IsNewer(err) {
+					problem = "The vault record cannot be read: " + strings.TrimPrefix(err.Error(), "vault record: ") + ". Update Scuro to use it"
+				}
+				out = append(out, helperipc.VaultInfo{Name: e.Name(), OwnerUID: -1, Error: problem})
 			} else {
 				unknown = true
 			}
