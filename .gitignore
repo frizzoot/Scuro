@@ -7,5 +7,6 @@
 *.key
 # The made-up keys of the saved alpha 1 data
 !/testdata/alpha1/files/**/*.key
+!/testdata/alpha4/files/**/*.key
 /scuro
 /cmd/scuro/scuro

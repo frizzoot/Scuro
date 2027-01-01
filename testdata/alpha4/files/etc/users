@@ -1,0 +1,3 @@
+# Users who may run scuro, one uid per line. Change with: sudo scuro user add|rm USER
+54321
+54322

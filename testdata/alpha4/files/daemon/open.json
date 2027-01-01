@@ -1,0 +1,8 @@
+{
+  "name": "open",
+  "image": "workbench",
+  "policy": "{\n  \"version\": 1,\n  \"name\": \"open\",\n  \"image\": { \"min_tier\": \"native\" },\n  \"resources\": { \"vcpus\": 1, \"memory_mib\": 512 },\n  \"gpu\": { \"mode\": \"none\" },\n  \"network\": {\n    \"egress\": [{ \"host\": \"*\", \"ports\": [443], \"access\": \"full\" }],\n    \"host_exec\": true\n  }\n}\n",
+  "owner": 1000,
+  "saved": 1798000002,
+  "definition": "5ZCEHGKP6QA7RP7D32APZIYPP7"
+}

@@ -1,0 +1,1 @@
+{"version":1,"kind":"vm-","image":"base","digest":"sha256:0ebbe755a1ab6448b12f79ad917ed9de0c8263acf312dd60679f8483b082d402","group":"/sys/fs/cgroup/scuro/vm-web","phase":"pinned","kernel_scope":"34fab3d6-b360-48f0-b15b-a2cc8760183e cgroup:[4026531835]","checksum":"sha256:d7a076ba4a8a71b14ebb9e9136ab105fc1ad3beb9ce3b39b6e12ddfcddb96c5c"}

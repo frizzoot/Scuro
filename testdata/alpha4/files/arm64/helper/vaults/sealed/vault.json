@@ -1,0 +1,1 @@
+{"id":"UBE2JMO2BUD6EUHGQHPZLURYDI","version":1,"owner":1000,"mib":16,"sealed":true,"boot":{"image":"base","manifest_digest":"sha256:2defab22d7051ba4383f03be6abc24b782d5428570c1736598ca00dfc647a6e0","cmdline":"quiet","architecture":"arm64"}}
