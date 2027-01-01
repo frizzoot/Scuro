@@ -281,6 +281,7 @@ func TestForwardIsReadyWhenItListens(t *testing.T) {
 	if err != nil {
 		t.Errorf("ready, but it does not listen: %v", err)
 	} else {
+		io.Copy(io.Discard, c) // until its dial of the VM ended, which needs the scripted daemon
 		c.Close()
 	}
 	syscall.Kill(os.Getpid(), syscall.SIGTERM)
