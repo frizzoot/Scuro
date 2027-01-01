@@ -17,6 +17,7 @@ func CheckHelperFields(req Request) error {
 		want.Devices = req.Devices
 	case OpStart:
 		want.TrustKey, want.VaultUpgrade, want.UpgradeID, want.RecoveryKernelSHA = req.TrustKey, req.VaultUpgrade, req.UpgradeID, req.RecoveryKernelSHA
+		want.ExpectedManifest, want.KeepMinRelease = req.ExpectedManifest, req.KeepMinRelease
 		fallthrough
 	case OpStartPlan:
 		want.Policy, want.Image, want.Owner = req.Policy, req.Image, req.Owner

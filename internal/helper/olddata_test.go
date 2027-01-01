@@ -122,7 +122,7 @@ func TestReadOldImages(t *testing.T) {
 		if err != nil || kept.Release != 1 {
 			t.Errorf("the kept build is %+v (%v)", kept, err)
 		}
-		refs, problem := s.vaultImageReferences()
+		refs, problem := s.vaultImageReferences("")
 		if problem != "" || refs[oldFirst] == "" || refs[oldSecond] != "pending" {
 			t.Errorf("the vaults need %v (%s)", refs, problem)
 		}

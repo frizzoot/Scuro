@@ -18,7 +18,7 @@ var helperOps = []string{
 var taken = map[string]bool{
 	"Devices": true, "Policy": true, "Image": true, "Owner": true, "TrustKey": true, "VaultUpgrade": true, "UpgradeID": true,
 	"RecoveryKernelSHA": true, "RequireNewVault": true, "Reattach": true, "Runtime": true, "Name": true, "Lines": true,
-	"ExpectedInstance": true, "ExpectedManifest": true, "ExpectedVaultID": true, "ExpectedDiskID": true,
+	"ExpectedInstance": true, "ExpectedManifest": true, "KeepMinRelease": true, "ExpectedVaultID": true, "ExpectedDiskID": true,
 	"Manifest": true, "Signature": true, "PreserveManifest": true, "SignMsg": true, "Endorsement": true,
 	"Peer": true, "Follow": true, "RecordedOwner": true,
 }

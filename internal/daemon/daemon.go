@@ -213,7 +213,8 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		(req.Op != helperipc.OpStart && req.Op != helperipc.OpStartPlan && (req.ReuseVault || req.ReuseDisk)) || req.Reattach != "" || req.RequireNewVault || req.RecordedOwner || req.Peer != "" ||
 		(req.Op != helperipc.OpVaultRemove && req.ExpectedVaultID != "") ||
 		(req.Op != helperipc.OpDiskRemove && req.ExpectedDiskID != "") ||
-		(req.Op != helperipc.OpImageRemove && req.ExpectedManifest != "") ||
+		(req.Op != helperipc.OpImageRemove && req.Op != helperipc.OpStart && req.ExpectedManifest != "") ||
+		(req.KeepMinRelease && (req.Op != helperipc.OpStart || !req.Forget)) ||
 		(req.ExpectedDefinition != "" && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan && req.Op != helperipc.OpRemove && req.Op != helperipc.OpLabel && req.Op != helperipc.OpClone && req.Op != helperipc.OpClonePlan) ||
 		((req.SavedPolicy != "" || req.SavedBase != "") && req.Op != helperipc.OpApply) ||
 		(req.AllowRead != "" && req.Op != helperipc.OpAllowRead) ||
@@ -275,7 +276,8 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		if err := d.admitNewVM(uid, p, req); err != nil {
 			return fail(err)
 		}
-		resp := d.startLocked(uid, uid, req.Policy, req.Image, req.Forget, req.LoginKeys, "", reattachOf(req))
+		resp := d.startLocked(uid, uid, req.Policy, req.Image, req.Forget, req.LoginKeys,
+			startOptions{reattach: reattachOf(req), manifest: req.ExpectedManifest, keepMinRelease: req.KeepMinRelease})
 		if resp.Error == "" && req.Label != "" {
 			d.labelStarted(&resp, p.Name, req.Label)
 		}

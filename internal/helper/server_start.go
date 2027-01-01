@@ -129,6 +129,9 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	if err != nil {
 		return info, err
 	}
+	if req.ExpectedManifest != "" && req.ExpectedManifest != img.ManifestDigest {
+		return info, fmt.Errorf("helper: the image %s was replaced after it was checked. Nothing was started", image)
+	}
 	if err := CheckNeeds(image, img.Needs, p); err != nil {
 		return info, fmt.Errorf("helper: %w", err)
 	}
@@ -148,7 +151,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		}
 		defer func() {
 			if err != nil {
-				s.releaseImagePin(pin)
+				s.releaseImagePin(pin, "")
 			}
 		}()
 	}
@@ -228,6 +231,9 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		return info, err
 	}
 	r.imagePin = pin
+	if req.KeepMinRelease {
+		r.dropVault = p.Name // the VM of an image build
+	}
 	// Other requests already see r: change what they read under the lock.
 	record := func(change func()) {
 		s.mu.Lock()
@@ -591,7 +597,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		return info, err
 	}
 	recorded := ""
-	if !maintenance && img.Release > minRel {
+	if !maintenance && !req.KeepMinRelease && img.Release > minRel {
 		// The guest must not run until the new floor has been recorded.
 		if rerr := RaiseMinRelease(s.cfg.MinReleaseDir, image, img.Release, s.cfg.requireRoot()); rerr != nil {
 			if err = releaseRecordError(image, p.Image.RollbackProtection, rerr); err != nil {
@@ -628,7 +634,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 // reap waits for QEMU to exit and releases everything the VM held.
 func (s *Server) reap(r *running, gpus []string) {
 	if r.imagePin != nil {
-		defer s.releaseImagePin(r.imagePin)
+		defer s.releaseImagePin(r.imagePin, r.dropVault)
 	}
 	err := r.qemu.wait()
 	s.log.Info("vm exited", "name", s.nameOf(r), "err", err)

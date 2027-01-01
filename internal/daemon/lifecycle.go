@@ -304,10 +304,18 @@ func (d *Daemon) dropForgotten(name string) {
 	}
 }
 
+// startOptions are the parts of a start that most starts leave out.
+type startOptions struct {
+	boot           string // helperipc.Request.VaultUpgrade
+	reattach       string
+	manifest       string // the only image build to start
+	keepMinRelease bool
+}
+
 // startLocked starts a VM from its policy and image, registers it with the
 // router and saves it so it can be started again by name. Call with d.mu held.
-func (d *Daemon) startLocked(uid, owner int, text, image string, forget bool, keys []string, boot, reattach string) helperipc.Response {
-	resp := d.startVM(uid, owner, text, image, forget, keys, boot, reattach)
+func (d *Daemon) startLocked(uid, owner int, text, image string, forget bool, keys []string, o startOptions) helperipc.Response {
+	resp := d.startVM(uid, owner, text, image, forget, keys, o)
 	if resp.Error == "" {
 		// The reply carries what `scuro ps` would show, so the command can
 		// say which protections this start resolved.
@@ -316,7 +324,7 @@ func (d *Daemon) startLocked(uid, owner int, text, image string, forget bool, ke
 	return resp
 }
 
-func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys []string, boot, reattach string) helperipc.Response {
+func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys []string, o startOptions) helperipc.Response {
 	if err := helperipc.HostChange(); err != nil {
 		return helperipc.Response{Error: err.Error()}
 	}
@@ -350,7 +358,8 @@ func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys [
 	if err != nil {
 		return fail(err)
 	}
-	hreq := helperipc.Request{Op: helperipc.OpStart, Policy: text, Image: image, Owner: owner, VaultUpgrade: boot, RequireNewVault: p.Resources.VaultMiB > 0 && !hasSaved && reattach != helperipc.ReattachVault, Reattach: reattach}
+	hreq := helperipc.Request{Op: helperipc.OpStart, Policy: text, Image: image, Owner: owner, VaultUpgrade: o.boot, RequireNewVault: p.Resources.VaultMiB > 0 && !hasSaved && o.reattach != helperipc.ReattachVault, Reattach: o.reattach,
+		ExpectedManifest: o.manifest, KeepMinRelease: o.keepMinRelease}
 	if secure {
 		hreq.TrustKey = chansec.EncodePin(d.ID.Public)
 	}
@@ -394,8 +403,8 @@ func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys [
 	}
 	d.VMs.Add(v)
 	d.Log.Info("vm registered", "name", p.Name, "cid", info.CID, "secure_channel", secure, "end_to_end", e2e, "owner_uid", owner, "policy", p.Hash())
-	saved := SavedVM{Name: p.Name, Image: image, Policy: text, Owner: owner, Forget: forget, Instance: info.Instance, LoginKeys: keys}
-	if boot == helperipc.VaultBootPrevious {
+	saved := SavedVM{Name: p.Name, Image: image, Policy: text, Owner: owner, Forget: forget, KeepMinRelease: o.keepMinRelease, Instance: info.Instance, LoginKeys: keys}
+	if o.boot == helperipc.VaultBootPrevious {
 		// Recovery is one boot. Keep the approved policy for the next normal start.
 		if current, ok := d.saved().Get(p.Name); ok {
 			saved.Policy = current.Policy
@@ -479,7 +488,7 @@ func (d *Daemon) boot(uid int, req helperipc.Request) helperipc.Response {
 	default:
 		return fail(errors.New("start: unknown vault boot selection"))
 	}
-	return d.startLocked(uid, sv.Owner, sv.Policy, sv.Image, sv.Forget, nil, req.VaultUpgrade, "")
+	return d.startLocked(uid, sv.Owner, sv.Policy, sv.Image, sv.Forget, nil, startOptions{boot: req.VaultUpgrade})
 }
 
 // restart stops a running VM and starts it again from its saved policy and
@@ -498,6 +507,9 @@ func (d *Daemon) restart(uid int, req helperipc.Request) helperipc.Response {
 	}
 	if err := d.canManageSaved(uid, sv); err != nil {
 		return fail(err)
+	}
+	if sv.KeepMinRelease {
+		return fail(fmt.Errorf("%s runs an image build and cannot restart. To end the build, use scuro stop %s", req.Name, req.Name))
 	}
 	timeout, err := stopTimeout(req.Timeout)
 	if err != nil {
@@ -525,7 +537,7 @@ func (d *Daemon) restart(uid int, req helperipc.Request) helperipc.Response {
 	}
 	// A -forget-on-stop VM's entry goes when it stops, so its copy from
 	// before the stop is the definition. Changes to it waited for the stop.
-	resp := d.startLocked(uid, sv.Owner, sv.Policy, sv.Image, sv.Forget, nil, "", "")
+	resp := d.startLocked(uid, sv.Owner, sv.Policy, sv.Image, sv.Forget, nil, startOptions{})
 	if note != "" {
 		resp.Log = note + "\n" + resp.Log
 	}
@@ -1224,7 +1236,7 @@ func (d *Daemon) guestRestartStep(name string, owner int, instance string) (bool
 	if reboot.recoveryPolicy != "" {
 		text, boot = reboot.recoveryPolicy, helperipc.VaultBootPrevious
 	}
-	resp := d.startLocked(owner, owner, text, sv.Image, sv.Forget, nil, boot, "")
+	resp := d.startLocked(owner, owner, text, sv.Image, sv.Forget, nil, startOptions{boot: boot})
 	if resp.Error != "" {
 		return false, errors.New(resp.Error)
 	}
