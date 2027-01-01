@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 )
 
@@ -50,7 +51,7 @@ func Main(arg string) {
 	// thread; QEMU is exec'd from this one.
 	runtime.LockOSThread()
 	err := run(arg)
-	fmt.Fprintln(os.Stderr, "scuro sandbox:", err)
+	fmt.Fprintln(os.Stderr, "scuro sandbox:", strings.TrimPrefix(err.Error(), "sandbox: "))
 	os.Exit(126)
 }
 
