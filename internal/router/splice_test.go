@@ -60,3 +60,37 @@ func BenchmarkSpliceShort(b *testing.B) {
 		site.Close()
 	}
 }
+
+// Data in one direction keeps the other open: a long download sends nothing
+// back, and a command that prints for a long time reads nothing.
+func TestOneWayStreamIsNotIdle(t *testing.T) {
+	const idle = 400 * time.Millisecond
+	for name, join := range map[string]func(caller, answerer net.Conn, idle time.Duration){"splice": splice, "exec": spliceExec} {
+		for _, way := range []string{"to the caller", "from the caller"} {
+			t.Run(name+" "+way, func(t *testing.T) {
+				t.Parallel()
+				caller, in := tcpPair(t)
+				out, answerer := tcpPair(t)
+				done := make(chan struct{})
+				go func() { join(in, out, idle); close(done) }()
+				from, to := answerer, caller
+				if way == "from the caller" {
+					from, to = caller, answerer
+				}
+				var b [1]byte
+				for end := time.Now().Add(4 * idle); time.Now().Before(end); time.Sleep(idle / 8) {
+					from.Write([]byte{'x'})
+					to.SetReadDeadline(time.Now().Add(10 * idle))
+					if _, err := to.Read(b[:]); err != nil {
+						t.Fatalf("closed while data came in: %v", err)
+					}
+				}
+				select { // without data, it ends
+				case <-done:
+				case <-time.After(10 * idle):
+					t.Error("an idle stream stays open")
+				}
+			})
+		}
+	}
+}
