@@ -1,52 +1,30 @@
 package app
 
 import (
-	"io"
-	"os"
-	"path/filepath"
+	"bytes"
 	"testing"
-	"time"
 )
 
-func TestStartForwardKeepsTheKeyOfARunningForward(t *testing.T) {
-	key := filepath.Join(t.TempDir(), "forward.key")
-	if err := os.WriteFile(key, []byte("first\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a := ForwardArgs{Name: "vm", Port: 8080, Listen: "127.0.0.1:8080", KeyFile: key}
-	// systemd-run fails like this when the unit is already loaded.
-	if rc := startForward("u.service", a, io.Discard, io.Discard, func() int { return 1 }); rc != 1 {
-		t.Errorf("exit %d, want 1", rc)
-	}
-	if got, err := os.ReadFile(key); err != nil || string(got) != "first\n" {
-		t.Errorf("the key of the running forward changed: %q %v", got, err)
-	}
-}
-
-func TestStartForwardWaitsForANewKey(t *testing.T) {
-	for _, stale := range []bool{false, true} {
-		key := filepath.Join(t.TempDir(), "forward.key")
-		if stale {
-			if err := os.WriteFile(key, []byte("old\n"), 0o600); err != nil {
-				t.Fatal(err)
+func TestStartForward(t *testing.T) {
+	a := ForwardArgs{Name: "vm", Port: 8080, Listen: "127.0.0.1:9000", KeyFile: "/k"}
+	for name, c := range map[string]struct {
+		raw       bool
+		tool, rc  int
+		out, errs string
+	}{
+		"ready":     {out: "OK: Started a background forward from 127.0.0.1:9000 to vm:8080\n    Key file  /k\n"},
+		"ready raw": {raw: true, out: "OK: Started a background forward from 127.0.0.1:9000 to vm:8080\n"},
+		// systemd-run fails like this for a unit that ends before it is ready
+		// and for a unit that is already loaded.
+		"ended": {raw: true, tool: 4, rc: 1, errs: "Error: The forward to vm:8080 did not start\n    Hint: View the log: journalctl --user -u u.service -e\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a.Raw = c.raw
+			var out, errs bytes.Buffer
+			rc := startForward("u.service", a, &out, &errs, func() int { return c.tool })
+			if rc != c.rc || out.String() != c.out || errs.String() != c.errs {
+				t.Errorf("exit %d\n%s%s", rc, &out, &errs)
 			}
-		}
-		a := ForwardArgs{Name: "vm", Port: 8080, Listen: "127.0.0.1:8080", KeyFile: key}
-		written := make(chan error, 1)
-		rc := startForward("u.service", a, io.Discard, io.Discard, func() int {
-			go func() {
-				time.Sleep(150 * time.Millisecond)
-				os.Remove(key)
-				written <- os.WriteFile(key, []byte("new\n"), 0o600)
-			}()
-			return 0
 		})
-		got, _ := os.ReadFile(key)
-		if rc != 0 || string(got) != "new\n" {
-			t.Errorf("stale key %v: exit %d with key %q, want the new key", stale, rc, got)
-		}
-		if err := <-written; err != nil {
-			t.Fatal(err)
-		}
 	}
 }

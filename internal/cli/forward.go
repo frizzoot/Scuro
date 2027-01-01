@@ -28,6 +28,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
+	"scuro/internal/sdnotify"
 	"scuro/internal/term"
 )
 
@@ -108,7 +109,18 @@ func forwardCmd(args []string, stdout, stderr io.Writer) int {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	go func() { <-sig; l.Close() }()
 
+	// scuro forward -d waits for this.
+	ready := func() bool {
+		if err := sdnotify.Ready(); err != nil {
+			term.UIErr(stderr, "Cannot tell systemd that the forward is ready. "+term.ErrText(err))
+			return false
+		}
+		return true
+	}
 	if a.Raw {
+		if !ready() {
+			return 1
+		}
 		term.UIWarn(stderr, "Forwarding %s to %s:%d without a key. Any process on this host can connect. Press Ctrl-C here to stop forwarding", l.Addr(), a.Name, a.Port)
 		serveForward(l, dial, stderr)
 		return 0
@@ -119,6 +131,9 @@ func forwardCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer os.Remove(a.KeyFile)
+	if !ready() {
+		return 1
+	}
 	writeForwardReady(stderr, l.Addr().String(), a)
 	srv := &http.Server{
 		Handler:           forwardHandler(key, l.Addr(), a.Name, a.Port, dial, stderr),

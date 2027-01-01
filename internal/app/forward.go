@@ -50,9 +50,10 @@ func ForwardUnit(name, port string) (string, error) {
 
 // ForwardRunArgv starts this same command, in the foreground, under systemd.
 // Nothing here goes through a shell. --collect leaves no failed unit behind.
+// Type=notify makes systemd-run wait until the forward listens.
 func ForwardRunArgv(self, unit string, a ForwardArgs) []string {
 	argv := []string{
-		"/usr/bin/systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit,
+		"/usr/bin/systemd-run", "--user", "--quiet", "--collect", "--property=Type=notify", "--unit=" + unit,
 		self, "forward", a.Name, strconv.Itoa(a.Port), "-listen", a.Listen, "-key-file", a.KeyFile,
 	}
 	if a.Raw {
@@ -77,38 +78,18 @@ func ForwardBackground(a ForwardArgs, stdout, stderr io.Writer) int {
 	})
 }
 
-// startForward runs the unit with run and waits for the key of this forward.
-// systemd refuses a second forward to the same port, and the file can then
-// belong to the first one. So the old file stays, and only a new one counts.
+// startForward starts the unit with run, which returns when the forward listens
+// or has ended. The key file of a running forward to the same port stays.
 func startForward(unit string, a ForwardArgs, stdout, stderr io.Writer, run func() int) int {
-	old, _ := os.Stat(a.KeyFile)
 	if rc := run(); rc != 0 {
-		return rc
+		term.UIErr(stderr, fmt.Sprintf("The forward to %s:%d did not start", a.Name, a.Port), "View the log: journalctl --user -u "+unit+" -e")
+		return 1
 	}
-	if !a.Raw {
-		for i := 0; ; i++ {
-			if st, err := os.Stat(a.KeyFile); err == nil && st.Size() > 0 && newFile(old, st) {
-				break
-			}
-			if i == 50 {
-				term.UIErr(stderr, unit+" did not start", "View the log: journalctl --user -u "+unit+" -e")
-				return 1
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	}
-	addr := a.Listen
-	term.UIOK(stdout, "Started a background forward from %s to %s:%d", addr, a.Name, a.Port)
+	term.UIOK(stdout, "Started a background forward from %s to %s:%d", a.Listen, a.Name, a.Port)
 	if !a.Raw {
 		term.UIRows(stdout, [2]string{"Key file", a.KeyFile})
 	}
 	return 0
-}
-
-// newFile reports whether now is another file than old, which is nil if there
-// was none. A forward always makes a new file for its key.
-func newFile(old, now os.FileInfo) bool {
-	return old == nil || !os.SameFile(old, now) || !old.ModTime().Equal(now.ModTime())
 }
 
 func RunTool(stdout, stderr io.Writer, argv ...string) int {
