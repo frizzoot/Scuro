@@ -32,7 +32,8 @@ func deadlineRefresh(idle time.Duration) time.Duration {
 }
 
 // splice copies both ways until both directions finish or the stream is
-// idle for longer than idle. EOF in one direction half-closes the other.
+// idle for longer than idle. Data in one direction keeps the other open too: a
+// long download sends nothing back. EOF in one direction half-closes the other.
 func splice(a, b net.Conn, idle time.Duration) {
 	var wg sync.WaitGroup
 	refresh := deadlineRefresh(idle)
@@ -53,7 +54,7 @@ func splice(a, b net.Conn, idle time.Duration) {
 			if n > 0 {
 				now = time.Now()
 				if lastWrite.IsZero() || now.Sub(lastWrite) >= refresh {
-					dst.SetWriteDeadline(now.Add(idle))
+					dst.SetDeadline(now.Add(idle))
 					lastWrite = now
 				}
 				if _, werr := dst.Write(buf[:n]); werr != nil {
@@ -206,8 +207,8 @@ const execDrain = 10 * time.Second
 // ends the input direction: the guest's output, which ends with the exit
 // status, is still delivered, for at most execDrain. Once the guest's output
 // ends, the input direction stops too, so the session slot is released
-// without waiting on the caller. Any other failure, an idle stream, or a
-// caller that goes away still ends both directions at once.
+// without waiting on the caller. Any other failure, a stream that is idle in
+// both directions, or a caller that goes away still ends both at once.
 func spliceExec(host, guest net.Conn, idle time.Duration) {
 	closeBoth := func() { host.Close(); guest.Close() }
 	var (
@@ -247,7 +248,7 @@ func spliceExec(host, guest net.Conn, idle time.Duration) {
 			if n > 0 {
 				now = time.Now()
 				if lastWrite.IsZero() || now.Sub(lastWrite) >= refresh {
-					host.SetWriteDeadline(now.Add(idle))
+					host.SetDeadline(now.Add(idle))
 					lastWrite = now
 				}
 				if _, werr := host.Write(buf[:n]); werr != nil {
@@ -295,7 +296,7 @@ func spliceExec(host, guest net.Conn, idle time.Duration) {
 					return
 				}
 				if lastWrite.IsZero() || now.Sub(lastWrite) >= refresh {
-					guest.SetWriteDeadline(now.Add(idle))
+					guest.SetDeadline(now.Add(idle))
 					lastWrite = now
 				}
 				mu.Unlock()

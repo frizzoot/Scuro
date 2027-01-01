@@ -394,7 +394,7 @@ VM, and turning it off ends open sessions.
   pipe and `scuro exec -json` get every byte unchanged. Treat the output as untrusted, even after decoding the JSON.
 - Commands get no terminal, so full-screen programs and password prompts do not work.
 - The policy router relays input and output without logging them. It logs the program name, without
-  arguments, with `audit=true`. A session ends after ten minutes without data.
+  arguments, with `audit=true`. A session ends after ten minutes without input or output.
 - A VM needs a workload that keeps running, since it stops when the workload exits.
   The `workbench` image has one for general use.
 
@@ -508,7 +508,7 @@ scuro try debian
   failed. The exit status is 0 when the Scuro steps worked, whatever the status of the command,
   and 1 when they did not.
 - A command through the guest agent gets no terminal, and its session ends after ten minutes
-  without output.
+  without input or output.
 
 ## ssh and forwarded ports
 

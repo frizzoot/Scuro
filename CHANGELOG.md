@@ -10,6 +10,11 @@
   that image. Before, they made one without network access and without `scuro exec`, unless
   `-policy-from` named the file. An existing policy still stays as it is.
 
+- A connection that carries data in one direction only is no longer closed after ten minutes.
+  This affected long downloads under a full access rule, forwarded ports, connections between VMs,
+  and `scuro exec` and `scuro cp` sessions. A connection without any data still ends after ten
+  minutes.
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and
