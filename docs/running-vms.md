@@ -269,7 +269,8 @@ scuro dashboard        # all of this live, with keys instead of commands
 
 The host keeps the end of what a VM prints: once a console log takes 16 MiB on the disk, only its
 last 4 MiB stay. `scuro logs -f` ends when the VM stops, and a restart does not continue it. When the
-host removes text before `-f` has printed it, a warning marks the place.
+host removes text before `-f` has printed it, a warning marks the place. The log of a VM stays after the VM stops,
+also with `-forget-on-stop`, until a VM with the same hostname starts.
 
 `scuro ps` prints one line for each VM: name, state, health, uptime, CPU, memory, scratch and
 vault use, image and a security summary. `scuro ps -v` adds a second line under each running VM

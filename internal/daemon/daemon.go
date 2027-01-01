@@ -174,7 +174,7 @@ func (d *Daemon) canManage(uid int, name string) error {
 			d.Log.Warn("refused: not the VM's owner", "name", name, "uid", uid, "owner", sv.Owner)
 			return fmt.Errorf("%s belongs to %s, and only its owner or root may do that", name, ownerName(sv.Owner))
 		}
-		return fmt.Errorf("%s is not running and has no saved definition here. Start it first (only root may manage VMs this daemon does not know)", name)
+		return unknownVMError{fmt.Errorf("%s is not running and has no saved definition here. Start it first (only root may manage VMs this daemon does not know)", name)}
 	}
 	d.Log.Warn("refused: not the VM's owner", "name", name, "uid", uid, "owner", v.Owner)
 	return fmt.Errorf("%s belongs to %s, and only its owner or root may do that", name, ownerName(v.Owner))
@@ -195,6 +195,9 @@ func (d *Daemon) canManageSaved(uid int, sv SavedVM) error {
 	return fmt.Errorf("the saved definition of %s belongs to %s", sv.Name, ownerName(sv.Owner))
 }
 
+// unknownVMError is the refusal for a name that no VM has now.
+type unknownVMError struct{ error }
+
 // DoAs handles one CLI request from the host user uid.
 func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 	if req.Placement != nil {
@@ -207,7 +210,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		return helperipc.Response{Error: "vault backup operations require a streaming connection"}
 	}
 	if (req.ExpectedInstance != "" && req.Op != helperipc.OpStop && req.Op != helperipc.OpRestart && req.Op != helperipc.OpPause && req.Op != helperipc.OpResume && req.Op != helperipc.OpRemove && req.Op != helperipc.OpSSHLogin && req.Op != helperipc.OpNetActivity && req.Op != helperipc.OpAllowRead && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan) ||
-		(req.Op != helperipc.OpStart && req.Op != helperipc.OpStartPlan && (req.ReuseVault || req.ReuseDisk)) || req.Reattach != "" || req.RequireNewVault || req.Peer != "" ||
+		(req.Op != helperipc.OpStart && req.Op != helperipc.OpStartPlan && (req.ReuseVault || req.ReuseDisk)) || req.Reattach != "" || req.RequireNewVault || req.RecordedOwner || req.Peer != "" ||
 		(req.Op != helperipc.OpVaultRemove && req.ExpectedVaultID != "") ||
 		(req.Op != helperipc.OpDiskRemove && req.ExpectedDiskID != "") ||
 		(req.Op != helperipc.OpImageRemove && req.ExpectedManifest != "") ||
@@ -445,23 +448,28 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		if err := d.canManage(uid, req.Name); err != nil {
-			return fail(err)
-		}
-		if _, routed := d.VMs.ByName(req.Name); routed {
+		// The logs of a VM that is forgotten when it stops stay. They say why it
+		// stopped, and the helper knows whose they are.
+		refused := d.canManage(uid, req.Name)
+		if _, routed := d.VMs.ByName(req.Name); refused == nil && routed {
 			if _, err := d.streamInstance(req.Name); err != nil {
 				// Once the VM is stopped, use the helper's live ownership
 				// or the saved definition, never the stale registry entry.
 				d.VMs.Remove(req.Name)
-				if err := d.canManage(uid, req.Name); err != nil {
-					return fail(err)
-				}
+				refused = d.canManage(uid, req.Name)
 			}
 		}
+		gone := errors.As(refused, new(unknownVMError))
+		if refused != nil && !gone {
+			return fail(refused)
+		}
 		// Rebuild the request so only the logs fields reach the helper.
-		resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpLogs, Name: req.Name, Owner: owner, Lines: req.Lines, Follow: req.Follow})
+		resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpLogs, Name: req.Name, Owner: owner, Lines: req.Lines, Follow: req.Follow, RecordedOwner: gone})
 		if err != nil {
 			return fail(err)
+		}
+		if gone && resp.Error != "" {
+			return fail(refused)
 		}
 		return *resp
 	case helperipc.OpPolicies:

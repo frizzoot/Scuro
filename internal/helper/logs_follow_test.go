@@ -413,6 +413,13 @@ func TestLogsStayWithTheirOwner(t *testing.T) {
 	if r := read(1002, false); r.Log != "secret\n" {
 		t.Errorf("a log without a record: %+v", r)
 	}
+	// Of a VM that is gone, only the record says whose log it is.
+	gone := func(owner int) string {
+		return s.Do(helperipc.Request{Op: helperipc.OpLogs, Name: "web", Owner: owner, RecordedOwner: true}).Log
+	}
+	if gone(1002) != "" {
+		t.Error("gave a log without a record to somebody")
+	}
 	if err := s.recordLogOwner("web", 1001); err != nil {
 		t.Fatal(err)
 	}
@@ -422,6 +429,9 @@ func TestLogsStayWithTheirOwner(t *testing.T) {
 				t.Errorf("owner %d, follow %v: %+v", owner, follow, r)
 			}
 		}
+	}
+	if gone(1001) != "secret\n" || gone(1002) != "" {
+		t.Error("the log of a VM that is gone did not go to its owner alone")
 	}
 	// A record that was not written completely names nobody.
 	write(logOwnerExt, "")

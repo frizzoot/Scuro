@@ -324,6 +324,9 @@ type Request struct {
 	// empty position asks for the last lines and where to go on. Logs
 	// needs Owner, 0 for a caller who may read every log.
 	Follow *LogPosition `json:"follow,omitempty"`
+	// RecordedOwner asks Logs for the logs of a VM that is gone: Owner must be
+	// the recorded owner of the log. The daemon sets it.
+	RecordedOwner bool `json:"recorded_owner,omitempty"`
 	// Forward: the port in the VM named by Name
 	Port int `json:"port,omitempty"`
 	// Exec: what to run or copy in the VM named by Name
