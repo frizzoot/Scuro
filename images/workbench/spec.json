@@ -8,6 +8,8 @@
     "ca-certificates",
     "git",
     "jq",
+    "less",
+    "nano",
     "ripgrep",
     "unzip",
     "file",

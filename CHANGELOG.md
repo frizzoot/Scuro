@@ -15,6 +15,7 @@
   `scuro exec -tty VM COMMAND` runs one program in a terminal. The policy needs
   `network.host_exec`, as for other commands. The image needs the guest agent of this version,
   so rebuild older images. See [Run commands and copy files](docs/running-vms.md#run-commands-and-copy-files).
+  The Workbench image now has `nano` and `less` for this.
 
 - `scuro exec -check -json` now also prints a result with a reason when a VM does not take
   commands, and `scuro exec -instance ID` uses one boot of a VM only.
