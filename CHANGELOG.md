@@ -20,6 +20,17 @@
 - `scuro exec -check -json` now also prints a result with a reason when a VM does not take
   commands, and `scuro exec -instance ID` uses one boot of a VM only.
 
+- When the service or the guest agent does not confirm a command, `scuro exec` now says that the
+  command may have started. Before, it could say that the image is too old. `scuro cp` no longer
+  copies again over SSH in this case.
+
+- The summary and the JSON preview of `scuro build` now show the policy that the build writes,
+  also for a recipe with another name. The command that repeats a build keeps the recipe and its
+  policy. Before, a repeated build of Workbench did not allow `scuro exec`.
+
+- The keys that leave `scuro console` now also work while the VM takes no input. Both
+  `scuro console` and `scuro exec` bring back every terminal setting that they let a program change.
+
 - Full-screen programs now look right in `scuro console` too. Scuro removed some of the harmless
   control sequences that they draw with.
 

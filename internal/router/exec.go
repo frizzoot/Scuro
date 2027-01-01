@@ -16,6 +16,39 @@ import (
 // in an open shell for hours, and the end of the VM or of the caller closes it.
 const terminalIdle = 24 * time.Hour
 
+// noExecReply is the outcome of a request that the agent of target did not
+// answer. The agent starts a command before it replies, so a lost reply says
+// nothing about the command.
+func (r *Router) noExecReply(parent context.Context, target *VM, req proto.ExecRequest, err error) proto.ConnectReply {
+	// An agent from before terminals cannot read a request with a size and closes
+	// the connection, so nothing ran. Two checks, which start nothing, confirm
+	// that this is such an agent: it answers only the one without a size.
+	if req.Size != nil && errors.Is(err, io.EOF) {
+		ctx, cancel := context.WithTimeout(parent, r.DialTimeout/2)
+		defer cancel()
+		check := func(size *proto.ExecSize) error {
+			c, err := r.dialVM(ctx, target)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			defer context.AfterFunc(ctx, func() { c.Close() })()
+			if err := proto.Write(c, proto.TypeInboundHeader, proto.InboundHeader{From: policy.PeerHost, Exec: &proto.ExecRequest{Kind: proto.ExecCheck, Size: size}}); err != nil {
+				return err
+			}
+			return proto.Read(c, proto.TypeExecReply, &proto.ConnectReply{})
+		}
+		if errors.Is(check(req.Size), io.EOF) && check(nil) == nil {
+			return proto.ConnectReply{Code: proto.CodeUnsupported}
+		}
+	}
+	rep := proto.ConnectReply{Code: proto.CodeUnconfirmed, Message: proto.LostExecReply("the guest agent", req.Kind)}
+	if req.Kind == proto.ExecCheck {
+		rep.Code = proto.CodeConnectFailed // a check changes nothing, so it can be sent again
+	}
+	return rep
+}
+
 // ServeHostExec joins a connection from the host (`scuro exec`, `scuro cp`) to
 // the guest agent of the named VM, to run a command or copy files, if that
 // VM's policy has host_exec on. Like ServeHost it reports the outcome through
@@ -75,15 +108,8 @@ func (r *Router) ServeHostExec(c net.Conn, name, expected string, req proto.Exec
 		return
 	}
 	var rep proto.ConnectReply
-	err = proto.Read(out, proto.TypeExecReply, &rep)
-	if req.Size != nil && errors.Is(err, io.EOF) {
-		// An agent from before terminals refuses the whole request, so
-		// nothing ran.
-		rep, err = proto.ConnectReply{Code: proto.CodeUnsupported}, nil
-	}
-	if err != nil {
-		reply(proto.CodeConnectFailed, "the VM's agent cannot run commands (an image built before this feature?)")
-		return
+	if err := proto.Read(out, proto.TypeExecReply, &rep); err != nil {
+		rep = r.noExecReply(parent, target, req, err)
 	}
 	out.SetDeadline(time.Time{})
 	prog := ""

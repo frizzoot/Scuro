@@ -29,7 +29,7 @@ const maxCopyNote = 4 << 10
 // agentCopy copies through the VM's guest agent: a tar stream over the same
 // session as `scuro exec`, so the VM needs no sshd and no listen rule. It
 // returns handled=false, with nothing moved, when the VM's policy has no
-// host_exec or the agent cannot run commands, and `scuro cp` then uses ssh as
+// host_exec or the VM has no workload, and `scuro cp` then uses ssh as
 // before. Whatever comes out of a VM is unpacked only as plain files and
 // directories under the destination, and only under the name that was requested
 // (see package filecopy).
@@ -86,8 +86,7 @@ func reportCopy(stderr io.Writer, vm string, err error) int {
 // its agent.
 func noAgentCopy(err error) bool {
 	m := err.Error()
-	return strings.Contains(m, proto.MsgHostExecOff) || strings.Contains(m, "cannot run commands") ||
-		strings.Contains(m, "no workload")
+	return strings.Contains(m, proto.MsgHostExecOff) || strings.Contains(m, "no workload")
 }
 
 // agentPut copies the local sources to remote in the VM.

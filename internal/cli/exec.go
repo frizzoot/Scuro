@@ -259,7 +259,11 @@ func execHint(err error) string {
 // dialExec asks the daemon for an exec session in the VM. When it returns
 // without error the connection carries exec frames.
 func dialExecInstance(socket, name string, req *proto.ExecRequest, expected string) (net.Conn, error) {
-	return app.DialStream(socket, helperipc.Request{Op: helperipc.OpExec, Name: name, Exec: req, ExpectedInstance: expected})
+	conn, err := app.DialStream(socket, helperipc.Request{Op: helperipc.OpExec, Name: name, Exec: req, ExpectedInstance: expected})
+	if lost := (*app.LostReplyError)(nil); errors.As(err, &lost) {
+		err = errors.New("exec in " + name + ": " + proto.LostExecReply("the service", req.Kind))
+	}
+	return conn, err
 }
 
 // runExecSession sends stdin to the command, copies its output, and returns its

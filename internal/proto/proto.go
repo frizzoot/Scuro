@@ -142,9 +142,12 @@ const (
 	// CodeUnsupported: the guest agent does not know the request kind, so
 	// it was built before this host's agent.
 	CodeUnsupported = "unsupported"
-	// Host port checks use these after connecting to the guest agent.
+	// CodeServiceUnavailable: the guest agent cannot connect to the service
+	// of a host port check.
 	CodeServiceUnavailable = "service_unavailable"
-	CodeUnconfirmed        = "unconfirmed"
+	// CodeUnconfirmed: the guest agent got the request and did not confirm it.
+	// Its outcome is unknown, so nothing may send it again by itself.
+	CodeUnconfirmed = "unconfirmed"
 )
 
 // ConnectReply answers a ConnectRequest. A guest gets only the Code: the

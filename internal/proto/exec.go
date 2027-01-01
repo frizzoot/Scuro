@@ -26,6 +26,19 @@ const (
 // host_exec. `scuro cp` looks for it to fall back to ssh.
 const MsgHostExecOff = "host_exec is off in this VM's policy"
 
+// LostExecReply says that a request of this kind got no reply from whom. The agent
+// starts a command before it replies, so the command can have run.
+func LostExecReply(whom, kind string) string {
+	lost := "Scuro lost contact with " + whom + " before it could confirm "
+	switch kind {
+	case ExecCheck:
+		return lost + "that the VM takes commands"
+	case ExecPut, ExecGet:
+		return lost + "whether the copy started. Check the files before copying again"
+	}
+	return lost + "whether the command started. Check its effects before running it again"
+}
+
 // Limits the agent and the router enforce on an exec request.
 const (
 	MaxExecArgs     = 256

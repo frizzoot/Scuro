@@ -394,7 +394,7 @@ VM, and turning it off ends open sessions.
   Scuro counts bytes before terminal filtering or JSON capture. A stream can receive the first
   N bytes. Exceeding the limit returns an error, including with `-json`. Stderr is independent.
 - `scuro exec -check NAME` checks the guest's command context through the same authorized connection as exec, without running a command. A guest agent older than the host cannot answer the check: the error says so, and `-wait` stops at once instead of waiting. Rebuild the image to update its guest agent. A VM that stopped and a VM that another boot replaced each get their own error.
-- If the connection closes before the exit status arrives, `scuro exec` fails and says that the command may have finished. Check its effects before running it again. Scuro never runs a command again by itself.
+- If the connection closes before the exit status arrives, `scuro exec` fails and says that the command may have finished. If it closes before the guest agent confirms the start, `scuro exec` says that the command may have started. Check its effects before running it again. Scuro never runs a command again by itself.
 - On a terminal, the output passes the same filter as `scuro console`: text, colors and cursor movement stay, and
   sequences that could write the clipboard, change the title or make the terminal type a reply are removed. A file, a
   pipe and `scuro exec -json` get every byte unchanged. Treat the output as untrusted, even after decoding the JSON.
@@ -405,6 +405,8 @@ VM, and turning it off ends open sessions.
 - If a program with a terminal does not answer, press Enter and type `~~.` (two tildes and a period). This ends the
   session and stops the programs that were started in it, also those in the background. The end of the
   connection and a closed window do the same. A program that made a session of its own continues, such as `tmux`.
+  The keys also work while the VM takes no input. If 1 MiB of input waits and the VM takes nothing for 5 seconds,
+  Scuro ends the session and drops the rest of the input.
 - The image needs a guest agent of v0.1.0-alpha.5 or later for a terminal. `scuro exec -check -tty NAME` checks this
   without running a command. Otherwise, rebuild the image.
 - `-instance ID` uses one boot of the VM only. `scuro ps -json` shows the ID.
