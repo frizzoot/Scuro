@@ -53,6 +53,15 @@ func TestSavedVMOfNewerVersion(t *testing.T) {
 			if got := d.DoAs(1001, helperipc.Request{Op: helperipc.OpStartSaved, Name: "web"}).Error; got != "web is not a saved VM" {
 				t.Errorf("another user learns %q", got)
 			}
+			for uid, want := range map[int]bool{1000: true, 0: true, 1001: false} {
+				r := d.DoAs(uid, helperipc.Request{Op: helperipc.OpList, All: true})
+				if r.Error != "" || (len(r.Unread) == 1) != want {
+					t.Fatalf("the list of user %d: %+v", uid, r)
+				}
+				if want {
+					notDamaged(t, "the list", r.Unread[0].Problem)
+				}
+			}
 			db, _ := saved.Get("db")
 			db.Name = "web"
 			if err := saved.Put(db); err == nil {
@@ -83,6 +92,12 @@ func TestSecretsOfNewerVersion(t *testing.T) {
 					t.Fatal("it was read")
 				}
 				notDamaged(t, "the secret", err.Error())
+				for uid, want := range map[int]bool{1000: true, 0: true, 1001: false} {
+					r := d.DoAs(uid, helperipc.Request{Op: helperipc.OpSecretListTyped})
+					if r.Error != "" || (len(r.Unread) == 1 && r.Unread[0].Name == "github") != want {
+						t.Errorf("the list of user %d: %+v", uid, r)
+					}
+				}
 				if _, err := d.Secrets.Get("api", 1000); err != nil {
 					t.Errorf("another secret: %v", err)
 				}

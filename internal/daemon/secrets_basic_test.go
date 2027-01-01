@@ -21,7 +21,7 @@ func TestUsernamePasswordSealedOwnershipRotationAndExplicitUse(t *testing.T) {
 	if bytes.Contains(data, []byte("DUMMY")) || bytes.Contains(data, []byte("payload")) {
 		t.Fatal("pair reached disk as plaintext")
 	}
-	rows, _ := d.listTypedSecrets(1005)
+	rows, _, _ := d.listTypedSecrets(1005)
 	meta, _ := json.Marshal(rows)
 	if bytes.Contains(meta, []byte("DUMMY")) || len(rows) != 1 || len(rows[0].Fields) != 2 || rows[0].Bytes != p.Bytes() {
 		t.Fatal("pair metadata contains values or incorrect shape")
@@ -47,7 +47,7 @@ func TestUsernamePasswordSealedOwnershipRotationAndExplicitUse(t *testing.T) {
 	if err := d2.setTypedSecret(1005, "login", p, 1); err == nil {
 		t.Fatal("stale pair rotation succeeded")
 	}
-	rows, _ = d2.listTypedSecrets(1005)
+	rows, _, _ = d2.listTypedSecrets(1005)
 	if rows[0].Revision != 2 || rows[0].OwnerUID != 1005 {
 		t.Fatal("pair rotation lost owner/version")
 	}
@@ -78,7 +78,7 @@ func TestUsernamePasswordSealedOwnershipRotationAndExplicitUse(t *testing.T) {
 	if err := locked.Secrets.EnableSeal(&fakeTPM{locked: true}); err == nil {
 		t.Fatal("locked TPM opened")
 	}
-	rows, err = locked.listTypedSecrets(1005)
+	rows, _, err = locked.listTypedSecrets(1005)
 	if err != nil || len(rows) != 1 || rows[0].Fields[0] != "username" {
 		t.Fatal("locked Login metadata unavailable")
 	}

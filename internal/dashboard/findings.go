@@ -193,6 +193,9 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 			add("Warning", "Machine", v.Name, "protection", joinComma(is), screenMachines, "All")
 		}
 	}
+	for _, u := range r.UnreadVMs {
+		add("Error", "Machine", u.Name, "unreadable", term.UpperFirst(u.Problem), screenMachines, "All")
+	}
 	for _, k := range r.Kernels {
 		if k.Error != "" && !(k.Kind == "gpu" && k.Error == "not found") {
 			add("Error", "Kernel", k.Kind, "error", term.UpperFirst(k.Error), screenAssets, "Kernels")
@@ -227,7 +230,7 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 		switch {
 		case v.Error != "":
 			add("Error", "Vault", v.Name, "unreadable", term.UpperFirst(v.Error), screenAssets, "Vaults")
-		case !vmExists(r.VMs, v.Name):
+		case !vmExists(r.VMs, v.Name) && !app.IsUnread(r.UnreadVMs, v.Name):
 			add("Warning", "Vault", v.Name, "retained", "Retained without a matching VM", screenAssets, "Vaults")
 		}
 	}
@@ -236,7 +239,7 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 			add("Error", "Disk", d.Name, "unreadable", "Disk record unreadable. Size and reuse are unknown. Inspect the helper journal", screenAssets, "Disks")
 			continue
 		}
-		if !d.Ephemeral && !vmExists(r.VMs, d.Name) {
+		if !d.Ephemeral && !vmExists(r.VMs, d.Name) && !app.IsUnread(r.UnreadVMs, d.Name) {
 			add("Warning", "Disk", d.Name, "retained", "Retained without a matching VM", screenAssets, "Disks")
 		}
 	}

@@ -236,7 +236,7 @@ func reportSections(r *app.ReportData) []reportSection {
 			continue
 		}
 		if v.Error != "" {
-			vm, vs := app.VMColumn(r.VMs, v.Name)
+			vm, vs := app.VMColumn(r.VMs, r.UnreadVMs, v.Name)
 			vaults.AddStyled([]string{c(v.Name), "?", "Needs attention: " + c(v.Error), vm}, []string{"", "", term.AnsiYellow, vs})
 			continue
 		}
@@ -244,14 +244,14 @@ func reportSections(r *app.ReportData) []reportSection {
 		if v.Mode == helperipc.VaultPlain {
 			style = term.AnsiYellow
 		}
-		vm, vs := app.VMColumn(r.VMs, v.Name)
+		vm, vs := app.VMColumn(r.VMs, r.UnreadVMs, v.Name)
 		vaults.AddStyled([]string{c(v.Name), term.HumanBytes(uint64(v.MiB) << 20), yesNo(v.Mode != helperipc.VaultPlain, "Encrypted", "Not encrypted"), vm},
 			[]string{"", "", style, vs})
 	}
 
 	disks := term.NewTable("NAME", "SIZE", "IMAGE", "KEPT", "VM")
 	for _, d := range r.Disks {
-		vm, vs := app.VMColumn(r.VMs, d.Name)
+		vm, vs := app.VMColumn(r.VMs, r.UnreadVMs, d.Name)
 		if d.Unreadable {
 			disks.AddStyled([]string{c(d.Name), "?", "Needs attention: record unreadable", "Unknown", vm}, []string{"", "", term.AnsiYellow, "", vs})
 			continue

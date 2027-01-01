@@ -695,6 +695,10 @@ type Response struct {
 	// SecretsLocked answers OpSecretListTyped and says that the secret store
 	// is sealed and could not be opened (also when it holds no secrets yet).
 	SecretsLocked bool `json:"secrets_locked,omitempty"`
+	// Unread answers OpList with All, and OpSecretListTyped. It names the saved
+	// VMs or secrets of the caller that exist but cannot be used, so that no one
+	// takes them for lost.
+	Unread []Unread `json:"unread,omitempty"`
 	// SecretsReset answers OpSecretReset.
 	SecretsReset *SecretsReset `json:"secrets_reset,omitempty"`
 	Info         *VMDetail     `json:"info,omitempty"`
@@ -714,6 +718,12 @@ type Response struct {
 	// Apply answers OpApply with the typed result; Log keeps the same
 	// outcome in words for the CLI.
 	Apply *ApplyResult `json:"apply,omitempty"`
+}
+
+// Unread is a saved VM or a secret whose file this version cannot use.
+type Unread struct {
+	Name    string `json:"name"`
+	Problem string `json:"problem"` // a sentence that names it, without the final period
 }
 
 // ClonePlan is what a clone would save. Memory, vault and disk are never copied.

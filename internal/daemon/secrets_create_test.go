@@ -74,7 +74,7 @@ func TestTypedCreateOnlyIsAtomicAndPreservesExistingRecords(t *testing.T) {
 	if got, _ := d.Secrets.Get("legacy", 1005); got != "DUMMY-LEGACY" {
 		t.Fatal("create-only changed legacy bytes")
 	}
-	rows, _ := d.listTypedSecrets(1005)
+	rows, _, _ := d.listTypedSecrets(1005)
 	if len(rows) != 2 || rows[0].Revision != 1 {
 		t.Fatal("refusal changed the existing revision")
 	}

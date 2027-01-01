@@ -200,3 +200,17 @@ func TestFindingsSurviveUnreadParts(t *testing.T) {
 		t.Errorf("retained vault: %+v", m.attnList())
 	}
 }
+
+// A saved VM that cannot be used needs attention, and its vault does not count
+// as one that a removed VM left behind.
+func TestFindingForAVMThatCannotBeUsed(t *testing.T) {
+	m := homeModel(t)
+	r := *m.rep
+	r.At = r.At.Add(time.Minute)
+	r.Vaults = []helperipc.VaultInfo{{Name: "old", MiB: 64}, {Name: "gone", MiB: 64}}
+	r.UnreadVMs = []helperipc.Unread{{Name: "old", Problem: "the saved definition of old cannot be used"}}
+	m.result(dashResult{act: *reportAction(), resp: &helperipc.Response{}, rep: &r})
+	if findingIndex(m, "Machine", "old") < 0 || findingIndex(m, "Vault", "gone") < 0 || findingIndex(m, "Vault", "old") >= 0 {
+		t.Errorf("findings: %+v", m.attnList())
+	}
+}

@@ -59,23 +59,25 @@ func FullInternetVMs(net []helperipc.VMNet) []string {
 
 // ReportData is one read of everything the report shows.
 type ReportData struct {
-	Kernels  []KernelInfo
-	Builds   []buildinfo.Component
-	User     string
-	UID      int
-	Host     string
-	At       time.Time
-	VMs      []helperipc.VMInfo
-	Net      []helperipc.VMNet
-	Images   []helperipc.ImageInfo
-	Vaults   []helperipc.VaultInfo
-	Disks    []helperipc.DiskInfo
-	Cards    []helperipc.GPUCard
-	Secrets  []helperipc.TypedSecretInfo
-	Policies []PolFile
-	Forwards []ForwardRow
-	Firewall *firewall.Settings
-	Limits   *helperipc.HostLimits
+	Kernels []KernelInfo
+	Builds  []buildinfo.Component
+	User    string
+	UID     int
+	Host    string
+	At      time.Time
+	VMs     []helperipc.VMInfo
+	// UnreadVMs are saved VMs that exist but cannot be used.
+	UnreadVMs []helperipc.Unread
+	Net       []helperipc.VMNet
+	Images    []helperipc.ImageInfo
+	Vaults    []helperipc.VaultInfo
+	Disks     []helperipc.DiskInfo
+	Cards     []helperipc.GPUCard
+	Secrets   []helperipc.TypedSecretInfo
+	Policies  []PolFile
+	Forwards  []ForwardRow
+	Firewall  *firewall.Settings
+	Limits    *helperipc.HostLimits
 	// Missing names the parts that could not be read, with the reason.
 	Missing []string
 	// Unread maps a summary row (its Resource) that could not be read, or
@@ -131,7 +133,19 @@ func ReadReport(d ReportDeps) (*ReportData, error) {
 		return nil, err
 	}
 	r.VMs, r.Images, r.Vaults, r.Disks, r.Cards = st.VMs, st.Images, st.Vaults, st.Disks, st.Cards
-	r.Kernels = st.Kernels
+	r.Kernels, r.UnreadVMs = st.Kernels, st.Unread
+	partly := func(what string, list []helperipc.Unread) {
+		if len(list) == 0 {
+			return
+		}
+		var why []string
+		for _, u := range list {
+			why = append(why, term.ErrText(errors.New(u.Problem)))
+		}
+		r.Missing = append(r.Missing, what+" not all included: "+strings.Join(why, ". "))
+		r.unread(strings.Join(why, ". "), what)
+	}
+	partly("Machines", st.Unread)
 	if st.CardsErr != nil {
 		r.Missing = append(r.Missing, "GPUs not included: "+term.ErrText(st.CardsErr))
 		r.unread(term.ErrText(st.CardsErr), "GPUs")
@@ -165,7 +179,9 @@ func ReadReport(d ReportDeps) (*ReportData, error) {
 	go func() { defer wg.Done(); pols, polIssues = d.Policies() }()
 
 	r.Net = get("Routes and host access", helperipc.Request{Op: helperipc.OpNetwork}, "Routes", "Host Access").Net
-	r.Secrets = get("Secrets", helperipc.Request{Op: helperipc.OpSecretListTyped}, "Secrets").TypedSecrets
+	secrets := get("Secrets", helperipc.Request{Op: helperipc.OpSecretListTyped}, "Secrets")
+	r.Secrets = secrets.TypedSecrets
+	partly("Secrets", secrets.Unread)
 	r.Limits = get("Limits", helperipc.Request{Op: helperipc.OpLimits}).Limits
 	wg.Wait()
 	r.Forwards = fwds

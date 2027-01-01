@@ -40,11 +40,12 @@ func typedSecretCmd(args []string, stdout, stderr io.Writer) int {
 		if r.Error != "" {
 			return bad(r.Error)
 		}
+		reportUnread(r, stderr)
 		if *asJSON {
 			return writeJSONObject(stdout, stderr, map[string]any{"secrets": orEmpty(r.TypedSecrets), "locked": r.SecretsLocked})
 		}
 		writeSecrets(stdout, r.TypedSecrets)
-		if len(r.TypedSecrets) == 0 && !r.SecretsLocked {
+		if len(r.TypedSecrets) == 0 && !r.SecretsLocked && len(r.Unread) == 0 {
 			term.UINote(stderr, "No secrets stored")
 		}
 		if r.SecretsLocked {

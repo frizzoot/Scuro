@@ -53,11 +53,11 @@ func TestTypedSecretsOwnershipAndRevision(t *testing.T) {
 	if err := d.setTypedSecret(0, "typed", p, 1); err != nil {
 		t.Fatal(err)
 	}
-	list, err := d.listTypedSecrets(1005)
+	list, _, err := d.listTypedSecrets(1005)
 	if err != nil || len(list) != 1 || list[0].Revision != 2 || list[0].OwnerUID != 1005 {
 		t.Fatal("metadata lost owner/revision", list, err)
 	}
-	other, _ := d.listTypedSecrets(1000)
+	other, _, _ := d.listTypedSecrets(1000)
 	if len(other) != 0 {
 		t.Fatal("cross-owner metadata exposed")
 	}
@@ -77,7 +77,7 @@ func TestTypedSecretsOwnershipAndRevision(t *testing.T) {
 	if _, err := d.Secrets.Get("old", 1005); err == nil {
 		t.Fatal("untyped secret file was read")
 	}
-	if rows, err := d.listTypedSecrets(1005); err != nil || len(rows) != 1 || rows[0].Name != "typed" {
+	if rows, _, err := d.listTypedSecrets(1005); err != nil || len(rows) != 1 || rows[0].Name != "typed" {
 		t.Fatal("an untyped file reached the list", rows, err)
 	}
 	// Root removes it; the name can then be set again as a typed secret.
@@ -135,7 +135,7 @@ func TestTypedSealingMetadataTamperAndLockedStore(t *testing.T) {
 	if err := locked.Secrets.EnableSeal(&fakeTPM{locked: true}); err == nil {
 		t.Fatal("fake locked TPM opened")
 	}
-	list, err := locked.listTypedSecrets(1005)
+	list, _, err := locked.listTypedSecrets(1005)
 	if err != nil || len(list) != 1 || !list[0].Sealed || list[0].Type != credential.APIKey || list[0].Bytes != len(value) {
 		t.Fatal("locked metadata unavailable", err)
 	}
@@ -201,7 +201,7 @@ func TestTypedRotationCompareAndSwap(t *testing.T) {
 	if passed != 1 {
 		t.Fatal("CAS allowed more or less than one update")
 	}
-	list, _ := d.listTypedSecrets(1005)
+	list, _, _ := d.listTypedSecrets(1005)
 	if len(list) != 1 || list[0].Revision != 2 {
 		t.Fatal("incorrect committed revision")
 	}
@@ -297,7 +297,7 @@ func TestTypedSecretRPCUsesKernelPeerIdentity(t *testing.T) {
 		t.Fatal("typed IPC failed", err, resp.Error)
 	}
 	<-done
-	list, err := d.listTypedSecrets(os.Getuid())
+	list, _, err := d.listTypedSecrets(os.Getuid())
 	if err != nil || len(list) != 1 || list[0].OwnerUID != os.Getuid() {
 		t.Fatal("RPC did not record the actual caller owner")
 	}

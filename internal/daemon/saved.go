@@ -285,6 +285,22 @@ func (s *Saved) Unreadable(name string) (unreadableVM, bool) {
 	return u, ok
 }
 
+// unreadFor lists the definitions of uid that did not load. Root also gets
+// the ones without a known owner.
+func (d *Daemon) unreadFor(uid int) []helperipc.Unread {
+	s := d.saved()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []helperipc.Unread
+	for name, u := range s.unreadable {
+		if d.NoOwners || uid == 0 || uid == u.owner {
+			out = append(out, helperipc.Unread{Name: name, Problem: u.message(name)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 // notSaved is the error for a VM that is not in the list of saved VMs. Its
 // owner also learns of a definition that did not load. then ends the sentence.
 func (d *Daemon) notSaved(uid int, name, then string) error {

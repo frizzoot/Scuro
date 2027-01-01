@@ -73,7 +73,7 @@ func TestSealedSecretsNeverTouchTheDiskInPlainText(t *testing.T) {
 	if v, err := d.Secrets.Get("gh", 1005); err != nil || v != "super-secret-token-value" {
 		t.Errorf("get: %q %v", v, err)
 	}
-	l, _ := d.listTypedSecrets(1005)
+	l, _, _ := d.listTypedSecrets(1005)
 	if len(l) != 1 || !l[0].Sealed || l[0].Bytes != len("super-secret-token-value") {
 		t.Errorf("list %+v", l)
 	}
@@ -103,7 +103,7 @@ func TestSealingMigratesPlainFiles(t *testing.T) {
 	if v, err := d.Secrets.Get("old", 1005); err != nil || v != "plain-value-1" {
 		t.Errorf("%q %v", v, err)
 	}
-	l, _ := d.listTypedSecrets(1005)
+	l, _, _ := d.listTypedSecrets(1005)
 	if len(l) != 1 || !l[0].Sealed || l[0].OwnerUID != 1005 {
 		t.Errorf("%+v", l)
 	}
@@ -131,7 +131,7 @@ func TestSealedStoreLockedFailsClosed(t *testing.T) {
 		t.Error("a plain file appeared next to the sealed store")
 	}
 	// Still listed and removable by the owner, not by others.
-	if l, _ := d2.listTypedSecrets(1005); len(l) != 1 || !l[0].Sealed {
+	if l, _, _ := d2.listTypedSecrets(1005); len(l) != 1 || !l[0].Sealed {
 		t.Errorf("list %+v", l)
 	}
 	if err := d2.removeSecret(1000, "gh"); err == nil {
@@ -164,7 +164,7 @@ func TestNoTPMStaysPlain(t *testing.T) {
 	if err := d.setSecret(1005, "k", "v"); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := d.listTypedSecrets(1005); len(l) != 1 || l[0].Sealed {
+	if l, _, _ := d.listTypedSecrets(1005); len(l) != 1 || l[0].Sealed {
 		t.Errorf("%+v", l)
 	}
 	if _, err := os.Stat(filepath.Join(dir, storeKeyFile)); err == nil {

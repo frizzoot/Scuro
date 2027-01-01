@@ -649,6 +649,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			}
 			if req.All {
 				resp.VMs = d.addStopped(uid, resp.VMs)
+				resp.Unread = d.unreadFor(uid)
 			}
 			d.addLabels(uid, resp.VMs)
 		}
