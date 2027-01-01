@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"path/filepath"
 	"time"
@@ -10,6 +11,10 @@ import (
 	"scuro/internal/policy"
 	"scuro/internal/proto"
 )
+
+// terminalIdle is the idle limit of a session with a terminal. Nobody may type
+// in an open shell for hours, and the end of the VM or of the caller closes it.
+const terminalIdle = 24 * time.Hour
 
 // ServeHostExec joins a connection from the host (`scuro exec`, `scuro cp`) to
 // the guest agent of the named VM, to run a command or copy files, if that
@@ -70,7 +75,13 @@ func (r *Router) ServeHostExec(c net.Conn, name, expected string, req proto.Exec
 		return
 	}
 	var rep proto.ConnectReply
-	if err := proto.Read(out, proto.TypeExecReply, &rep); err != nil {
+	err = proto.Read(out, proto.TypeExecReply, &rep)
+	if req.Size != nil && errors.Is(err, io.EOF) {
+		// An agent from before terminals refuses the whole request, so
+		// nothing ran.
+		rep, err = proto.ConnectReply{Code: proto.CodeUnsupported}, nil
+	}
+	if err != nil {
 		reply(proto.CodeConnectFailed, "the VM's agent cannot run commands (an image built before this feature?)")
 		return
 	}
@@ -105,5 +116,9 @@ func (r *Router) ServeHostExec(c net.Conn, name, expected string, req proto.Exec
 	if kind == proto.ExecCheck {
 		return
 	}
-	spliceExec(c, out, r.IdleTimeout)
+	idle := r.IdleTimeout
+	if kind == proto.ExecTTY {
+		idle = max(idle, terminalIdle)
+	}
+	spliceExec(c, out, idle)
 }

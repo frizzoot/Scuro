@@ -16,6 +16,7 @@ var capabilities = []string{
 	"attest.json",         // scuro attest -json
 	"clone.review",        // scuro clone -dry-run, -definition and -base
 	"control.json",        // scuro control network and control vms with -json
+	"exec.pty",            // scuro exec -tty and -check -tty, with -instance
 	"host.limits",         // scuro limits show -json
 	"image.build.builder", // scuro build with the isolated builder VM
 	"image.build.json",    // scuro build -list -json and -dry-run -json

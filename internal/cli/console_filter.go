@@ -2,21 +2,47 @@ package cli
 
 import (
 	"io"
+	"strings"
 )
 
 // consoleFilter is an io.Writer that passes what a guest prints to the terminal
 // but removes what could act on the terminal or the host: clipboard writes
 // (OSC 52), title changes, device and window reports that the terminal answers
 // by typing back, and every other control or escape sequence that is not plain
-// text, a cursor or erase command, or a colour. Sequences may be split across
-// writes; the state is kept between them.
+// text, a colour, or one that full-screen programs draw with. Sequences may be
+// split across writes; the state is kept between them.
 type consoleFilter struct {
 	w     io.Writer
 	state fstate
-	seq   []byte // the CSI sequence being read, after "ESC ["
-	skip  int    // bytes of a string sequence dropped so far
-	utf   int    // continuation bytes still due in a UTF-8 character
-	c2    bool   // the last byte was 0xC2, which makes 0x80-0x9F a C1 control
+	seq   []byte          // the CSI sequence being read, after "ESC ["
+	skip  int             // bytes of a string sequence dropped so far
+	utf   int             // continuation bytes still due in a UTF-8 character
+	c2    bool            // the last byte was 0xC2, which makes 0x80-0x9F a C1 control
+	set   map[string]bool // what the guest set and did not set back: a key of undoSequences
+}
+
+// undoSequences puts back what stays set in the terminal when a program ends
+// without doing it, such as one that was killed. They are sent in this order.
+var undoSequences = []struct{ set, undo string }{
+	{"?1049", "\x1b[?1049l"}, {"?1047", "\x1b[?1047l"}, {"?47", "\x1b[?47l"}, // the second screen
+	{"r", "\x1b7\x1b[r\x1b8"}, // the lines that scroll; this moves the cursor, so keep its place
+	{"(", "\x1b(B"}, {")", "\x1b)B"}, {"=", "\x1b>"},
+	{"?1", "\x1b[?1l"}, {"?7", "\x1b[?7h"}, {"?25", "\x1b[?25h"}, {"?2004", "\x1b[?2004l"}, {"4", "\x1b[4l"},
+	{"m", "\x1b[0m"},
+}
+
+// restore puts the terminal back as it was before the guest's output.
+func (f *consoleFilter) restore() {
+	var b strings.Builder
+	for _, s := range undoSequences {
+		if f.set[s.set] {
+			b.WriteString(s.undo)
+		}
+	}
+	clear(f.set)
+	if b.Len() > 0 {
+		io.WriteString(f.w, b.String())
+	}
 }
 
 type fstate uint8
@@ -35,7 +61,9 @@ const (
 	maxString = 8192 // a string sequence that never ends is cut here
 )
 
-func newConsoleFilter(w io.Writer) *consoleFilter { return &consoleFilter{w: w} }
+func newConsoleFilter(w io.Writer) *consoleFilter {
+	return &consoleFilter{w: w, set: map[string]bool{}}
+}
 
 func (f *consoleFilter) Write(p []byte) (int, error) {
 	out := make([]byte, 0, len(p))
@@ -59,16 +87,30 @@ func (f *consoleFilter) step(out []byte, b byte) []byte {
 		case b == ']' || b == 'P' || b == 'X' || b == '^' || b == '_':
 			f.state, f.skip = fString, 0
 		case b >= 0x20 && b <= 0x2f:
-			f.state = fEscInt
+			f.state, f.seq = fEscInt, append(f.seq[:0], b)
 		case b == 0x1b:
 			// stay: a new escape starts
 		default:
-			f.state = fText // a two-byte escape such as ESC c: dropped
+			f.state = fText
+			switch b {
+			case '=', '>': // the keys of the keypad
+				f.set["="] = b == '='
+				fallthrough
+			case '7', '8', 'D', 'E', 'M': // keep and restore the cursor, move it by a line
+				out = append(out, 0x1b, b)
+			}
 		}
 		return out
 	case fEscInt:
-		if b < 0x20 || b > 0x2f {
-			f.state = fText
+		if b >= 0x20 && b <= 0x2f {
+			f.seq = f.seq[:0] // no sequence with two of them is allowed
+			return out
+		}
+		f.state = fText
+		// Two character sets, ASCII and line drawing.
+		if set := string(f.seq); (set == "(" || set == ")") && (b == '0' || b == 'B') {
+			f.set[set] = b == '0'
+			out = append(out, 0x1b, set[0], b)
 		}
 		return out
 	case fCSI:
@@ -87,6 +129,15 @@ func (f *consoleFilter) step(out []byte, b byte) []byte {
 				out = append(out, 0x1b, '[')
 				out = append(out, f.seq...)
 				out = append(out, b)
+				switch seq := string(f.seq); {
+				case b == 'r':
+					f.set["r"] = seq != ""
+				case b == 'm':
+					f.set["m"] = seq != "" && seq != "0"
+				case b == 'h' || b == 'l':
+					// Two modes are on by default.
+					f.set[seq] = (b == 'h') != (seq == "?7" || seq == "?25")
+				}
 			}
 		default:
 			f.state = fText
@@ -151,8 +202,10 @@ func (f *consoleFilter) step(out []byte, b byte) []byte {
 
 // csiAllowed says whether the CSI sequence with parameters seq and final byte
 // fin is safe to show: colours and text attributes, cursor movement, erasing,
-// line and character editing, scrolling, and the few modes a shell prompt uses
-// (cursor visibility, line wrap, bracketed paste, alternate screen).
+// line and character editing, scrolling, repeating a character, and the modes
+// of a shell prompt and of full-screen programs (cursor keys, line wrap, a
+// blinking or hidden cursor, bracketed paste, alternate screen). The modes for
+// the mouse and the focus are not among them: they make the terminal type.
 func csiAllowed(seq []byte, fin byte) bool {
 	private := len(seq) > 0 && (seq[0] == '?')
 	for i, c := range seq {
@@ -165,11 +218,11 @@ func csiAllowed(seq []byte, fin byte) bool {
 		}
 	}
 	switch fin {
-	case 'm', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'f', 'd', 'J', 'K', 'L', 'M', 'P', '@', 'X', 'S', 'T', 's', 'u':
+	case 'm', 'A', 'B', 'C', 'D', 'E', 'F', 'G', '`', 'a', 'e', 'I', 'Z', 'H', 'f', 'd', 'J', 'K', 'L', 'M', 'P', '@', 'X', 'S', 'T', 'r', 'b', 's', 'u':
 		return !private
 	case 'h', 'l':
 		switch string(seq) {
-		case "?7", "?25", "?47", "?1047", "?1049", "?2004", "4":
+		case "?1", "?7", "?12", "?25", "?47", "?1047", "?1049", "?2004", "4":
 			return true
 		}
 	}

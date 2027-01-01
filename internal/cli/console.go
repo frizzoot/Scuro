@@ -25,6 +25,9 @@ const detachKey = 0x1d
 
 // consoleKeys filters what is typed at the terminal before it reaches the guest.
 type consoleKeys struct {
+	// tildeOnly: Ctrl-] is a key like any other. Programs with a terminal use it.
+	tildeOnly bool
+
 	ctrl    bool // Ctrl-] was typed
 	tildes  int  // how many "~" were typed at the start of a line and are held back
 	midLine bool // the last key sent was not a line break
@@ -60,7 +63,7 @@ func (k *consoleKeys) feed(in []byte) (out []byte, leave bool) {
 			}
 			k.tildes = 0
 			send('~', b) // also for "~~"
-		case b == detachKey:
+		case b == detachKey && !k.tildeOnly:
 			k.ctrl = true
 		case b == '~' && !k.midLine:
 			k.tildes = 1

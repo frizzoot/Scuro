@@ -215,3 +215,55 @@ func TestHostExecReadinessAcrossGuestVersions(t *testing.T) {
 		})
 	}
 }
+
+// An agent from before terminals cannot read the request. Nothing runs, and the
+// caller learns that the image is too old. Another lost connection stays an
+// error of the connection.
+func TestTerminalNeedsACurrentAgent(t *testing.T) {
+	type oldRequest struct {
+		Kind      string   `json:"kind,omitempty"`
+		Argv      []string `json:"argv,omitempty"`
+		Dir       string   `json:"dir,omitempty"`
+		Env       []string `json:"env,omitempty"`
+		Path      string   `json:"path,omitempty"`
+		Recursive bool     `json:"recursive,omitempty"`
+	}
+	size := &proto.ExecSize{Cols: 80, Rows: 24}
+	for _, tc := range []struct {
+		name string
+		req  proto.ExecRequest
+		read bool // whether the old agent can read the request
+		want string
+	}{
+		{"terminal", proto.ExecRequest{Kind: proto.ExecTTY, Argv: []string{"sh"}, Size: size}, false, proto.CodeUnsupported},
+		{"check", proto.ExecRequest{Kind: proto.ExecCheck, Size: size}, false, proto.CodeUnsupported},
+		{"command", proto.ExecRequest{Argv: []string{"sh"}}, true, proto.CodeConnectFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.vms["box"] = execVM(t, "box", true)
+			read := make(chan bool, 1)
+			h.r.DialVM = func(context.Context, uint32) (net.Conn, error) {
+				a, b := net.Pipe()
+				go func() {
+					defer b.Close()
+					var hdr struct {
+						From string      `json:"from"`
+						Port int         `json:"port"`
+						Exec *oldRequest `json:"exec"`
+					}
+					read <- proto.Read(b, proto.TypeInboundHeader, &hdr) == nil
+				}()
+				return a, nil
+			}
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			var code string
+			h.r.ServeHostExec(server, "box", "", tc.req, func(c, _ string) error { code = c; return nil })
+			if got := <-read; got != tc.read || code != tc.want {
+				t.Errorf("the agent read it: %v, the reply is %q, want %v and %q", got, code, tc.read, tc.want)
+			}
+		})
+	}
+}

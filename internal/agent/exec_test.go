@@ -271,6 +271,7 @@ func TestExecFrameRoundTripAndLimits(t *testing.T) {
 }
 
 func TestExecRequestValidate(t *testing.T) {
+	size := &proto.ExecSize{Cols: 80, Rows: 24}
 	bad := []proto.ExecRequest{
 		{},
 		{Kind: "weird"},
@@ -287,6 +288,12 @@ func TestExecRequestValidate(t *testing.T) {
 		{Kind: proto.ExecGet, Path: "/a", Env: []string{"A=b"}},
 		{Kind: proto.ExecPut, Path: "/a", Dir: "/b"},
 		{Kind: proto.ExecPut, Path: "/a", Recursive: true},
+		{Kind: proto.ExecTTY, Argv: []string{"sh"}},
+		{Kind: proto.ExecTTY, Argv: []string{"sh"}, Size: &proto.ExecSize{Cols: 80}},
+		{Kind: proto.ExecTTY, Argv: []string{"sh"}, Size: &proto.ExecSize{Cols: proto.MaxExecSize + 1, Rows: 24}},
+		{Kind: proto.ExecTTY, Size: size},
+		{Argv: []string{"sh"}, Size: size},
+		{Kind: proto.ExecPut, Path: "/a", Size: size},
 	}
 	for i, r := range bad {
 		if r.Validate() == nil {
@@ -297,6 +304,8 @@ func TestExecRequestValidate(t *testing.T) {
 		{Argv: []string{"ls", "-l"}, Dir: "/scratch", Env: []string{"A=b"}},
 		{Kind: proto.ExecPut, Path: "/a"},
 		{Kind: proto.ExecGet, Path: "a", Recursive: true},
+		{Kind: proto.ExecTTY, Argv: []string{"sh"}, Size: size},
+		{Kind: proto.ExecCheck, Size: size},
 	} {
 		if err := ok.Validate(); err != nil {
 			t.Errorf("%+v: %v", ok, err)

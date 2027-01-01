@@ -12,10 +12,11 @@ import (
 // After an OK reply for run, put or get, the connection carries exec frames.
 const TypeExecReply Type = 10
 
-// Exec kinds. Run starts Argv. Put unpacks a tar stream sent as stdin into
-// Path; Get writes a tar stream of Path to stdout.
+// Exec kinds. Run starts Argv. TTY starts Argv with a terminal. Put unpacks a
+// tar stream sent as stdin into Path; Get writes a tar stream of Path to stdout.
 const (
 	ExecRun   = "run"
+	ExecTTY   = "tty"
 	ExecPut   = "put"
 	ExecGet   = "get"
 	ExecCheck = "check"
@@ -35,24 +36,60 @@ const (
 // ExecRequest says what to run. The command always runs as the workload's
 // unprivileged user, with the workload's restrictions.
 type ExecRequest struct {
-	Kind string   `json:"kind,omitempty"` // run (default), put, get or check
-	Argv []string `json:"argv,omitempty"` // run: the command; argv[0] is looked up on the workload's PATH
-	Dir  string   `json:"dir,omitempty"`  // run: working directory (absolute); default the workload's
-	Env  []string `json:"env,omitempty"`  // run: extra KEY=VALUE entries
+	Kind string   `json:"kind,omitempty"` // run (default), tty, put, get or check
+	Argv []string `json:"argv,omitempty"` // run and tty: the command; argv[0] is looked up on the workload's PATH
+	Dir  string   `json:"dir,omitempty"`  // run and tty: working directory (absolute); default the workload's
+	Env  []string `json:"env,omitempty"`  // run and tty: extra KEY=VALUE entries
 	// Path is the destination of a put or the source of a get; Recursive lets a
 	// get include directories.
 	Path      string `json:"path,omitempty"`
 	Recursive bool   `json:"recursive,omitempty"`
+	// Size is the first size of the terminal of a tty. In a check it asks
+	// whether the agent can give a terminal. An agent from before terminals
+	// does not know the field and closes the connection without a reply.
+	Size *ExecSize `json:"size,omitempty"`
+}
+
+// ExecSize is the size of a terminal in characters.
+type ExecSize struct {
+	Cols uint16 `json:"cols"`
+	Rows uint16 `json:"rows"`
+}
+
+// MaxExecSize is the largest number of columns or rows. Programs take memory
+// for every character of the screen.
+const MaxExecSize = 2000
+
+func (s ExecSize) valid() bool {
+	return s.Cols > 0 && s.Rows > 0 && s.Cols <= MaxExecSize && s.Rows <= MaxExecSize
+}
+
+// Payload is the payload of an ExecResize frame.
+func (s ExecSize) Payload() []byte {
+	return binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(nil, s.Cols), s.Rows)
+}
+
+// ParseExecSize reads the payload of an ExecResize frame.
+func ParseExecSize(b []byte) (ExecSize, error) {
+	if len(b) != 4 {
+		return ExecSize{}, ErrExecFrame
+	}
+	s := ExecSize{Cols: binary.BigEndian.Uint16(b), Rows: binary.BigEndian.Uint16(b[2:])}
+	if !s.valid() {
+		return ExecSize{}, ErrExecFrame
+	}
+	return s, nil
 }
 
 // Exec frame channels. After the reply, every frame is a 1-byte channel, a
 // 4-byte big-endian length and that many bytes.
 const (
 	ExecStdin    byte = 0 // host to guest: bytes for the command's stdin
-	ExecStdout   byte = 1 // guest to host
+	ExecStdout   byte = 1 // guest to host; all output of a terminal
 	ExecStderr   byte = 2 // guest to host
 	ExecExit     byte = 3 // guest to host, last frame: 4 bytes, the exit status as a big-endian int32
 	ExecStdinEOF byte = 4 // host to guest: no more stdin (empty)
+	ExecResize   byte = 5 // host to guest: the terminal has a new size (ExecSize)
 )
 
 // ErrExecFrame is returned for a frame that breaks the format.
@@ -111,7 +148,7 @@ func (e *ExecFrameReader) ReadExecFrameInto(dst []byte) (byte, []byte, error) {
 		return 0, nil, err
 	}
 	n := binary.BigEndian.Uint32(h[1:])
-	if n > MaxExecChunk || h[0] > ExecStdinEOF {
+	if n > MaxExecChunk || h[0] > ExecResize {
 		return 0, nil, ErrExecFrame
 	}
 	if cap(dst) < int(n) {
@@ -155,7 +192,13 @@ var ErrUnknownKind = errors.New("unknown kind")
 // Validate checks an exec request before it is run or forwarded.
 func (r *ExecRequest) Validate() error {
 	switch r.Kind {
-	case "", ExecRun:
+	case "", ExecRun, ExecTTY:
+		if r.Kind == ExecTTY && (r.Size == nil || !r.Size.valid()) {
+			return errors.New("a terminal needs a size")
+		}
+		if r.Kind != ExecTTY && r.Size != nil {
+			return errors.New("only a terminal has a size")
+		}
 		if len(r.Argv) == 0 || r.Argv[0] == "" {
 			return errors.New("no command")
 		}
@@ -166,7 +209,7 @@ func (r *ExecRequest) Validate() error {
 		if r.Path == "" {
 			return errors.New("no path")
 		}
-		if len(r.Argv) != 0 || len(r.Env) != 0 || r.Dir != "" || r.Recursive && r.Kind == ExecPut {
+		if len(r.Argv) != 0 || len(r.Env) != 0 || r.Dir != "" || r.Size != nil || r.Recursive && r.Kind == ExecPut {
 			return errors.New("a copy accepts only a path")
 		}
 	case ExecCheck:

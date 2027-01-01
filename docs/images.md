@@ -225,7 +225,7 @@ needs `mkosi` 25 or newer, or `-backend builder`.
 | Spec | What it is | Policy |
 | --- | --- | --- |
 | `base` | The smallest image: fetches one web page and powers off. A quick check of a new host | `images/base/policy.json` |
-| `workbench` | Python, git, curl and other tools, idle until stopped, for `scuro exec` and AI agents | `images/workbench/policy.json` |
+| `workbench` | Python, git, curl and other tools, idle until stopped, for `scuro exec`, a shell with `scuro exec -tty` and AI agents | `images/workbench/policy.json` |
 
 ## Signing and trust
 

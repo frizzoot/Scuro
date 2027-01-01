@@ -10,6 +10,21 @@
   that image. Before, they made one without network access and without `scuro exec`, unless
   `-policy-from` named the file. An existing policy still stays as it is.
 
+- `scuro exec -tty VM` opens a shell in a VM that has no SSH server, such as Workbench. Editors
+  and other full-screen programs work, and the terminal follows the size of the window.
+  `scuro exec -tty VM COMMAND` runs one program in a terminal. The policy needs
+  `network.host_exec`, as for other commands. The image needs the guest agent of this version,
+  so rebuild older images. See [Run commands and copy files](docs/running-vms.md#run-commands-and-copy-files).
+
+- `scuro exec -check -json` now also prints a result with a reason when a VM does not take
+  commands, and `scuro exec -instance ID` uses one boot of a VM only.
+
+- Full-screen programs now look right in `scuro console` too. Scuro removed some of the harmless
+  control sequences that they draw with.
+
+- A command in a VM now ends when `scuro exec` is interrupted while the command does not read
+  its input.
+
 - A connection that carries data in one direction only is no longer closed after ten minutes.
   This affected long downloads under a full access rule, forwarded ports, connections between VMs,
   and `scuro exec` and `scuro cp` sessions. A connection without any data still ends after ten
