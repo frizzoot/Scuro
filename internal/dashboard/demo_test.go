@@ -110,12 +110,16 @@ func (d *demoHost) read(a app.DashAction) dashResult {
 	return r
 }
 
+// TestMain sets the time zone of the frames before the first test. A test cannot
+// set it, because a timer of an earlier test can read it at the same time.
+func TestMain(m *testing.M) {
+	time.Local = time.UTC
+	os.Exit(m.Run())
+}
+
 func newDemoHost(t *testing.T) *demoHost {
 	vms := demoVMs()
 	demoHome(t, vms)
-	loc := time.Local
-	time.Local = time.UTC
-	t.Cleanup(func() { time.Local = loc })
 	lookup := app.LookupUser
 	app.LookupUser = func(uid string) (*user.User, error) {
 		if uid == "1000" {
