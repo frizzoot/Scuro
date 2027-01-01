@@ -68,6 +68,10 @@
 - `scuro forward -d` now waits until the forward listens. With `-raw`, it said that the forward
   was started also when the port was in use.
 
+- After `scuro upgrade` installs a newer `debian` image, an image build no longer stops VMs
+  whose vaults still need the older one. Before, the builder VM counted as the first use of the
+  newer image. A build also leaves no copy of the `debian` image behind.
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and
