@@ -20,6 +20,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/ovmf"
 	"scuro/internal/policy"
+	"scuro/internal/strictjson"
 	"scuro/internal/vm"
 )
 
@@ -381,6 +382,9 @@ func readDiskMeta(dir string) (*diskMeta, error) {
 	defer f.Close()
 	var m diskMeta
 	if err := json.NewDecoder(io.LimitReader(f, 64<<10)).Decode(&m); err != nil {
+		return nil, fmt.Errorf("disk record %s: %w", dir, err)
+	}
+	if err := strictjson.Version(m.Version, 1); err != nil {
 		return nil, fmt.Errorf("disk record %s: %w", dir, err)
 	}
 	if m.Version != 1 || m.Size <= 0 || !helperipc.ValidImageName(m.Image) {

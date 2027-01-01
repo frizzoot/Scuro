@@ -5,6 +5,7 @@ package vaultbackup
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -197,7 +198,7 @@ func Inspect(r io.Reader, disk io.Writer) (Manifest, []byte, error) {
 		return fail(err)
 	}
 	if m.Version != Version {
-		return fail(fmt.Errorf("vault backup: unsupported archive version %d", m.Version))
+		return fail(cmp.Or(strictjson.Version(m.Version, Version), fmt.Errorf("vault backup: unsupported archive version %d", m.Version)))
 	}
 	if !policy.ValidName(m.Name) || m.MiB < 16 || int64(m.MiB) > MaxDisk>>20 || int64(m.MiB)<<20 != size || m.DiskSHA256 != hex.EncodeToString(hash.Sum(nil)) {
 		return fail(errors.New("vault backup: disk and manifest do not match"))
@@ -293,7 +294,7 @@ func Preflight(r io.ReaderAt, size int64, identity []byte) (Manifest, error) {
 		return fail(err)
 	}
 	if m.Version != Version {
-		return fail(fmt.Errorf("vault backup: unsupported archive version %d", m.Version))
+		return fail(cmp.Or(strictjson.Version(m.Version, Version), fmt.Errorf("vault backup: unsupported archive version %d", m.Version)))
 	}
 	if !policy.ValidName(m.Name) || m.MiB < 16 || int64(m.MiB) > MaxDisk>>20 || int64(m.MiB)<<20 != h.Size {
 		return fail(errors.New("vault backup: disk and manifest do not match"))
@@ -426,7 +427,10 @@ func Decode(data []byte, v any) error {
 	if _, err := d.Token(); err != io.EOF {
 		return errors.New("vault backup metadata: trailing JSON")
 	}
-	if err := strictjson.Unmarshal(data, v); err != nil {
+	if err := strictjson.Stored(data, v); err != nil {
+		if strictjson.IsNewer(err) {
+			return err
+		}
 		return errors.New("vault backup metadata: invalid fields or values")
 	}
 	return nil

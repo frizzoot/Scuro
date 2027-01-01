@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"scuro/internal/olddata"
+	"scuro/internal/strictjson"
 )
 
 func TestReadOldKernels(t *testing.T) {
@@ -39,5 +40,20 @@ func TestReadOldARMKernel(t *testing.T) {
 	}
 	if err := s.CheckHost(k); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestKernelOfNewerVersion(t *testing.T) {
+	for change, drop := range map[string][]string{`"future_field":true`: nil, `"schema_version":2`: {"schema_version"}} {
+		dir := olddata.Alpha4.Dir(t, "helper/kernels")
+		unchanged := olddata.Later(t, filepath.Join(dir, "cpu/current.json"), change, drop...)
+		s := &Store{Dir: dir, KeysDir: olddata.Alpha4.Dir(t, "etc/kernel-keys")}
+		if _, err := s.Current("cpu"); !strictjson.IsNewer(err) {
+			t.Errorf("%s: %v", change, err)
+		}
+		if _, err := s.Current("gpu"); err != nil {
+			t.Errorf("the other kernel: %v", err)
+		}
+		unchanged()
 	}
 }

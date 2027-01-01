@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,8 +76,28 @@ func decodeStoredSecret(data []byte, name string) (storedSecret, error) {
 	if err := validateSecretJSON(data); err != nil {
 		return storedSecret{}, bad
 	}
+	// What a newer version of Scuro wrote is not damaged. See first what it
+	// says of itself: the decoder below hides its reasons.
+	var head struct {
+		Version, Schema int
+		Type            credential.Kind
+	}
+	if json.Unmarshal(data, &head) == nil {
+		if err := cmp.Or(strictjson.Version(head.Version, typedSecretVersion), strictjson.Version(head.Schema, credential.Schema)); err != nil {
+			return storedSecret{}, err
+		}
+		if head.Version == typedSecretVersion && head.Type != "" && !head.Type.Supported() {
+			return storedSecret{}, &strictjson.NewerError{What: fmt.Sprintf("the secret type %q", head.Type)}
+		}
+	}
 	var v storedSecret
-	if err := strictjson.Unmarshal(data, &v); err != nil || v.Name != name {
+	if err := strictjson.Stored(data, &v); err != nil {
+		if strictjson.IsNewer(err) {
+			return storedSecret{}, err
+		}
+		return storedSecret{}, bad
+	}
+	if v.Name != name {
 		return v, bad
 	}
 	// Every secret is typed. A file from the first, untyped format (no

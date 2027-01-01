@@ -9,9 +9,11 @@ import (
 
 	"scuro/internal/chansec"
 	"scuro/internal/firewall"
+	"scuro/internal/limits"
 	"scuro/internal/olddata"
 	"scuro/internal/peer"
 	"scuro/internal/policy"
+	"scuro/internal/strictjson"
 )
 
 func TestReadOldFirewall(t *testing.T) {
@@ -64,4 +66,35 @@ func TestReadOldProject(t *testing.T) {
 			t.Errorf("the member is %+v (%v)", end, err)
 		}
 	})
+}
+
+// The settings of a newer version of Scuro are not read in part.
+func TestSettingsOfNewerVersion(t *testing.T) {
+	for name, c := range map[string]struct {
+		file string
+		drop []string
+		read func(path string) error
+	}{
+		"firewall": {"etc/firewall.json", nil, func(p string) error { _, err := firewall.LoadSettings(p); return err }},
+		"limits":   {"etc/limits.json", nil, func(p string) error { _, err := limits.Load(p, false); return err }},
+		"peers":    {"helper/peers/peers.json", []string{"version"}, func(p string) error { _, err := peer.LoadStore(filepath.Dir(p)); return err }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, version := range []bool{false, true} {
+				change, drop := `"future_field":true`, []string(nil)
+				if version {
+					if c.drop == nil {
+						continue
+					}
+					change, drop = `"version":9`, c.drop
+				}
+				path := filepath.Join(olddata.Alpha4.Dir(t, filepath.Dir(c.file)), filepath.Base(c.file))
+				unchanged := olddata.Later(t, path, change, drop...)
+				if err := c.read(path); !strictjson.IsNewer(err) {
+					t.Errorf("%s: %v", change, err)
+				}
+				unchanged()
+			}
+		})
+	}
 }

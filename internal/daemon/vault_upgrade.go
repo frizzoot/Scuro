@@ -31,10 +31,10 @@ func (d *Daemon) vaultUpgrade(uid int, req helperipc.Request) helperipc.Response
 	recoverBoot := req.VaultUpgrade == helperipc.VaultRecoverBoot
 	sv, ok := d.saved().Get(name)
 	if !ok {
-		_, _, unreadable := d.saved().Unreadable(name)
+		u, unreadable := d.saved().Unreadable(name)
 		switch {
 		case unreadable:
-			return fail(fmt.Errorf("the saved definition of %s cannot be read", name))
+			return fail(errors.New(u.message(name)))
 		case recoverBoot && (req.Image == "" || req.Policy == ""):
 			return fail(fmt.Errorf("%s is not a saved VM. Vault boot recovery needs the original image and policy", name))
 		case !recoverBoot && req.Policy == "":

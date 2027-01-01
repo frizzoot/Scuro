@@ -114,8 +114,11 @@ func parse(data []byte) (Limits, error) {
 		}
 		name, _ := t.(string)
 		to := missing[name]
+		if to == nil && name != "vcpus" && name != "memory_mib" {
+			return l, &strictjson.NewerError{What: fmt.Sprintf("the unknown field %q", name)}
+		}
 		if to == nil {
-			return l, fmt.Errorf("unknown or repeated name %q", name)
+			return l, fmt.Errorf("repeated name %q", name)
 		}
 		delete(missing, name)
 		if t, err = dec.Token(); err != nil {

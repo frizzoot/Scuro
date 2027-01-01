@@ -438,7 +438,7 @@ func (d *Daemon) boot(uid int, req helperipc.Request) helperipc.Response {
 	defer d.mu.Unlock()
 	sv, ok := d.saved().Get(name)
 	if !ok {
-		return fail(fmt.Errorf("%s is not a saved VM", name))
+		return fail(d.notSaved(uid, name, ""))
 	}
 	if err := d.canManageSaved(uid, sv); err != nil {
 		return fail(err)
@@ -494,7 +494,7 @@ func (d *Daemon) restart(uid int, req helperipc.Request) helperipc.Response {
 	fail := func(err error) helperipc.Response { return helperipc.Response{Error: err.Error()} }
 	sv, ok := d.saved().Get(req.Name)
 	if !ok {
-		return fail(fmt.Errorf("%s is not a saved VM, so it cannot be started again", req.Name))
+		return fail(d.notSaved(uid, req.Name, ", so it cannot be started again"))
 	}
 	if err := d.canManageSaved(uid, sv); err != nil {
 		return fail(err)
@@ -574,8 +574,8 @@ func (d *Daemon) nameTaken(name string, running map[string]bool) (string, error)
 	if _, ok := d.saved().Get(name); ok {
 		return fmt.Sprintf("there is already a saved VM with the hostname %s", name), nil
 	}
-	if _, _, ok := d.saved().Unreadable(name); ok {
-		return fmt.Sprintf("the saved definition with the hostname %s cannot be read. Its owner can remove it with scuro rm @%s", name, name), nil
+	if u, ok := d.saved().Unreadable(name); ok {
+		return u.message(name), nil
 	}
 	if running[name] {
 		return fmt.Sprintf("a VM with the hostname %s is running", name), nil
@@ -656,8 +656,8 @@ func (d *Daemon) admitNewVM(uid int, p *policy.Policy, req helperipc.Request) er
 	if running[name] {
 		return fmt.Errorf("a VM with the hostname %s is running", name)
 	}
-	if _, _, bad := d.saved().Unreadable(name); bad {
-		return fmt.Errorf("the saved definition with the hostname %s cannot be read. Its owner can remove it with scuro rm @%s", name, name)
+	if u, bad := d.saved().Unreadable(name); bad {
+		return errors.New(u.message(name))
 	}
 	vault, disk, err := d.keptStorage(uid, name)
 	if err != nil {
@@ -747,7 +747,7 @@ func (d *Daemon) cloneOf(uid int, req helperipc.Request) (SavedVM, *helperipc.Cl
 	var none SavedVM
 	src, ok := d.saved().Get(req.Name)
 	if !ok {
-		return none, nil, fmt.Errorf("%s is not a saved VM", req.Name)
+		return none, nil, d.notSaved(uid, req.Name, "")
 	}
 	if err := d.canManageSaved(uid, src); err != nil {
 		return none, nil, err
@@ -892,7 +892,7 @@ func (d *Daemon) setLabel(uid int, req helperipc.Request) helperipc.Response {
 	defer d.mu.Unlock()
 	sv, ok := d.saved().Get(req.Name)
 	if !ok {
-		return fail(fmt.Errorf("%s is not a saved VM", req.Name))
+		return fail(d.notSaved(uid, req.Name, ""))
 	}
 	if err := d.canManageSaved(uid, sv); err != nil {
 		return fail(err)
@@ -918,8 +918,8 @@ func (d *Daemon) removeInstance(uid int, name, expected, definition string) help
 	defer d.mu.Unlock()
 	sv, ok := d.saved().Get(name)
 	if !ok {
-		if _, owner, bad := d.saved().Unreadable(name); bad && expected == "" && definition == "" {
-			return d.removeUnreadable(uid, name, owner)
+		if u, bad := d.saved().Unreadable(name); bad && expected == "" && definition == "" {
+			return d.removeUnreadable(uid, name, u.owner)
 		}
 		return fail(fmt.Errorf("%s is not a saved VM", name))
 	}

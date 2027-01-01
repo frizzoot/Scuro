@@ -13,6 +13,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
 	"scuro/internal/policy"
+	"scuro/internal/strictjson"
 	"scuro/internal/vm"
 )
 
@@ -94,6 +95,7 @@ func TestLoadDiskImage(t *testing.T) {
 		"unknown firmware": func(m string) string { return strings.Replace(m, `"bios"`, `"coreboot"`, 1) },
 		"unknown bus":      func(m string) string { return strings.Replace(m, `"virtio"`, `"floppy"`, 1) },
 		"version 2":        func(m string) string { return strings.Replace(m, `"version":3`, `"version":2`, 1) },
+		"version 4":        func(m string) string { return strings.Replace(m, `"version":3`, `"version":4`, 1) },
 		"native tier":      func(m string) string { return strings.Replace(m, `"fullvm"`, `"native"`, 1) },
 		"other file":       func(m string) string { return strings.Replace(m, `"disk.raw"`, `"../etc/passwd"`, 1) },
 		"kernel too":       func(m string) string { return strings.Replace(m, `"boot"`, `"kernel":"vmlinuz","boot"`, 1) },
@@ -106,8 +108,8 @@ func TestLoadDiskImage(t *testing.T) {
 	} {
 		d := t.TempDir()
 		writeDiskImage(t, d, "vm", diskManifest(mutate))
-		if _, err := LoadImage(d, "vm", false, keys); err == nil {
-			t.Errorf("%s: accepted", name)
+		if _, err := LoadImage(d, "vm", false, keys); err == nil || strictjson.IsNewer(err) != (name == "unknown field" || name == "version 4") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A disk file that is not the signed size, or is group-writable, or a symlink.

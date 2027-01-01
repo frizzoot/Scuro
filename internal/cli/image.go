@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -244,11 +245,11 @@ func signManifest(priv *imagesig.PrivateKey, name, dir string, release uint64, i
 	if err != nil {
 		return nil, nil, m, err
 	}
-	if err := strictjson.Unmarshal(data, &m); err != nil {
+	if err := strictjson.Stored(data, &m); err != nil {
 		return nil, nil, m, fmt.Errorf("manifest.json: %w", err)
 	}
 	if m.Version < 1 || m.Version > manifestVersion {
-		return nil, nil, m, fmt.Errorf("manifest.json: version %d unsupported", m.Version)
+		return nil, nil, m, fmt.Errorf("manifest.json: %w", cmp.Or(strictjson.Version(m.Version, manifestVersion), fmt.Errorf("version %d unsupported", m.Version)))
 	}
 	if m.Boot == "disk" {
 		return signDiskManifest(priv, name, dir, m, release, imagesDir, minDir)

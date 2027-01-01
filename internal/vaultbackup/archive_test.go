@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
 
+	"scuro/internal/strictjson"
 	"scuro/internal/vaultformat"
 )
 
@@ -143,6 +145,15 @@ func TestBackupArchiveRefusals(t *testing.T) {
 		t.Fatal("trailing data accepted")
 	}
 	data, names := entries(t, valid)
+	version := func(n int) string { return fmt.Sprintf(`"version":%d,`, n) }
+	for change, with := range map[string]string{`{"version":`: `{"future_field":true,"version":`, version(Version): version(Version + 1)} {
+		later, _ := entries(t, valid)
+		later["manifest.json"] = bytes.Replace(later["manifest.json"], []byte(change), []byte(with), 1)
+		file := repack(t, later, names)
+		if _, _, err := Inspect(bytes.NewReader(file), io.Discard); !strictjson.IsNewer(err) {
+			t.Errorf("a backup with %s: %v", with, err)
+		}
+	}
 	oversized, _ := entries(t, valid)
 	oversized["manifest.json"] = bytes.Repeat([]byte("x"), MaxManifest+1)
 	if _, _, err := Inspect(bytes.NewReader(repack(t, oversized, names)), io.Discard); err == nil {

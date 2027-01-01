@@ -79,6 +79,9 @@ func OpenControls(stateDir string) *Controls {
 	c.dir = filepath.Join(stateDir, "control")
 	fail := func(err error) *Controls {
 		c.problem = "Safety control state needs repair: " + err.Error()
+		if strictjson.IsNewer(err) {
+			c.problem = "Safety controls cannot be read: " + err.Error() + ". Update Scuro"
+		}
 		c.damaged = true
 		return c
 	}
@@ -117,7 +120,7 @@ func OpenControls(stateDir string) *Controls {
 		return fail(errors.New("control state is too large"))
 	}
 	var s controlState
-	if err = strictjson.Unmarshal(data, &s); err != nil {
+	if err = strictjson.Stored(data, &s); err != nil {
 		return fail(err)
 	}
 	if err = s.check(); err != nil {
@@ -127,6 +130,9 @@ func OpenControls(stateDir string) *Controls {
 	return c
 }
 func (s controlState) check() error {
+	if err := strictjson.Version(s.Version, 1); err != nil {
+		return err
+	}
 	if s.Version != 1 || s.Holds == nil || s.Targets == nil || len(s.Holds) > 1024 || len(s.Targets) > 4096 {
 		return errors.New("unsupported or oversized control state")
 	}

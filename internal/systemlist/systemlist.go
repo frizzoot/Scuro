@@ -79,7 +79,7 @@ const (
 // ParseConfig decodes and checks system.json.
 func ParseConfig(b []byte) (*Config, error) {
 	var c Config
-	if err := strictjson.Unmarshal(b, &c); err != nil {
+	if err := strictjson.Stored(b, &c); err != nil {
 		return nil, fmt.Errorf("system.json: %w", err)
 	}
 	return &c, c.Validate()

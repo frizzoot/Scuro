@@ -16,6 +16,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/proto"
+	"scuro/internal/strictjson"
 )
 
 func captureRuntime(t *testing.T, v *VM) *[]byte {
@@ -165,7 +166,7 @@ func TestRuntimeRejectsMalformedAndIncompleteRecoveryState(t *testing.T) {
 	if err := v.EnrollIdentity(newID(t).Public, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"unknown field", "bad version", "different name", "bad agent key", "bad CA key", "missing AK", "extra JSON"} {
+	for _, mode := range []string{"unknown field", "bad version", "later version", "different name", "bad agent key", "bad CA key", "missing AK", "extra JSON"} {
 		t.Run(mode, func(t *testing.T) {
 			var s runtimeState
 			if err := json.Unmarshal(*data, &s); err != nil {
@@ -175,6 +176,8 @@ func TestRuntimeRejectsMalformedAndIncompleteRecoveryState(t *testing.T) {
 			switch mode {
 			case "bad version":
 				s.Version = 1
+			case "later version":
+				s.Version = 3
 			case "different name":
 				info.Name = "other"
 			case "bad agent key":
@@ -191,8 +194,8 @@ func TestRuntimeRejectsMalformedAndIncompleteRecoveryState(t *testing.T) {
 			if mode == "extra JSON" {
 				b = append(b, []byte(`{}`)...)
 			}
-			if _, _, _, err := RestoreRuntime(info, b); err == nil {
-				t.Fatal("unsafe runtime accepted")
+			if _, _, _, err := RestoreRuntime(info, b); err == nil || strictjson.IsNewer(err) != (mode == "unknown field" || mode == "later version") {
+				t.Fatalf("unsafe runtime: %v", err)
 			}
 		})
 	}

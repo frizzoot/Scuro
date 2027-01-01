@@ -14,6 +14,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/imagework"
 	"scuro/internal/policy"
+	"scuro/internal/strictjson"
 )
 
 // groupPopulated accepts only a kernel cgroup beneath the configured mount.
@@ -118,6 +119,9 @@ func vaultImageReferences(vaults string, root bool, dirOf func(string) string) (
 				return nil, "vault metadata ownership is uncertain"
 			}
 			m, err := readVaultMeta(dirOf(entry.Name()))
+			if strictjson.IsNewer(err) {
+				return nil, "a vault is probably from a newer version of Scuro; its boot requirements are uncertain"
+			}
 			if err != nil {
 				return nil, "vault metadata is unreadable; boot requirements are uncertain"
 			}

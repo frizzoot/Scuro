@@ -205,7 +205,7 @@ func Decode(data []byte) (*Inventory, error) {
 		return nil, errors.New("inventory: document too large")
 	}
 	var inv Inventory
-	if err := strictjson.Unmarshal(data, &inv); err != nil {
+	if err := strictjson.Stored(data, &inv); err != nil {
 		return nil, err
 	}
 	canonical, err := Encode(&inv)

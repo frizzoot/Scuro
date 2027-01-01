@@ -32,7 +32,7 @@ func (d *Daemon) startPlanRequest(uid int, req helperipc.Request) (helperipc.Req
 		}
 		sv, ok := d.saved().Get(req.Name)
 		if !ok {
-			return hreq, fmt.Errorf("%s is not a saved VM", req.Name)
+			return hreq, d.notSaved(uid, req.Name, "")
 		}
 		if err := d.canManageSaved(uid, sv); err != nil {
 			return hreq, err

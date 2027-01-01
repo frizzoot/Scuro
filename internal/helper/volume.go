@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -77,11 +78,11 @@ func loadVolume(volumesDir, name, mount string, requireRoot bool, keys []imagesi
 		return nil, nil, fmt.Errorf("volume %s: %w", name, err)
 	}
 	var m volumeManifest
-	if err := strictjson.Unmarshal(data, &m); err != nil {
+	if err := strictjson.Stored(data, &m); err != nil {
 		return nil, nil, fmt.Errorf("volume %s: manifest: %w", name, err)
 	}
 	if m.Version != VolumeManifestVersion {
-		return nil, nil, fmt.Errorf("volume %s: manifest version %d unsupported", name, m.Version)
+		return nil, nil, fmt.Errorf("volume %s: %w", name, cmp.Or(strictjson.Version(m.Version, VolumeManifestVersion), fmt.Errorf("manifest version %d unsupported", m.Version)))
 	}
 	file := filepath.Join(dir, "volume.raw")
 	if err := checkOwned(file, false, requireRoot); err != nil {

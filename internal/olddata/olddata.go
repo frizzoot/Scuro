@@ -3,6 +3,8 @@
 package olddata
 
 import (
+	"bytes"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -62,6 +64,42 @@ func (r Release) File(t testing.TB, name string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// Later changes the JSON file at path into one of a later version of Scuro. It
+// puts change, such as `"field":true`, before the first field. A field that
+// the file has keeps its value only when it comes later, so to change a field
+// name it in drop. The result fails the test when something changed the file.
+func Later(t testing.TB, path, change string, drop ...string) (unchanged func()) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range drop {
+		if _, ok := fields[name]; !ok {
+			t.Fatalf("%s has no field %s", path, name)
+		}
+		delete(fields, name)
+	}
+	rest, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := []byte("{" + change + "," + string(rest[1:]))
+	if err := os.WriteFile(path, later, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, later) {
+			t.Errorf("%s was changed (%v)", path, err)
+		}
+	}
 }
 
 // files finds the data from the folder of the package under test.

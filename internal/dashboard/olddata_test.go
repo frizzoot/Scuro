@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"scuro/internal/olddata"
+	"scuro/internal/strictjson"
 )
 
 func TestReadOldSettings(t *testing.T) {
@@ -23,4 +24,13 @@ func TestReadOldTerminalTheme(t *testing.T) {
 	if want := (dashSettings{RefreshSeconds: 2, Theme: themeTerminal}); err != nil || got != want {
 		t.Errorf("the settings are %+v (%v)", got, err)
 	}
+}
+
+func TestSettingsOfNewerVersion(t *testing.T) {
+	path := filepath.Join(olddata.Alpha4.Dir(t, "user"), "dashboard.json")
+	unchanged := olddata.Later(t, path, `"future_field":true`)
+	if got, err := loadDashSettings(path); !strictjson.IsNewer(err) || got != (dashSettings{}) {
+		t.Errorf("the settings are %+v (%v)", got, err)
+	}
+	unchanged()
 }

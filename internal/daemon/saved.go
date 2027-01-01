@@ -112,7 +112,16 @@ type Saved struct {
 // unreadableVM is a saved definition that did not check out on load.
 type unreadableVM struct {
 	reason string
-	owner  int // -1 when the file does not say
+	newer  bool // a newer version of Scuro wrote it
+	owner  int  // -1 when the file does not say
+}
+
+// message says why the definition of name cannot be used and what helps.
+func (u unreadableVM) message(name string) string {
+	if u.newer {
+		return fmt.Sprintf("the saved definition of %s cannot be used: %s. Update Scuro to use it, or choose another name for a new VM", name, u.reason)
+	}
+	return fmt.Sprintf("the saved definition of %s cannot be read (%s). Its owner can remove it with scuro rm @%s, or choose another name", name, u.reason, name)
 }
 
 type previousBoot struct {
@@ -235,7 +244,7 @@ func OpenSaved(dir string, log *slog.Logger) (*Saved, error) {
 				if s.unreadable == nil {
 					s.unreadable = map[string]unreadableVM{}
 				}
-				s.unreadable[name] = unreadableVM{reason: err.Error(), owner: savedOwner(filepath.Join(dir, e.Name()))}
+				s.unreadable[name] = unreadableVM{reason: err.Error(), newer: strictjson.IsNewer(err), owner: savedOwner(filepath.Join(dir, e.Name()))}
 			}
 			continue
 		}
@@ -268,13 +277,21 @@ func savedOwner(path string) int {
 	return *v.Owner
 }
 
-// Unreadable reports why the saved definition called name did not load,
-// and its owner (-1 when unknown).
-func (s *Saved) Unreadable(name string) (reason string, owner int, ok bool) {
+// Unreadable returns the saved definition called name when it did not load.
+func (s *Saved) Unreadable(name string) (unreadableVM, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.unreadable[name]
-	return u.reason, u.owner, ok
+	return u, ok
+}
+
+// notSaved is the error for a VM that is not in the list of saved VMs. Its
+// owner also learns of a definition that did not load. then ends the sentence.
+func (d *Daemon) notSaved(uid int, name, then string) error {
+	if u, ok := d.saved().Unreadable(name); ok && (d.NoOwners || uid == 0 || uid == u.owner) {
+		return errors.New(u.message(name))
+	}
+	return fmt.Errorf("%s is not a saved VM%s", name, then)
 }
 
 func readSaved(path string) (*SavedVM, error) {
@@ -291,11 +308,12 @@ func readSaved(path string) (*SavedVM, error) {
 		return nil, errors.New("file too large")
 	}
 	var v SavedVM
-	if err := strictjson.Unmarshal(data, &v); err != nil {
+	if err := strictjson.Stored(data, &v); err != nil {
 		return nil, err
 	}
 	if err := v.check(); err != nil {
-		return nil, err
+		// Scuro checked this policy when it saved it.
+		return nil, strictjson.Newer(err)
 	}
 	return &v, nil
 }
@@ -374,7 +392,7 @@ func (s *Saved) SetLabel(name, label string) (string, error) {
 
 func (s *Saved) putLocked(v SavedVM) error {
 	if u, ok := s.unreadable[v.Name]; ok {
-		return fmt.Errorf("the saved definition of %s cannot be read (%s). Its owner can remove it with scuro rm %s, or choose another name", v.Name, u.reason, v.Name)
+		return errors.New(u.message(v.Name))
 	}
 	if s.dir != "" {
 		if err := writeSavedFile(s.dir, v.Name+".json", v); err != nil {

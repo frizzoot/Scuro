@@ -136,7 +136,14 @@ func RestoreRuntime(info helperipc.VMInfo, data []byte) (*VM, bool, bool, error)
 		return fail("missing live VM identity or bounded runtime record")
 	}
 	var s runtimeState
-	if err := strictjson.Unmarshal(data, &s); err != nil {
+	err := strictjson.Stored(data, &s)
+	if err == nil {
+		err = strictjson.Version(s.Version, 2)
+	}
+	if strictjson.IsNewer(err) {
+		return nil, false, false, fmt.Errorf("VM runtime record: %w", err)
+	}
+	if err != nil {
 		return fail("unreadable VM runtime record")
 	}
 	if s.Version != 2 {

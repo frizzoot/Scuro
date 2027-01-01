@@ -23,6 +23,7 @@ import (
 	"scuro/internal/helperipc"
 	"scuro/internal/policy"
 	"scuro/internal/secret"
+	"scuro/internal/strictjson"
 )
 
 // Limits on stored secrets.
@@ -156,6 +157,9 @@ func (s *Secrets) read(name string) (storedSecret, error) {
 		return storedSecret{}, err
 	}
 	v, err := decodeStoredSecret(data, name)
+	if strictjson.IsNewer(err) {
+		return storedSecret{}, fmt.Errorf("secret %s cannot be used: %w. Update Scuro to use it", name, err)
+	}
 	if err != nil {
 		return storedSecret{}, fmt.Errorf("secret %s: the stored file is damaged or in the removed untyped format. Root can remove it with scuro secret rm, then set it again", name)
 	}
@@ -199,6 +203,9 @@ func (s *Secrets) meta(name string) (storedSecret, error) {
 		return storedSecret{}, err
 	}
 	v, err := decodeStoredSecret(data, name)
+	if strictjson.IsNewer(err) {
+		return storedSecret{}, fmt.Errorf("secret %s cannot be used: %w. Update Scuro to use it", name, err)
+	}
 	if err != nil {
 		return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged", name)
 	}

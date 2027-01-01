@@ -192,8 +192,11 @@ func (s *Store) readSelection(kind string) (selection, error) {
 	if err != nil {
 		return out, err
 	}
-	if err := strictjson.Unmarshal(data, &out); err != nil {
+	if err := strictjson.Stored(data, &out); err != nil {
 		return out, err
+	}
+	if err := strictjson.Version(out.Schema, 1); err != nil {
+		return out, fmt.Errorf("kernel: %w", err)
 	}
 	if out.Schema != 1 || !hexRE.MatchString(out.Digest) || out.Release == 0 || out.Release > MaxRelease {
 		return out, errors.New("kernel: invalid selected generation")
@@ -284,7 +287,7 @@ func (s *Store) Retained(kind, kernelSHA string) (*Info, error) {
 		}
 		data, err := readFile(path, sizes["manifest.json"])
 		var m Manifest
-		if err != nil || strictjson.Unmarshal(data, &m) != nil || m.KernelSHA256 != kernelSHA {
+		if err != nil || strictjson.Stored(data, &m) != nil || m.KernelSHA256 != kernelSHA {
 			continue
 		}
 		info, err := s.generation(kind, entry.Name(), keys)
@@ -345,7 +348,7 @@ func (s *Store) retainedFloor(kind string) (uint64, error) {
 		if sum(data) != entry.Name() {
 			return 0, errors.New("kernel: retained manifest identity changed")
 		}
-		if err := strictjson.Unmarshal(data, &m); err != nil {
+		if err := strictjson.Stored(data, &m); err != nil {
 			return 0, err
 		}
 		if err := m.validate(kind); err != nil {
@@ -554,7 +557,7 @@ func (s *Store) checkRelease(kind string, next *Info, keys []imagesig.PublicKey)
 			return nil, err
 		}
 		var old Manifest
-		if err := strictjson.Unmarshal(data, &old); err != nil {
+		if err := strictjson.Stored(data, &old); err != nil {
 			return nil, err
 		}
 		if old.Release == next.Release && entry.Name() != next.Digest {
