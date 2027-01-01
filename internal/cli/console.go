@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"time"
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
@@ -74,46 +75,64 @@ func (k *consoleKeys) feed(in []byte) (out []byte, leave bool) {
 	return out, false
 }
 
+// consoleFlush is how long the guest gets to take what was typed before the keys
+// to leave.
+const consoleFlush = time.Second
+
 // streamConsole joins in and out to the guest's serial port on conn until the
-// user leaves (true) or the guest side ends (false). conn is closed on return.
-func streamConsole(conn net.Conn, in io.Reader, out io.Writer) (left bool) {
-	typed := make(chan bool, 1)
+// guest side ends, which is no error, the user leaves, or the guest takes nothing
+// of a large input. conn is closed on return.
+func streamConsole(conn net.Conn, in io.Reader, out io.Writer) error {
+	typed := newTypedInput()
+	shown, sent := make(chan struct{}), make(chan struct{})
+	ended := make(chan error, 1)
 	go func() {
 		var keys consoleKeys
-		buf := make([]byte, 256)
+		buf := make([]byte, 4<<10)
 		for {
 			n, err := in.Read(buf)
-			if n > 0 {
-				b, leave := keys.feed(buf[:n])
-				if len(b) > 0 {
-					if _, werr := conn.Write(b); werr != nil {
-						typed <- false
-						return
-					}
-				}
-				if leave {
-					typed <- true
-					return
-				}
+			b, leave := keys.feed(buf[:n])
+			if !typed.add(b, shown) {
+				ended <- errInputStuck
+				return
 			}
-			if err != nil {
-				typed <- true // the terminal went away
+			if leave || err != nil { // or the terminal went away
+				ended <- errLeftTerminal
 				return
 			}
 		}
 	}()
-	shown := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(sent)
+		typed.send(done, 4<<10, func(b []byte) error {
+			_, err := conn.Write(b)
+			if err != nil {
+				conn.Close() // the guest side ended
+			}
+			return err
+		})
+	}()
 	go func() {
 		io.Copy(out, conn)
 		close(shown)
 	}()
+	var err error
 	select {
-	case left = <-typed:
+	case err = <-ended:
 	case <-shown:
+	}
+	close(done)
+	if err == errLeftTerminal {
+		select {
+		case <-sent:
+		case <-shown:
+		case <-time.After(consoleFlush):
+		}
 	}
 	conn.Close()
 	<-shown
-	return left
+	return err
 }
 
 // termReader reads keys from a terminal in raw mode and gives up (io.EOF) once
@@ -179,12 +198,21 @@ func consoleCmd(args []string, stdout, stderr io.Writer) int {
 	if raw {
 		shown = stdout
 	}
-	left := streamConsole(conn, termReader{os.Stdin, stop}, shown)
+	err = streamConsole(conn, termReader{os.Stdin, stop}, shown)
 	close(stop)
+	if err == errInputStuck {
+		discardInput(os.Stdin)
+	}
+	restoreTerminal(shown)
 	restore()
-	if left {
+	switch err {
+	case errLeftTerminal:
 		fmt.Fprintf(stderr, "\nLeft the console of %s.\n", name)
-	} else {
+	case errInputStuck:
+		fmt.Fprintln(stderr)
+		term.UIErr(stderr, fmt.Sprintf("%s did not take the input, so Scuro closed its console. The VM keeps running", name))
+		return 1
+	default:
 		fmt.Fprintf(stderr, "\nThe console of %s closed.\n", name)
 	}
 	return 0

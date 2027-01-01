@@ -49,6 +49,9 @@ func terminalSize(f *os.File) proto.ExecSize {
 // errLeftTerminal: the user ended the session with the keys for it.
 var errLeftTerminal = errors.New("left the session")
 
+// errInputStuck: the VM took nothing of a large input for too long.
+var errInputStuck = errors.New("the VM did not take the input, so Scuro ended the session. Its programs are stopped")
+
 // runTerminalSession is runExecSession for a command that has a terminal. It
 // joins the keys and the screen of in and out to the command until it ends. The
 // output passes the filter of scuro console, and afterwards the terminal is as
@@ -61,12 +64,17 @@ func runTerminalSession(conn net.Conn, in, out *os.File, timeout time.Duration) 
 		return 0, false, err
 	}
 	screen := newConsoleFilter(out)
-	stop, typedEnd := make(chan struct{}), make(chan struct{})
+	typed := newTypedInput()
+	stop, keysEnd := make(chan struct{}), make(chan struct{})
+	var left, signaled, stuck atomic.Bool
 	defer func() {
 		close(stop)
 		conn.Close()
-		<-typedEnd // it must not read a key for the next program
-		screen.restore()
+		<-keysEnd // it must not read a key for the next program
+		if stuck.Load() {
+			discardInput(in)
+		}
+		restoreTerminal(screen)
 		restore()
 	}()
 
@@ -77,7 +85,6 @@ func runTerminalSession(conn net.Conn, in, out *os.File, timeout time.Duration) 
 		defer mu.Unlock()
 		return frames.WriteFrame(ch, data)
 	}
-	var left, signaled atomic.Bool
 	go func() {
 		// The window can have changed since the request.
 		send(proto.ExecResize, terminalSize(out).Payload())
@@ -87,29 +94,35 @@ func runTerminalSession(conn net.Conn, in, out *os.File, timeout time.Duration) 
 				return
 			case <-resize:
 				send(proto.ExecResize, terminalSize(out).Payload())
-			case <-quit:
-				signaled.Store(true)
-				conn.Close()
-				return
 			}
 		}
 	}()
+	// A program that does not read its input can hold up what is sent to it. The
+	// keys to leave and a signal still have to work, so neither waits for that.
+	go typed.send(stop, proto.MaxExecChunk, func(b []byte) error { return send(proto.ExecStdin, b) })
 	go func() {
-		defer close(typedEnd)
+		select {
+		case <-stop:
+		case <-quit:
+			signaled.Store(true)
+			conn.Close()
+		}
+	}()
+	go func() {
+		defer close(keysEnd)
 		keys := consoleKeys{tildeOnly: true}
-		typed := termReader{in, stop}
-		buf := make([]byte, proto.MaxExecChunk/2)
+		tty := termReader{in, stop}
+		buf := make([]byte, 4<<10)
 		for {
-			n, err := typed.Read(buf)
+			n, err := tty.Read(buf)
 			b, leave := keys.feed(buf[:n])
-			if len(b) > 0 && send(proto.ExecStdin, b) != nil {
+			left.Store(leave)
+			stuck.Store(!leave && !typed.add(b, stop))
+			if left.Load() || stuck.Load() || err != nil && err != io.EOF {
+				conn.Close()
 				return
 			}
-			if leave || err != nil && err != io.EOF {
-				left.Store(leave)
-				conn.Close()
-			}
-			if leave || err != nil {
+			if err != nil {
 				return
 			}
 		}
@@ -120,6 +133,8 @@ func runTerminalSession(conn net.Conn, in, out *os.File, timeout time.Duration) 
 		err = errLeftTerminal
 	case signaled.Load():
 		err = errors.New("the session was interrupted. Its programs are stopped")
+	case stuck.Load():
+		err = errInputStuck
 	}
 	return code, timedOut, err
 }

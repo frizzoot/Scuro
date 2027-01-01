@@ -269,6 +269,75 @@ func TestExecTerminal(t *testing.T) {
 	}
 }
 
+// A command that stops reading its input does not keep the user in the session:
+// the keys to leave, a signal, and too much input end it. The terminal is then as
+// before, and the next program gets what the user types next, but not the rest of
+// a paste.
+func TestExecTerminalLeavesABlockedCommand(t *testing.T) {
+	release := make(chan struct{}, 4)
+	vaultCLIBackend(t, func(c net.Conn, _ helperipc.Request) {
+		proto.WriteMax(c, daemon.TypeResponse, helperipc.Response{}, helperipc.MaxFrame)
+		proto.WriteExecFrame(c, proto.ExecStdout, []byte("ready"))
+		<-release
+	})
+	const line = "a line of a long paste\r"
+	for _, tc := range []struct {
+		name  string
+		lines int
+		end   string
+		want  string
+	}{
+		{"keys", maxTyped / 2 / len(line), "~~.", "Left the session in job."},
+		{"keys on their own", maxTyped / 2 / len(line), "", "Left the session in job."},
+		{"signal", maxTyped / 2 / len(line), "", "was interrupted"},
+		{"too much input", 3 * maxTyped / len(line), "", "did not take the input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			master, tty := openPTY(t)
+			before := ptySettings(t, tty)
+			screen := readScreen(t, master)
+			defer func() { release <- struct{}{} }()
+			rc, errs := make(chan int, 1), &bytes.Buffer{}
+			go func() { rc <- execInstance(context.Background(), []string{"-tty", "job"}, tty, tty, errs, "") }()
+			screen.until("ready")
+			typed := make(chan struct{})
+			go func() {
+				defer close(typed)
+				io.WriteString(master, strings.Repeat(line, tc.lines)+tc.end)
+				for waits := int32(1); waits > 0; time.Sleep(50 * time.Millisecond) {
+					const tiocinq = 0x541b // what the session did not read yet
+					if term.Ioctl(int(tty.Fd()), tiocinq, unsafe.Pointer(&waits)) != nil {
+						return
+					}
+				}
+				switch tc.name {
+				case "keys on their own":
+					io.WriteString(master, "~~.")
+				case "signal":
+					syscall.Kill(os.Getpid(), syscall.SIGHUP)
+				}
+			}()
+			select {
+			case code := <-rc:
+				if code != 1 || !strings.Contains(errs.String(), tc.want) {
+					t.Errorf("status %d, %q, want %q", code, errs, tc.want)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatal("the session did not end")
+			}
+			<-typed
+			if after := ptySettings(t, tty); after != before {
+				t.Errorf("the terminal is not as it was: %+v, want %+v", after, before)
+			}
+			io.WriteString(master, "next\n")
+			buf := make([]byte, 100)
+			if n, _ := tty.Read(buf); string(buf[:n]) != "next\n" {
+				t.Errorf("the next program got %q", buf[:n])
+			}
+		})
+	}
+}
+
 func TestTerminalEnv(t *testing.T) {
 	for in, want := range map[string]string{
 		"xterm-256color": "xterm-256color", "tmux-256color": "tmux-256color", "linux": "linux", "screen": "screen",

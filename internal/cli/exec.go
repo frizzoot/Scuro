@@ -139,7 +139,10 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if *tty {
 			code, timedOut, err = runTerminalSession(conn, in, out, timeout)
 		} else {
-			code, timedOut, err = runExecSession(conn, stdin, limitStdout(guestOutput(stdout), *maxBytes), guestOutput(stderr), timeout)
+			so, se := guestOutput(stdout), guestOutput(stderr)
+			code, timedOut, err = runExecSession(conn, stdin, limitStdout(so, *maxBytes), se, timeout)
+			restoreTerminal(so)
+			restoreTerminal(se)
 		}
 		if errors.Is(err, errLeftTerminal) {
 			fmt.Fprintf(stderr, "Left the session in %s. Its programs are stopped.\n", name)

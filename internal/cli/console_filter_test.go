@@ -23,7 +23,8 @@ func TestConsoleFilter(t *testing.T) {
 		{"c1 raw", "a\x9b31mb\x9d0;x\x07c", "a31mb0;x\x07c"},
 		{"c1 utf8", "a\u009b31mb", "a31mb"},
 		{"esc other", "a\x1bcb\x1b(Ac\x1b#8d\x1b (Be\x1bHf", "abcdef"},
-		{"full screen", "\x1b(0q\x1b(B\x1bM\x1b7\x1b8\x1b=\x1b>\x1b[2;23r\x1b[?1h-\x1b[9b\x1b[?12l", "\x1b(0q\x1b(B\x1bM\x1b7\x1b8\x1b=\x1b>\x1b[2;23r\x1b[?1h-\x1b[9b\x1b[?12l"},
+		{"full screen", "\x1b(0q\x1b(B\x1bM\x1b7\x1b8\x1b=\x1b>\x1b[2;23r\x1b[?1h-\x1b[9b", "\x1b(0q\x1b(B\x1bM\x1b7\x1b8\x1b=\x1b>\x1b[2;23r\x1b[?1h-\x1b[9b"},
+		{"several modes", "a\x1b[?12;25hb\x1b[?12lc\x1b[?12hd\x1b[?1000;1006he\x1b[?1049;25l\x1b[4;20h", "a\x1b[?25hbcde\x1b[?1049;25l\x1b[4h"},
 		{"mouse and focus", "a\x1b[?1000hb\x1b[?1006;1000hc\x1b[?1004hd\x1b[>4;2me", "abcde"},
 		{"cancel", "a\x1b[3\x18b", "ab"},
 		{"esc restarts", "a\x1b[\x1b[1mb", "a\x1b[1mb"},
@@ -60,6 +61,28 @@ func TestConsoleFilterUnterminated(t *testing.T) {
 	f.Write([]byte("shown"))
 	if out.String() == "" || out.String()[len(out.String())-5:] != "shown" {
 		t.Fatalf("output must resume: %q", out.String())
+	}
+}
+
+// Every mode that a guest can change has a way back.
+func TestConsoleModesAreRestored(t *testing.T) {
+	undo := map[string]string{}
+	for _, s := range undoSequences {
+		undo[s.set] = s.undo
+	}
+	for mode, on := range consoleModes {
+		change, back := "l", "h"
+		if !on {
+			change, back = back, change
+		}
+		var out bytes.Buffer
+		f := newConsoleFilter(&out)
+		f.Write([]byte("\x1b[" + mode + change))
+		out.Reset()
+		f.restore()
+		if want := "\x1b[" + mode + back; out.String() != want || undo[mode] != want {
+			t.Errorf("after the mode %s%s: %q, want %q", mode, change, out.String(), want)
+		}
 	}
 }
 
