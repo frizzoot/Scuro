@@ -84,7 +84,8 @@ func (b *Builder) erofsFlags(target *kernelstore.Info) ([]string, error) {
 }
 
 // mkfs.erofs lists each compiled-in compressor on an indented line under
-// -z. Older versions list the compiled-in names on the same line.
+// -z, and 1.9 has an empty line inside that list. The next option ends it.
+// Older versions list the compiled-in names on one line.
 func hasEROFSCompressor(help, name string) bool {
 	inOptions := false
 	for line := range strings.SplitSeq(help, "\n") {
@@ -100,7 +101,7 @@ func hasEROFSCompressor(help, name string) bool {
 			inOptions = true
 			continue
 		}
-		if strings.HasPrefix(trimmed, "-") || trimmed == "" {
+		if strings.HasPrefix(trimmed, "-") {
 			inOptions = false
 		}
 		if inOptions && optionToken(trimmed) == name {

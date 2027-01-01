@@ -219,6 +219,9 @@ starting under rollback protection. The host needs:
 - the backup from before the upgrade and its `.image` file
 - the recovery key `identity.key`
 - `web-before.json`
+- for a Debian machine, the private SSH key of the first host, because the machine accepts only the keys that it got
+  there. Without that key, set `network.host_exec` to `true` in a copy of `web-before.json`, start the VM with the copy,
+  and [add the public key of this host](debian.md#the-account) with `scuro exec`
 - only if `web-before.json` has `kernel` in its `boot` section: the kernel that the VM used then. The backup does not
   include it. See [the kernel of an old backup](#the-kernel-of-an-old-backup)
 
