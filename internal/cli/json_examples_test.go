@@ -519,6 +519,7 @@ func (x *examples) lists(t *testing.T) {
 	x.run(t, "forward-check", 0, "forward", "check", "-json", "@web", "8080")
 	x.run(t, "image-prune-dry-run", 0, "image", "prune", "-dry-run", "-json")
 	x.attest(t)
+	x.execChecks(t)
 
 	was := listForwards
 	t.Cleanup(func() { listForwards = was })
@@ -542,6 +543,15 @@ func (x *examples) lists(t *testing.T) {
 	x.run(t, "info-missing", 1, "info", "-json", "@web")
 	x.run(t, "net-activity-old-service", 1, "net", "activity", "-json", "-instance", webInstance, "@web")
 	x.run(t, "forward-check-closed", 1, "forward", "check", "-json", "@web", "8080")
+}
+
+// execChecks ask for a shell: one that works, and a guest agent from before alpha 5.
+func (x *examples) execChecks(t *testing.T) {
+	check := []string{"exec", "-check", "-tty", "-wait", "30", "-json", "-instance", webInstance, "@web"}
+	x.answers(t, map[string]helperipc.Response{helperipc.OpExec: {}})
+	x.run(t, "exec-check", 0, check...)
+	x.answers(t, map[string]helperipc.Response{helperipc.OpExec: {ExecCode: proto.CodeUnsupported, Error: "exec in web: the guest agent is older than this host and cannot run this request. Rebuild the image with the current guest agent"}})
+	x.run(t, "exec-check-unsupported", 1, check...)
 }
 
 // attest has a VM that passes, one that started another image than the signed
