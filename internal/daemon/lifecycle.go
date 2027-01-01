@@ -534,7 +534,7 @@ func (d *Daemon) restart(uid int, req helperipc.Request) helperipc.Response {
 
 // nameFree reports an error if name is taken by a saved or running VM, a
 // saved definition that cannot be read, or kept storage.
-func (d *Daemon) nameFree(name string) error {
+func (d *Daemon) nameFree(uid int, name string) error {
 	if !policy.ValidName(name) || name == policy.PeerHost {
 		return fmt.Errorf("%q is not a valid hostname: 1-63 characters of a-z, 0-9 and '-', starting with a letter, and not host", name)
 	}
@@ -542,7 +542,7 @@ func (d *Daemon) nameFree(name string) error {
 	if err != nil {
 		return err
 	}
-	taken, err := d.nameTaken(name, running)
+	taken, err := d.nameTaken(uid, name, running)
 	if err != nil {
 		return err
 	}
@@ -568,14 +568,16 @@ func (d *Daemon) runningNames() (map[string]bool, error) {
 	return up, nil
 }
 
-// nameTaken says why name is in use, or "" when it is free. An error means
+// nameTaken tells uid why name is in use, or "" when it is free. An error means
 // the inventory could not be read: the name is neither free nor taken.
-func (d *Daemon) nameTaken(name string, running map[string]bool) (string, error) {
+func (d *Daemon) nameTaken(uid int, name string, running map[string]bool) (string, error) {
 	if _, ok := d.saved().Get(name); ok {
-		return fmt.Sprintf("there is already a saved VM with the hostname %s", name), nil
+		return alreadySaved(name), nil
 	}
-	if u, ok := d.saved().Unreadable(name); ok {
+	if u, ok := d.saved().Unreadable(name); ok && d.mayRead(uid, u) {
 		return u.message(name), nil
+	} else if ok {
+		return alreadySaved(name), nil
 	}
 	if running[name] {
 		return fmt.Sprintf("a VM with the hostname %s is running", name), nil
@@ -595,7 +597,7 @@ const maxHostnameTries = 200
 // suggestHostname answers OpHostname: the first free hostname for a label.
 // It reserves nothing, and a name only some inventory could not vouch for
 // ends the search with an error rather than being skipped.
-func (d *Daemon) suggestHostname(req helperipc.Request) helperipc.Response {
+func (d *Daemon) suggestHostname(uid int, req helperipc.Request) helperipc.Response {
 	fail := func(err error) helperipc.Response { return helperipc.Response{Error: err.Error()} }
 	if req.Name != "" || req.NewName != "" || req.Policy != "" || req.Image != "" {
 		return fail(errors.New("a hostname suggestion takes only a label"))
@@ -611,7 +613,7 @@ func (d *Daemon) suggestHostname(req helperipc.Request) helperipc.Response {
 	}
 	for n := 1; n <= maxHostnameTries; n++ {
 		name := policy.HostnameCandidate(req.Label, n)
-		taken, err := d.nameTaken(name, running)
+		taken, err := d.nameTaken(uid, name, running)
 		if err != nil {
 			return fail(err)
 		}
@@ -647,7 +649,7 @@ func (d *Daemon) admitNewVM(uid int, p *policy.Policy, req helperipc.Request) er
 		return fmt.Errorf("%s already has a saved VM definition. Start it with scuro start @%s", name, name)
 	}
 	if !reuse {
-		return d.nameFree(name)
+		return d.nameFree(uid, name)
 	}
 	running, err := d.runningNames()
 	if err != nil {
@@ -656,8 +658,10 @@ func (d *Daemon) admitNewVM(uid int, p *policy.Policy, req helperipc.Request) er
 	if running[name] {
 		return fmt.Errorf("a VM with the hostname %s is running", name)
 	}
-	if u, bad := d.saved().Unreadable(name); bad {
+	if u, bad := d.saved().Unreadable(name); bad && d.mayRead(uid, u) {
 		return errors.New(u.message(name))
+	} else if bad {
+		return errors.New(alreadySaved(name))
 	}
 	vault, disk, err := d.keptStorage(uid, name)
 	if err != nil {
@@ -762,7 +766,7 @@ func (d *Daemon) cloneOf(uid int, req helperipc.Request) (SavedVM, *helperipc.Cl
 	if err != nil {
 		return none, nil, err
 	}
-	if err := d.nameFree(req.NewName); err != nil {
+	if err := d.nameFree(uid, req.NewName); err != nil {
 		return none, nil, err
 	}
 	text, err := renamePolicy(src.Policy, req.NewName)
@@ -863,7 +867,7 @@ func (d *Daemon) create(uid int, req helperipc.Request) helperipc.Response {
 	if err != nil {
 		return fail(err)
 	}
-	if err := d.nameFree(p.Name); err != nil {
+	if err := d.nameFree(uid, p.Name); err != nil {
 		return fail(err)
 	}
 	// Secrets are checked at start, so a secret can be set after create.
@@ -919,7 +923,7 @@ func (d *Daemon) removeInstance(uid int, name, expected, definition string) help
 	sv, ok := d.saved().Get(name)
 	if !ok {
 		if u, bad := d.saved().Unreadable(name); bad && expected == "" && definition == "" {
-			return d.removeUnreadable(uid, name, u.owner)
+			return d.removeUnreadable(uid, name, u)
 		}
 		return fail(fmt.Errorf("%s is not a saved VM", name))
 	}
@@ -948,10 +952,14 @@ func (d *Daemon) removeInstance(uid int, name, expected, definition string) help
 }
 
 // removeUnreadable removes a saved definition that did not load, for its
-// owner or root. Its vault or imported disk stays, like for any removal.
-func (d *Daemon) removeUnreadable(uid int, name string, owner int) helperipc.Response {
-	if !d.NoOwners && uid != 0 && owner != uid {
-		return helperipc.Response{Error: fmt.Sprintf("the saved definition of %s cannot be read, and only its owner or root may remove it", name)}
+// owner or root. Its vault or imported disk stays, like for any removal. A
+// definition from a newer version of Scuro is good, so it stays too.
+func (d *Daemon) removeUnreadable(uid int, name string, u unreadableVM) helperipc.Response {
+	if !d.mayRead(uid, u) {
+		return helperipc.Response{Error: fmt.Sprintf("only the owner of the saved VM %s or root may remove it", name)}
+	}
+	if u.newer {
+		return helperipc.Response{Error: u.message(name) + ". Nothing was removed"}
 	}
 	if _, running, err := d.helperVM(name); err != nil {
 		return helperipc.Response{Error: err.Error()}

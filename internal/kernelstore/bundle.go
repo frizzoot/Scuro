@@ -89,9 +89,6 @@ func Kind(kind string) bool  { return kind == "cpu" || kind == "gpu" }
 func sum(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }
 
 func (m Manifest) validate(kind string) error {
-	if err := strictjson.Version(m.Schema, 1); err != nil {
-		return fmt.Errorf("kernel: %w", err)
-	}
 	if m.Schema != 1 || !Kind(kind) || m.Kind != kind || !knownArchitecture(m.Architecture, kind) || m.Release == 0 || m.Release > MaxRelease || !hexRE.MatchString(m.KernelSHA256) || !hexRE.MatchString(m.ConfigSHA256) || !versionRE.MatchString(m.Version) || !strings.HasSuffix(m.Version, "-scuro-"+kind) || len(m.Version) > 80 {
 		return errors.New("kernel: invalid release manifest")
 	}
@@ -253,7 +250,7 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 		return nil, fmt.Errorf("kernel signature: %w", err)
 	}
 	var m Manifest
-	if err := strictjson.Stored(data, &m); err != nil {
+	if err := strictjson.StoredVersion(data, &m, "schema_version", 1); err != nil {
 		return nil, err
 	}
 	if err := m.validate(kind); err != nil {
@@ -457,7 +454,7 @@ func verifyStream(input io.Reader, kind string, keys []imagesig.PublicKey) (*Inf
 		return nil, fmt.Errorf("kernel signature: %w", err)
 	}
 	var m Manifest
-	if err := strictjson.Stored(data, &m); err != nil {
+	if err := strictjson.StoredVersion(data, &m, "schema_version", 1); err != nil {
 		return nil, err
 	}
 	if err := m.validate(kind); err != nil {

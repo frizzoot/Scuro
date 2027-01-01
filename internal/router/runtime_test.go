@@ -166,7 +166,7 @@ func TestRuntimeRejectsMalformedAndIncompleteRecoveryState(t *testing.T) {
 	if err := v.EnrollIdentity(newID(t).Public, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"unknown field", "bad version", "later version", "different name", "bad agent key", "bad CA key", "missing AK", "extra JSON"} {
+	for _, mode := range []string{"unknown field", "bad version", "later version", "later policy", "different name", "bad agent key", "bad CA key", "missing AK", "extra JSON"} {
 		t.Run(mode, func(t *testing.T) {
 			var s runtimeState
 			if err := json.Unmarshal(*data, &s); err != nil {
@@ -178,6 +178,8 @@ func TestRuntimeRejectsMalformedAndIncompleteRecoveryState(t *testing.T) {
 				s.Version = 1
 			case "later version":
 				s.Version = 3
+			case "later policy":
+				s.Policy = json.RawMessage(`{"version":2,"name":null}`)
 			case "different name":
 				info.Name = "other"
 			case "bad agent key":
@@ -194,7 +196,7 @@ func TestRuntimeRejectsMalformedAndIncompleteRecoveryState(t *testing.T) {
 			if mode == "extra JSON" {
 				b = append(b, []byte(`{}`)...)
 			}
-			if _, _, _, err := RestoreRuntime(info, b); err == nil || strictjson.IsNewer(err) != (mode == "unknown field" || mode == "later version") {
+			if _, _, _, err := RestoreRuntime(info, b); err == nil || strictjson.IsNewer(err) != (mode == "unknown field" || mode == "later version" || mode == "later policy") {
 				t.Fatalf("unsafe runtime: %v", err)
 			}
 		})

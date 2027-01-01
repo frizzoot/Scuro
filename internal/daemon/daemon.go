@@ -307,7 +307,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 	case helperipc.OpLabel:
 		return d.setLabel(uid, req)
 	case helperipc.OpHostname:
-		return d.suggestHostname(req)
+		return d.suggestHostname(uid, req)
 	case helperipc.OpRemove:
 		return d.removeInstance(uid, req.Name, req.ExpectedInstance, req.ExpectedDefinition)
 	case helperipc.OpApply:

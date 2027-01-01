@@ -103,7 +103,7 @@ func (d *Daemon) writeTypedSecret(uid int, name string, payload credential.Recor
 			return fmt.Errorf("this user already has %d secrets", MaxSecretsPerOwner)
 		}
 	default:
-		return err
+		return s.forUser(uid, name, err)
 	}
 	return s.write(storedSecret{Name: name, Owner: owner, Set: time.Now().Unix(),
 		Version: typedSecretVersion, Type: payload.Type, Schema: payload.Schema,

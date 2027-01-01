@@ -89,7 +89,7 @@ func (s *Server) checkNewManifest(name string, manifest, sig []byte) (next Manif
 	if _, err := imagesig.Verify(keys, name, manifest, sig); err != nil {
 		return next, fmt.Errorf("helper: image %s: %w (is the signing key installed as trusted? packaging/install.sh does that)", name, err)
 	}
-	if err := strictjson.Stored(manifest, &next); err != nil {
+	if err := strictjson.StoredVersion(manifest, &next, "version", ManifestVersion); err != nil {
 		return next, fmt.Errorf("helper: image %s: new manifest: %w", name, err)
 	}
 	if next.Version != ManifestVersion || next.Release < 1 || next.Release > MaxRelease {
@@ -115,7 +115,7 @@ func (s *Server) checkInstalledImage(name, dir string, manifest []byte, next *Ma
 		return err
 	}
 	var old Manifest
-	if err := strictjson.Stored(oldData, &old); err != nil {
+	if err := strictjson.StoredVersion(oldData, &old, "version", ManifestVersion); err != nil {
 		return fmt.Errorf("helper: image %s: installed manifest: %w", name, err)
 	}
 	if old.Tier != next.Tier || old.Kernel != next.Kernel || old.Root != next.Root || old.Verity != next.Verity || old.InventorySHA256 != next.InventorySHA256 || old.AgentSHA256 != next.AgentSHA256 || old.Boot != next.Boot || !sameDisk(old.Disk, next.Disk) {

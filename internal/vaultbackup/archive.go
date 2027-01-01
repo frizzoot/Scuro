@@ -5,7 +5,6 @@ package vaultbackup
 import (
 	"archive/tar"
 	"bytes"
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -194,11 +193,11 @@ func Inspect(r io.Reader, disk io.Writer) (Manifest, []byte, error) {
 		return fail(err)
 	}
 	var m Manifest
-	if err := Decode(mdata, &m); err != nil {
+	if err := DecodeVersion(mdata, &m, Version); err != nil {
 		return fail(err)
 	}
 	if m.Version != Version {
-		return fail(cmp.Or(strictjson.Version(m.Version, Version), fmt.Errorf("vault backup: unsupported archive version %d", m.Version)))
+		return fail(fmt.Errorf("vault backup: unsupported archive version %d", m.Version))
 	}
 	if !policy.ValidName(m.Name) || m.MiB < 16 || int64(m.MiB) > MaxDisk>>20 || int64(m.MiB)<<20 != size || m.DiskSHA256 != hex.EncodeToString(hash.Sum(nil)) {
 		return fail(errors.New("vault backup: disk and manifest do not match"))
@@ -290,11 +289,11 @@ func Preflight(r io.ReaderAt, size int64, identity []byte) (Manifest, error) {
 		return fail(err)
 	}
 	var m Manifest
-	if err := Decode(mdata, &m); err != nil {
+	if err := DecodeVersion(mdata, &m, Version); err != nil {
 		return fail(err)
 	}
 	if m.Version != Version {
-		return fail(cmp.Or(strictjson.Version(m.Version, Version), fmt.Errorf("vault backup: unsupported archive version %d", m.Version)))
+		return fail(fmt.Errorf("vault backup: unsupported archive version %d", m.Version))
 	}
 	if !policy.ValidName(m.Name) || m.MiB < 16 || int64(m.MiB) > MaxDisk>>20 || int64(m.MiB)<<20 != h.Size {
 		return fail(errors.New("vault backup: disk and manifest do not match"))
@@ -435,6 +434,16 @@ func Decode(data []byte, v any) error {
 	}
 	return nil
 }
+
+// DecodeVersion is Decode for metadata with a format version. One later than
+// known is from a newer version of Scuro, whatever else Decode would refuse.
+func DecodeVersion(data []byte, v any, known int) error {
+	if err := strictjson.Version(strictjson.VersionIn(data, "version"), known); err != nil {
+		return err
+	}
+	return Decode(data, v)
+}
+
 func value(d *json.Decoder, depth int) error {
 	if depth > 16 {
 		return errors.New("nesting too deep")

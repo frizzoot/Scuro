@@ -274,6 +274,22 @@ func (c *countingReader) ReadAt(p []byte, off int64) (int, error) {
 
 // The recovery key is tried from the end of the file, so a wrong key does not
 // cost a read of the disk.
+// A later version can change all of the metadata.
+func TestBackupOfNewerVersion(t *testing.T) {
+	key, recipient := recoveryFixture(t)
+	data, names := entries(t, archiveFixture(t, recipient, diskFixture(t, 3)))
+	for _, manifest := range []string{`{"version":9}`, `{"version":9,"name":["a"],"boot":` + strings.Repeat("[", 20) + strings.Repeat("]", 20) + `}`, `{"version":1,"future_field":["a"]}`} {
+		data["manifest.json"] = []byte(manifest)
+		archive := repack(t, data, names)
+		if _, _, err := Read(bytes.NewReader(archive), io.Discard, key); !strictjson.IsNewer(err) {
+			t.Errorf("read %s: %v", manifest, err)
+		}
+		if _, err := Preflight(bytes.NewReader(archive), int64(len(archive)), key); !strictjson.IsNewer(err) {
+			t.Errorf("preflight %s: %v", manifest, err)
+		}
+	}
+}
+
 func TestPreflightTriesTheKeyWithoutTheDisk(t *testing.T) {
 	key, recipient := recoveryFixture(t)
 	wrong, _ := recoveryFixture(t)

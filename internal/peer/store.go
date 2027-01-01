@@ -96,9 +96,6 @@ func (p Peer) validate() error {
 }
 
 func (s *Store) validate() error {
-	if err := strictjson.Version(s.Version, storeVersion); err != nil {
-		return fmt.Errorf("peers file: %w", err)
-	}
 	if s.Version != storeVersion {
 		return fmt.Errorf("peers file version %d is not supported", s.Version)
 	}
@@ -152,7 +149,7 @@ func LoadStore(dir string) (*Store, error) {
 
 func parseStore(b []byte) (*Store, error) {
 	var s Store
-	if err := strictjson.Stored(b, &s); err != nil {
+	if err := strictjson.StoredVersion(b, &s, "version", storeVersion); err != nil {
 		return nil, fmt.Errorf("peers file: %w", err)
 	}
 	if err := s.validate(); err != nil {

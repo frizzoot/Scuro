@@ -41,3 +41,33 @@ func TestVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestStoredVersion(t *testing.T) {
+	type rec struct {
+		Version int            `json:"version"`
+		A       int            `json:"a"`
+		Inner   map[string]int `json:"inner"`
+	}
+	for text, want := range map[string]string{
+		`{"version":2,"a":1}`:                     "",
+		`{"a":1}`:                                 "",
+		`{"a":1,"inner":{"version":3}}`:           "",
+		`{"version":3,"a":1}`:                     "format version 3",
+		`{"new":1,"version":3}`:                   "format version 3",
+		`{"a":["x"],"version":3,"inner":[null]}`:  "format version 3",
+		`{"version":2,"new":["x"]}`:               `the unknown field "new"`,
+		`{"version":{"major":3},"new":1,"a":"x"}`: "damaged",
+		`{"version":3,"a":1`:                      "damaged",
+		`{"version":3}{}`:                         "damaged",
+		`[{"version":3}]`:                         "damaged",
+	} {
+		err := StoredVersion([]byte(text), new(rec), "version", 2)
+		var newer *NewerError
+		switch {
+		case want == "" && err != nil, want != "" && err == nil:
+			t.Errorf("%s: %v", text, err)
+		case errors.As(err, &newer) && newer.What != want, err != nil && newer == nil && want != "damaged":
+			t.Errorf("%s: %v, want %s", text, err, want)
+		}
+	}
+}

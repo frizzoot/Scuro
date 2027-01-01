@@ -9,11 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"scuro/internal/strictjson"
 )
 
 func nativeBundle(t *testing.T, release uint64, mutate func(*tar.Header)) []byte {
@@ -109,6 +112,28 @@ func TestCreateOnlyRefusesExistingImageAndPreservesFloor(t *testing.T) {
 	}
 	if r, err := p.Validate(p.ImagesDir, p.Name); err != nil || r != 1 || *floor != 1 {
 		t.Fatalf("existing image/floor changed: release=%d floor=%d err=%v", r, *floor, err)
+	}
+}
+
+// The advice to remove a damaged image is wrong for one of a newer Scuro.
+func TestInstalledImageThatCannotBeRead(t *testing.T) {
+	for _, c := range []struct {
+		err    error
+		remove bool
+	}{{errors.New("bad manifest"), true}, {fmt.Errorf("image demo: %w", &strictjson.NewerError{What: "format version 9"}), false}} {
+		p, _ := testPublisher(t)
+		publish(t, p, 1)
+		validate := p.Validate
+		p.Validate = func(parent, name string) (uint64, error) {
+			if parent == p.ImagesDir {
+				return 0, c.err
+			}
+			return validate(parent, name)
+		}
+		_, err := p.Publish(bytes.NewReader(nativeBundle(t, 2, nil)))
+		if err == nil || strings.Contains(err.Error(), "scuro image rm") != c.remove || strings.Contains(err.Error(), "Update Scuro") == c.remove {
+			t.Errorf("%v: %v", c.err, err)
+		}
 	}
 }
 

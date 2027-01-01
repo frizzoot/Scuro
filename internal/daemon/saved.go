@@ -63,6 +63,11 @@ func newDefinition() string { return rand.Text() }
 
 // check validates a saved VM the same way a start would.
 func (v *SavedVM) check() error {
+	// First what a newer version of Scuro wrote: it can differ in the rest too.
+	p, err := policy.ParseStored([]byte(v.Policy))
+	if strictjson.IsNewer(err) {
+		return err
+	}
 	if !policy.ValidName(v.Name) {
 		return fmt.Errorf("bad name %q", v.Name)
 	}
@@ -77,7 +82,6 @@ func (v *SavedVM) check() error {
 	if v.Owner < 0 {
 		return fmt.Errorf("bad owner %d", v.Owner)
 	}
-	p, err := policy.Parse([]byte(v.Policy))
 	if err != nil {
 		return err
 	}
@@ -124,6 +128,12 @@ func (u unreadableVM) message(name string) string {
 	return fmt.Sprintf("the saved definition of %s cannot be read (%s). Its owner can remove it with scuro rm @%s, or choose another name", name, u.reason, name)
 }
 
+// alreadySaved is all that a user learns of the saved VM of another user that
+// has the name.
+func alreadySaved(name string) string {
+	return "there is already a saved VM with the hostname " + name
+}
+
 type previousBoot struct {
 	Fingerprint [sha256.Size]byte
 	VM          SavedVM
@@ -151,7 +161,11 @@ func (s *Saved) previousPolicy(v SavedVM, boot *vaultbackup.Boot) (SavedVM, bool
 			return SavedVM{}, false, err
 		}
 		defer f.Close()
-		if err := json.NewDecoder(io.LimitReader(f, helperipc.MaxFrame)).Decode(&old); err != nil {
+		data, err := io.ReadAll(io.LimitReader(f, helperipc.MaxFrame))
+		if err != nil {
+			return SavedVM{}, false, err
+		}
+		if err := strictjson.Stored(data, &old); err != nil {
 			return SavedVM{}, false, err
 		}
 		ok = true
@@ -263,11 +277,14 @@ func OpenSaved(dir string, log *slog.Logger) (*Saved, error) {
 // savedOwner reads only the owner of a definition that does not check out,
 // so its owner can still remove it. It is -1 when the file does not say.
 func savedOwner(path string) int {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return -1
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return -1
+	}
 	var v struct {
 		Owner *int `json:"owner"`
 	}
@@ -285,6 +302,12 @@ func (s *Saved) Unreadable(name string) (unreadableVM, bool) {
 	return u, ok
 }
 
+// mayRead reports whether uid may learn why the definition u did not load: its
+// owner and root.
+func (d *Daemon) mayRead(uid int, u unreadableVM) bool {
+	return d.NoOwners || uid == 0 || uid == u.owner
+}
+
 // unreadFor lists the definitions of uid that did not load. Root also gets
 // the ones without a known owner.
 func (d *Daemon) unreadFor(uid int) []helperipc.Unread {
@@ -293,7 +316,7 @@ func (d *Daemon) unreadFor(uid int) []helperipc.Unread {
 	defer s.mu.Unlock()
 	var out []helperipc.Unread
 	for name, u := range s.unreadable {
-		if d.NoOwners || uid == 0 || uid == u.owner {
+		if d.mayRead(uid, u) {
 			out = append(out, helperipc.Unread{Name: name, Problem: u.message(name)})
 		}
 	}
@@ -304,7 +327,7 @@ func (d *Daemon) unreadFor(uid int) []helperipc.Unread {
 // notSaved is the error for a VM that is not in the list of saved VMs. Its
 // owner also learns of a definition that did not load. then ends the sentence.
 func (d *Daemon) notSaved(uid int, name, then string) error {
-	if u, ok := d.saved().Unreadable(name); ok && (d.NoOwners || uid == 0 || uid == u.owner) {
+	if u, ok := d.saved().Unreadable(name); ok && d.mayRead(uid, u) {
 		return errors.New(u.message(name))
 	}
 	return fmt.Errorf("%s is not a saved VM%s", name, then)
@@ -328,8 +351,7 @@ func readSaved(path string) (*SavedVM, error) {
 		return nil, err
 	}
 	if err := v.check(); err != nil {
-		// Scuro checked this policy when it saved it.
-		return nil, strictjson.Newer(err)
+		return nil, err
 	}
 	return &v, nil
 }
@@ -407,8 +429,8 @@ func (s *Saved) SetLabel(name, label string) (string, error) {
 }
 
 func (s *Saved) putLocked(v SavedVM) error {
-	if u, ok := s.unreadable[v.Name]; ok {
-		return errors.New(u.message(v.Name))
+	if _, ok := s.unreadable[v.Name]; ok {
+		return errors.New(alreadySaved(v.Name))
 	}
 	if s.dir != "" {
 		if err := writeSavedFile(s.dir, v.Name+".json", v); err != nil {

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"scuro/internal/chansec"
@@ -80,13 +82,16 @@ func TestSettingsOfNewerVersion(t *testing.T) {
 		"peers":    {"helper/peers/peers.json", []string{"version"}, func(p string) error { _, err := peer.LoadStore(filepath.Dir(p)); return err }},
 	} {
 		t.Run(name, func(t *testing.T) {
-			for _, version := range []bool{false, true} {
-				change, drop := `"future_field":true`, []string(nil)
-				if version {
+			for _, change := range []string{`"future_field":true`, `"version":9`, `"version":9,"peers":"a"`} {
+				var drop []string
+				if strings.Contains(change, "version") {
 					if c.drop == nil {
 						continue
 					}
-					change, drop = `"version":9`, c.drop
+					drop = c.drop
+				}
+				if strings.Contains(change, "peers") {
+					drop = append(slices.Clone(drop), "peers")
 				}
 				path := filepath.Join(olddata.Alpha4.Dir(t, filepath.Dir(c.file)), filepath.Base(c.file))
 				unchanged := olddata.Later(t, path, change, drop...)

@@ -44,7 +44,7 @@ func TestReadOldARMKernel(t *testing.T) {
 }
 
 func TestKernelOfNewerVersion(t *testing.T) {
-	for change, drop := range map[string][]string{`"future_field":true`: nil, `"schema_version":2`: {"schema_version"}} {
+	for change, drop := range map[string][]string{`"future_field":true`: nil, `"schema_version":2`: {"schema_version"}, `"schema_version":2,"release":"a"`: {"schema_version", "release"}} {
 		dir := olddata.Alpha4.Dir(t, "helper/kernels")
 		unchanged := olddata.Later(t, filepath.Join(dir, "cpu/current.json"), change, drop...)
 		s := &Store{Dir: dir, KeysDir: olddata.Alpha4.Dir(t, "etc/kernel-keys")}

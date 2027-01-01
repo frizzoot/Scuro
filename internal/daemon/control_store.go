@@ -120,7 +120,7 @@ func OpenControls(stateDir string) *Controls {
 		return fail(errors.New("control state is too large"))
 	}
 	var s controlState
-	if err = strictjson.Stored(data, &s); err != nil {
+	if err = strictjson.StoredVersion(data, &s, "version", 1); err != nil {
 		return fail(err)
 	}
 	if err = s.check(); err != nil {
@@ -130,9 +130,6 @@ func OpenControls(stateDir string) *Controls {
 	return c
 }
 func (s controlState) check() error {
-	if err := strictjson.Version(s.Version, 1); err != nil {
-		return err
-	}
 	if s.Version != 1 || s.Holds == nil || s.Targets == nil || len(s.Holds) > 1024 || len(s.Targets) > 4096 {
 		return errors.New("unsupported or oversized control state")
 	}

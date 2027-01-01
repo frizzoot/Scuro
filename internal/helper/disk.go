@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -380,11 +381,15 @@ func readDiskMeta(dir string) (*diskMeta, error) {
 		return nil, err
 	}
 	defer f.Close()
-	var m diskMeta
-	if err := json.NewDecoder(io.LimitReader(f, 64<<10)).Decode(&m); err != nil {
+	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return nil, err
+	}
+	if err := strictjson.Version(strictjson.VersionIn(data, "version"), 1); err != nil {
 		return nil, fmt.Errorf("disk record %s: %w", dir, err)
 	}
-	if err := strictjson.Version(m.Version, 1); err != nil {
+	var m diskMeta
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&m); err != nil {
 		return nil, fmt.Errorf("disk record %s: %w", dir, err)
 	}
 	if m.Version != 1 || m.Size <= 0 || !helperipc.ValidImageName(m.Image) {

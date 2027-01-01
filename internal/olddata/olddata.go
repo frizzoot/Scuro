@@ -90,7 +90,10 @@ func Later(t testing.TB, path, change string, drop ...string) (unchanged func())
 	if err != nil {
 		t.Fatal(err)
 	}
-	later := []byte("{" + change + "," + string(rest[1:]))
+	if len(fields) > 0 {
+		change += ","
+	}
+	later := []byte("{" + change + string(rest[1:]))
 	if err := os.WriteFile(path, later, 0o600); err != nil {
 		t.Fatal(err)
 	}

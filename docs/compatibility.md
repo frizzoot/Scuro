@@ -48,7 +48,9 @@ is, and names the cause:
 Error: the saved definition of web cannot be used: it is probably from a newer version of Scuro, with the unknown field "example". Update Scuro to use it, or choose another name for a new VM
 ```
 
-Do not remove the file. Install the newer version again, and the VM, the secret or the vault works as before.
+Do not remove the file. Install the newer version again, and the VM, the secret or the vault works as before. Scuro does
+not remove or replace such a saved VM or secret, also when you ask for it. Only `sudo scuro secret reset` removes all
+secrets, because it starts an empty store.
 
 What an older version cannot read stays protected. When it cannot read the limits of the host, no VM starts. When it cannot
 read the [controls](running-vms.md#pause-the-workloads), the network of all VMs stays blocked.

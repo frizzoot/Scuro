@@ -16,12 +16,9 @@ import (
 const typedSecretVersion = 2
 const maxStoredSecretBytes = 64 << 10
 
-// validateSecretJSON rejects ambiguous keys before decoding the envelope. Bound
-// depth and total bytes even when a private store file is damaged.
+// validateSecretJSON rejects ambiguous keys before decoding the envelope, and
+// bounds the depth.
 func validateSecretJSON(data []byte) error {
-	if len(data) > maxStoredSecretBytes || !utf8.Valid(data) {
-		return errors.New("invalid secret envelope")
-	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	var value func(int) error
 	value = func(depth int) error {
@@ -71,30 +68,49 @@ func validateSecretJSON(data []byte) error {
 	return nil
 }
 
+// newerSecret returns a NewerError for the file of a secret that has something
+// this build does not know. Such a file is good, also when it breaks the rules
+// that validateSecretJSON has for the files of this build.
+func newerSecret(data []byte) error {
+	version := strictjson.VersionIn(data, "version")
+	if err := cmp.Or(strictjson.Version(version, typedSecretVersion), strictjson.Version(strictjson.VersionIn(data, "schema"), credential.Schema)); err != nil {
+		return err
+	}
+	if version != typedSecretVersion {
+		return nil
+	}
+	// The value is read apart, because the errors of its decoder hide the reason.
+	var v struct {
+		storedSecret
+		Payload json.RawMessage `json:"payload"`
+	}
+	if err := strictjson.Stored(data, &v); strictjson.IsNewer(err) {
+		return err
+	}
+	if v.Type != "" && !v.Type.Supported() {
+		return &strictjson.NewerError{What: fmt.Sprintf("the secret type %q", v.Type)}
+	}
+	if v.Payload != nil {
+		if _, err := credential.Stored(v.Payload); strictjson.IsNewer(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 func decodeStoredSecret(data []byte, name string) (storedSecret, error) {
 	bad := errors.New("invalid secret envelope")
+	if len(data) > maxStoredSecretBytes || !utf8.Valid(data) {
+		return storedSecret{}, bad
+	}
+	if err := newerSecret(data); err != nil {
+		return storedSecret{}, err
+	}
 	if err := validateSecretJSON(data); err != nil {
 		return storedSecret{}, bad
 	}
-	// What a newer version of Scuro wrote is not damaged. See first what it
-	// says of itself: the decoder below hides its reasons.
-	var head struct {
-		Version, Schema int
-		Type            credential.Kind
-	}
-	if json.Unmarshal(data, &head) == nil {
-		if err := cmp.Or(strictjson.Version(head.Version, typedSecretVersion), strictjson.Version(head.Schema, credential.Schema)); err != nil {
-			return storedSecret{}, err
-		}
-		if head.Version == typedSecretVersion && head.Type != "" && !head.Type.Supported() {
-			return storedSecret{}, &strictjson.NewerError{What: fmt.Sprintf("the secret type %q", head.Type)}
-		}
-	}
 	var v storedSecret
-	if err := strictjson.Stored(data, &v); err != nil {
-		if strictjson.IsNewer(err) {
-			return storedSecret{}, err
-		}
+	if err := strictjson.Unmarshal(data, &v); err != nil {
 		return storedSecret{}, bad
 	}
 	if v.Name != name {

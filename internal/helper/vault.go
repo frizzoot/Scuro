@@ -87,10 +87,7 @@ func readVaultMeta(dir string) (*vaultMeta, error) {
 		return nil, err
 	}
 	var m vaultMeta
-	if err := vaultbackup.Decode(data, &m); err != nil {
-		return nil, fmt.Errorf("vault record: %w", err)
-	}
-	if err := strictjson.Version(m.Version, 1); err != nil {
+	if err := vaultbackup.DecodeVersion(data, &m, 1); err != nil {
 		return nil, fmt.Errorf("vault record: %w", err)
 	}
 	if m.Version != 1 || m.Owner < 0 || m.MiB < 16 || int64(m.MiB) > vaultbackup.MaxDisk>>20 {

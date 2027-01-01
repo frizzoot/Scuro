@@ -136,10 +136,7 @@ func RestoreRuntime(info helperipc.VMInfo, data []byte) (*VM, bool, bool, error)
 		return fail("missing live VM identity or bounded runtime record")
 	}
 	var s runtimeState
-	err := strictjson.Stored(data, &s)
-	if err == nil {
-		err = strictjson.Version(s.Version, 2)
-	}
+	err := strictjson.StoredVersion(data, &s, "version", 2)
 	if strictjson.IsNewer(err) {
 		return nil, false, false, fmt.Errorf("VM runtime record: %w", err)
 	}
@@ -152,7 +149,10 @@ func RestoreRuntime(info helperipc.VMInfo, data []byte) (*VM, bool, bool, error)
 	// Up to v0.1.0-alpha.2, the record of a verify secret had these empty
 	// fields, which are not valid in a policy.
 	text := bytes.ReplaceAll(s.Policy, []byte(`"hosts":null,"header":"",`), nil)
-	p, err := policy.Parse(text)
+	p, err := policy.ParseStored(text)
+	if strictjson.IsNewer(err) {
+		return nil, false, false, fmt.Errorf("VM runtime record: %w", err)
+	}
 	if err != nil || p.Name != info.Name {
 		return fail("runtime policy does not match the live VM")
 	}

@@ -1,6 +1,7 @@
 package strictjson
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -26,6 +27,27 @@ func SaysNewer(text string) bool { return strings.Contains(text, newer) }
 // such a field is most likely a mistake.
 func Stored(data []byte, v any) error {
 	return Newer(Unmarshal(data, v))
+}
+
+// StoredVersion is Stored for a file with its format version in field. A version
+// later than known is a NewerError, whatever else is wrong: a later format can
+// differ in everything but that field.
+func StoredVersion(data []byte, v any, field string, known int) error {
+	if err := Version(VersionIn(data, field), known); err != nil {
+		return err
+	}
+	return Stored(data, v)
+}
+
+// VersionIn returns the number in field of the JSON object data, or 0 when
+// there is none.
+func VersionIn(data []byte, field string) int {
+	var fields map[string]json.RawMessage
+	var n int
+	if json.Unmarshal(data, &fields) != nil || json.Unmarshal(fields[field], &n) != nil {
+		return 0
+	}
+	return n
 }
 
 // Newer returns a NewerError in place of an error about a field that the

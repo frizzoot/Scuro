@@ -9,6 +9,7 @@ import (
 	"os"
 	"unicode/utf8"
 
+	"scuro/internal/strictjson"
 	"scuro/internal/textsafe"
 )
 
@@ -32,6 +33,19 @@ func Parse(data []byte) (*Policy, error) {
 		return nil, err
 	}
 	return &p, nil
+}
+
+// ParseStored is Parse for a policy that Scuro checked before it saved it. What
+// this build does not know in it is a strictjson.NewerError. That comes first,
+// because Parse can refuse such a policy for another reason.
+func ParseStored(data []byte) (*Policy, error) {
+	if v := strictjson.VersionIn(data, "version"); v > Version {
+		return nil, &strictjson.NewerError{What: fmt.Sprintf("policy version %d", v)}
+	}
+	if err := strictjson.Stored(data, new(Policy)); strictjson.IsNewer(err) {
+		return nil, err
+	}
+	return Parse(data)
 }
 
 // Policies and projects use the same strict JSON rules.

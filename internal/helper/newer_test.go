@@ -12,7 +12,8 @@ import (
 // A vault and a disk that a newer version of Scuro wrote stay as they are. They
 // keep their place in the list, and do not start.
 func TestStorageOfNewerVersion(t *testing.T) {
-	for name, change := range map[string][]string{"field": {`"future_field":true`}, "version": {`"version":2`, "version"}} {
+	for name, change := range map[string][]string{"field": {`"future_field":true`}, "version": {`"version":2`, "version"},
+		"format": {`"version":2,"owner":["a"]`, "version", "owner"}} {
 		t.Run(name, func(t *testing.T) {
 			s, keys := oldServer(t, olddata.Alpha4)
 			vault := olddata.Later(t, filepath.Join(s.vaultDir("sealed"), "vault.json"), change[0], change[1:]...)
