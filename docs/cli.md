@@ -20,7 +20,7 @@ The commands follow the screens of the dashboard, in the same order as `scuro he
 | Network | Reach a port in a VM | `forward` (`check`, `ls`, `stop`) | [Running VMs](running-vms.md#run-commands-and-copy-files) |
 | Network | Host network access | `firewall ls`, `allow-host-port`, `deny-host-port`, `allow-internal`, `deny-internal`, `refresh` | [Host access](host-access.md) |
 | Network | Other hosts (experimental) | `peer id`, `enable`, `disable`, `ls`, `pair`, `add`, `rm`, `ping`, `via`, `ssh-key`, `ssh-allow` | [Peers](peers.md) |
-| Assets | Images | `build`, `image` (`ls`, `check`, `sign`, `keygen`, `key-status`, `trust-local`, `pull`, `update`, `rm`, `prune`, `recover`, `reconcile`) | [Images](images.md) |
+| Assets | Images | `build`, `image` (`ls`, `check`, `sign`, `keygen`, `key-status`, `trust-local`, `replace-key`, `pull`, `update`, `rm`, `prune`, `recover`, `reconcile`) | [Images](images.md) |
 | Assets | Imported VMs | `import`, `import-oci`, `agent install`, `agent status`, `agent remove` | [Importing](import.md) |
 | Assets | Kernels | `kernel ls`, `check`, `verify`, `install` (`-dry-run` previews), `pack`, `refresh-signature`, `build` | [Kernels](kernel.md) |
 | Assets | Storage | `storage ls`, `vault` (`create`, `move`, `ls`, `show`, `rm`, `upgrade`, `recover-boot`, `keygen`, `backup`, `verify`, `restore`, `image`), `disk` (`ls`, `rm`) | [Storage](storage.md) |

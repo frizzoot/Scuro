@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
@@ -107,15 +106,12 @@ func installLocalKey(dir, file string, in io.Reader) error {
 		return errors.New("expected one public key and one explicit scope line")
 	}
 
-	d, err := os.Open(dir)
+	// The file that is checked below is the file that is replaced.
+	d, err := lockKeys(dir)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	// One enrollment at a time: the file that is checked is the file replaced.
-	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
 	// Readers only load *.pub. Link the completed inode into place. It replaces
 	// only a grant of the same key for fewer names.
 	tmp, err := os.CreateTemp(dir, ".enroll-*")

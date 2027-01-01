@@ -145,7 +145,11 @@ func (s localSigner) status(name string) (state, next, action string, err error)
 		return "", "", "", err
 	}
 	if occupied {
-		return "conflict", "", "Ask the administrator to review " + s.destination + " before adding a grant", nil
+		action := "Ask the administrator to review " + s.destination + " before adding a grant"
+		if key, err := imagesig.ReadPublicFile(s.destination); err == nil && key.ID != s.id {
+			action = "The host trusts another key in " + s.destination + ". If that was your key, run scuro image replace-key -old " + key.ID
+		}
+		return "conflict", "", action, nil
 	}
 	return "untrusted", "scuro image trust-local -scope " + name, "Review a host-wide grant for " + name, nil
 }
@@ -275,7 +279,11 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 	if exists, err := s.occupied(); err != nil {
 		return err
 	} else if exists {
-		return fmt.Errorf("%s already exists. Ask the administrator to review it. No changes", s.destination)
+		_, _, action, err := s.status(scopes[0])
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s. No changes", action)
 	}
 	if dry {
 		term.UINote(out, "Dry run. No changes.")

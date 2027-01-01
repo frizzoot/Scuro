@@ -241,6 +241,9 @@ scuro image reconcile -y
 scuro image recover
 scuro image recover -json
 scuro image recover -y
+scuro image replace-key
+scuro image replace-key -dry-run
+scuro image replace-key -old
 scuro image rm
 scuro image rm -manifest
 scuro image rm -y

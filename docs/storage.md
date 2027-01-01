@@ -275,7 +275,9 @@ a backup is useless once that build is gone. `-with-image` saves the build besid
 `scuro vault image NAME FILE` does the same later for a vault that is already restored. The
 file is accepted only when its signature verifies under an image key this host already
 trusts and its manifest is exactly the one the vault records, so a replacement host needs the
-signing **public** key installed first. It is installed under its name if the host has never
+signing **public** key installed first. If you have
+[replaced that key](images.md#replace-your-signing-key) since the backup, this is the old one.
+The build is installed under its name if the host has never
 had that image, left alone if it is already installed, and otherwise kept beside the
 installed build for the vault's recorded boot and for `scuro vault upgrade`.
 
