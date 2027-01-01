@@ -2,6 +2,14 @@
 
 ## v0.1.0-alpha.5 (in development)
 
+- Every installation now has the Base and Workbench recipes. Before, `scuro build -list` and
+  the Build Image page of Scuro Desktop found them only after a package install. `scuro build`
+  builds them from any folder in an isolated builder VM.
+
+- `scuro build -y base` and `scuro build -y workbench` now make the policy that Scuro has for
+  that image. Before, they made one without network access and without `scuro exec`, unless
+  `-policy-from` named the file. An existing policy still stays as it is.
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and

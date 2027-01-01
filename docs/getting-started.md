@@ -159,9 +159,8 @@ release keys yourself in that case ([kernel trust](kernel.md#install-a-signed-re
 
 The extracted folder also carries the image specs. With `debootstrap` and the Debian archive
 keyring installed, `scuro build -y debian` rebuilds the Debian image from that folder on the
-selected CPU kernel. The optional `base` and `workbench` images build in an isolated VM:
-`scuro build -y -backend builder -policy-from images/workbench/policy.json workbench`
-([optional images](images.md#optional-images)).
+selected CPU kernel. The optional `base` and `workbench` images build in an isolated VM, from
+any other folder: `scuro build -y workbench` ([optional images](images.md#optional-images)).
 
 ## Quick start from source
 

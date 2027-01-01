@@ -2,6 +2,7 @@ package packaging
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"scuro/internal/helperipc"
+	"scuro/internal/imagebuild"
 	"scuro/internal/vm"
 )
 
@@ -907,5 +909,59 @@ func TestInstalledDriverVolumeStays(t *testing.T) {
 	}
 	if got, out := build("third", "key2", ""); got != "second key2" || !strings.Contains(out, "Cannot install the volume nv") {
 		t.Errorf("a failed install left %q\n%s", got, out)
+	}
+}
+
+// A source install, a release archive and the packages all give scuro build the
+// same recipes. They copy them with copy_recipes.
+func TestInstalledRecipes(t *testing.T) {
+	dir := t.TempDir()
+	defaults, err := imagebuild.PackageDefaults("../images/mkosi/mkosi.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "defaults.json")
+	if err := os.WriteFile(file, defaults, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "my share")
+	cmd := exec.Command("sh", "-c", `. ./host-setup.sh; umask 077; copy_recipes .. "$1" "$2"`, "sh", file, dest)
+	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if !imagebuild.HasPackageDefaults(dest) {
+		t.Error("scuro build does not see the recipes")
+	}
+	if _, err := imagebuild.LoadDefaults(dest); err != nil {
+		t.Error(err)
+	}
+	for _, recipe := range []string{"base", "workbench"} {
+		for _, name := range []string{"spec.json", "workload.json", "policy.json"} {
+			path := filepath.Join("images", recipe, name)
+			got, err := os.ReadFile(filepath.Join(dest, path))
+			want, werr := os.ReadFile(filepath.Join("..", path))
+			if err != nil || werr != nil || string(got) != string(want) {
+				t.Errorf("%s: %v %v", path, err, werr)
+			}
+		}
+	}
+	// Every user of the host can read them, whatever the umask of the installer.
+	filepath.WalkDir(dest, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := d.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]fs.FileMode{true: 0o755, false: 0o644}[d.IsDir()]; st.Mode().Perm() != want {
+			t.Errorf("%s has mode %v", path, st.Mode().Perm())
+		}
+		return nil
+	})
+	for _, script := range []string{"install.sh", filepath.Join("..", "tools", "release", "build-packages.sh")} {
+		if text, err := os.ReadFile(script); err != nil || !strings.Contains(string(text), "copy_recipes ") {
+			t.Errorf("%s does not install the recipes (%v)", script, err)
+		}
 	}
 }

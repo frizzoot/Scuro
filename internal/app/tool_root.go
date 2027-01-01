@@ -42,6 +42,21 @@ func ExecutableToolRoot() (root string, installed bool, err error) {
 	return root, installed, nil
 }
 
+// ShareDir is where the installation of the running binary keeps its files for
+// all users, such as the recipes: PackageDir, or its counterpart in /usr/local
+// after an install from a source folder or a release archive.
+func ShareDir() string {
+	if root, installed, err := ExecutableToolRoot(); err == nil && installed {
+		return shareDir(root)
+	}
+	return PackageDir
+}
+
+// shareDir is the folder that goes with the installed tool tree root.
+func shareDir(root string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(root)), "share", "scuro")
+}
+
 // CheckToolFiles validates the fixed inputs a command will read from its
 // installation. The privileged copies have no checkout fallback.
 func CheckToolFiles(root string, installed bool, names ...string) error {

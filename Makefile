@@ -15,7 +15,14 @@ BINS := $(notdir $(wildcard cmd/*))
 
 all: build
 
-build: $(addprefix bin/,$(BINS))
+build: $(addprefix bin/,$(BINS)) build/image-defaults.json
+
+# The pinned versions of the image builds, which an installation has beside its
+# recipes. This runs on the build host, whatever GOARCH says.
+build/image-defaults.json: images/mkosi/mkosi.conf FORCE
+	@mkdir -p build
+	@GOOS= GOARCH= $(GO) run $(GOFLAGS) ./tools/release/image-defaults $< >$@.new
+	@mv $@.new $@
 
 bin/%: build/stamp
 	@mkdir -p bin

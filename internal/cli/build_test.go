@@ -565,7 +565,16 @@ func TestBuildPreviewFromAPackage(t *testing.T) {
 			t.Fatalf("wrong plan: %s", raw)
 		}
 	}
-	rc, raw, errs := call("workbench", "-dry-run", "-json")
+	// -y gives a recipe the policy that Scuro has for it, and flags change that one.
+	rc, raw, errs := call("workbench", "-dry-run", "-json", "-y", "-kernel", kernel, "-memory", "4096")
+	var written struct {
+		Policy previewPolicy `json:"policy_preview"`
+	}
+	if rc != 0 || errs != "" || json.Unmarshal([]byte(raw), &written) != nil || written.Policy.Action != "write" ||
+		!written.Policy.Policy.Network.HostExec || written.Policy.Policy.Resources.ScratchMiB != 4096 || written.Policy.Policy.Resources.MemoryMiB != 4096 {
+		t.Errorf("the policy of a recipe with -y: %d %s %s", rc, raw, errs)
+	}
+	rc, raw, errs = call("workbench", "-dry-run", "-json")
 	var portablePlan struct {
 		Backend       string         `json:"backend"`
 		Available     bool           `json:"backend_available"`

@@ -19,16 +19,18 @@ says what it is for and offers what it found: saved specs, installed images, ker
 NVIDIA versions, workload files. At the end it shows a summary and the equivalent flags and
 asks before it builds.
 
-With an installed package, a build needs `mkfs.erofs`, `veritysetup` and `sudo`, and runs in an
+Outside a source checkout, a build needs `mkfs.erofs`, `veritysetup` and `sudo`, and runs in an
 [isolated builder VM](#build-with-the-isolated-builder-vm). In a source checkout, it also needs
 `make`, `go` and `mkosi`. Add `-backend builder` there to use the builder VM in place of mkosi.
 The debian image uses `debootstrap` and the Debian archive keyring in place of mkosi.
 
 ### Discover and preview recipes
 
-Distribution packages include the Base and Workbench recipes, their workload and
-policy files, and pinned Debian package defaults. Preview them from any directory
-outside a source checkout.
+Every installation has the Base and Workbench recipes, their workload and
+policy files, and pinned Debian package defaults: in `/usr/share/scuro` from a
+package, and in `/usr/local/share/scuro` from the source or the release archive.
+Preview and build them from any directory outside a source checkout. Base makes one
+web request and powers off. It shows that an image works on this host.
 
 ```sh
 scuro build -list -json
@@ -39,9 +41,9 @@ scuro build -dry-run -json workbench
 The JSON commands use `schema_version: 1` and advertise `image.build.json` in
 `scuro version -json`. The list gives names and descriptions. A preview reports
 the backend, pinned archive, requested packages, workload, policy, kernel and
-signing readiness. Portable package recipes report `backend: "builder"` with
+signing readiness. The installed recipes report `backend: "builder"` with
 `backend_available: true` and advertise `image.build.builder` in
-`scuro version -json`. Non-portable package previews (such as a custom kernel)
+`scuro version -json`. Previews that are not portable (such as a custom kernel)
 report `backend_available: false` and need a source checkout to build. A source
 checkout previews its own recipes and can run its build commands.
 
@@ -65,8 +67,8 @@ scuro build -backend builder -y workbench
 ```
 
 Portable recipes can build inside a fresh, disposable Debian VM instead of
-running `mkosi` on the host. This is the default on package installs and can
-also be selected in a source checkout with `-backend builder`.
+running `mkosi` on the host. This is the default outside a source checkout. In a
+source checkout, select it with `-backend builder`.
 
 Portable recipes use Debian main, the signed CPU kernel, and one of the
 shipped `base` or `workbench` workloads. A recipe can use the short workload
@@ -183,8 +185,8 @@ for CPU cores, memory, the GPU, the internet hosts the VM may reach, the VMs it 
 the ports it serves. Anything not granted is denied. The policy is checked, shown in the
 summary and written to `~/.config/scuro/policies/NAME.json` once the build succeeds.
 An existing file is replaced only if you agree. Then `scuro create -from NAME LABEL` makes a VM from it.
-`scuro build -y debian` supplies the shipped Debian policy on the first build
-and reuses an existing policy on subsequent builds.
+With `-y`, a build of `base`, `debian` or `workbench` uses the policy that Scuro has for it,
+and the flags below change that policy. Later builds use the policy that exists.
 
 Any of these flags makes a policy without questions:
 

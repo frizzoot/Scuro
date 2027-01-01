@@ -47,12 +47,12 @@ no spec in a terminal and it asks for what is missing.
                    (also SCURO_UNPINNED=1)
   -i               ask every question, with the current answers as defaults
   -y               ask nothing: use the spec and the defaults. Keeps an existing policy for the
-                   image, otherwise writes a default one (4 cores, 8 GiB and the detected GPU
-                   with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
-                   debian uses its shipped policy: Debian sources, SSH, encrypted vault.
+                   image. Otherwise base, debian and workbench get the policy that Scuro has for
+                   them, and another image gets a default one (4 cores, 8 GiB and the detected
+                   GPU with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
   -save            write the answers to images/NAME/spec.json
   -dry-run         check the inputs and show what would be built. Outside a source checkout
-                   this uses the recipes and pinned versions of the installed package
+                   this uses the recipes and pinned versions installed with Scuro
   -json            print a JSON object with -dry-run or -list
   -list            list the recipes available for preview
   -root DIR        Scuro source or extracted release tree (default: found from the current directory)
@@ -214,8 +214,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 
 	root, err := findSourceRoot(*rootDir)
-	// Outside a source tree, the files of an installed package let portable
-	// recipes preview and build with the isolated builder VM.
+	// Outside a source tree, the recipes that were installed with Scuro let
+	// portable recipes preview and build with the isolated builder VM.
 	packaged := err != nil && *rootDir == "" && imagebuild.HasPackageDefaults(packageDir)
 	if packaged {
 		if *backend == "mkosi" {
@@ -246,7 +246,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if _, err := os.Stat(cand); err == nil {
 			path = cand
 		} else if packaged {
-			return fmt.Errorf("the installed package has no recipe for the image %s. It has these: %s. For an image of your own, use -name or -spec", positional[0], strings.Join(specNames(root), ", "))
+			return fmt.Errorf("this installation has no recipe for the image %s. It has these: %s. For an image of your own, use -name or -spec", positional[0], strings.Join(specNames(root), ", "))
 		} else if !set["name"] {
 			*name, set["name"] = positional[0], true
 		}
@@ -358,8 +358,15 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if !*noPolicy {
 		flagged := *policyFrom != "" || *vcpus > 0 || *memory > 0 || *scratch > 0 ||
 			*plainScratch || *noTPM || *requireTPM || len(gpuDev)+len(*gpuCard)+len(read)+len(full)+len(routes)+len(listens)+len(volumes) > 0
-		debian := spec.System != nil && spec.Name == "debian" &&
-			path == filepath.Join(root, "images", "debian", "spec.json") && !*ask
+		// A recipe of Scuro has a policy that fits it. None of them has a GPU.
+		shipped := ""
+		if len(positional) == 1 && !*ask && spec.NVIDIA == "" && path == filepath.Join(root, "images", positional[0], "spec.json") {
+			shipped = filepath.Join(root, "images", positional[0], "policy.json")
+			if _, err := os.Stat(shipped); err != nil {
+				shipped = ""
+			}
+		}
+		debian := shipped != "" && spec.System != nil && spec.Name == "debian"
 		existing, _ := app.FindPolicy(spec.Name, app.PolicyDirs())
 		switch {
 		case (*asJSON || *yes || debian) && !flagged && existing != "":
@@ -370,8 +377,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		case flagged, *yes, debian:
 			ans.active = true
 			template := *policyFrom
-			if template == "" && debian {
-				template = filepath.Join(root, "images", "debian", "policy.json")
+			if template == "" {
+				template = shipped
 			}
 			if template != "" {
 				p, err := loadPolicyArg(template)
@@ -646,8 +653,8 @@ func requiredTools(s *imagebuild.Spec, prebuilt bool) []string {
 	return t
 }
 
-// packageDir is where a package installs its files. Tests change it.
-var packageDir = app.PackageDir
+// packageDir is where this installation keeps the recipes. Tests change it.
+var packageDir = app.ShareDir()
 
 // findSourceRoot finds a source or release tree: -root, else the nearest parent of
 // the current directory that holds images/mkosi/mkosi.conf.

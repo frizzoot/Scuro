@@ -328,6 +328,18 @@ setup_debian_policy() {
   write_file "$_dest" < "$1" && echo installed
 }
 
+# copy_recipes ROOT DEFAULTS DEST: copy the image recipes that scuro build can use
+# without a source folder, their policies and their pinned versions (DEFAULTS) to the
+# new folder DEST. Every kind of installation has the same ones.
+copy_recipes() {
+  for _recipe in base workbench; do
+    install -d -m 0755 "$3/images/$_recipe" &&
+      install -m 0644 "$1/images/$_recipe/spec.json" "$1/images/$_recipe/workload.json" \
+        "$1/images/$_recipe/policy.json" "$3/images/$_recipe/" || return 1
+  done
+  install -m 0644 "$2" "$3/images/defaults.json"
+}
+
 # setup_swtpm_apparmor FILE: swtpm's AppArmor profile (Ubuntu, Debian) only
 # lets libvirt use it. Add Scuro's VM directories through the profile's own
 # local include, replacing an earlier Scuro block. Returns 0 when done or not
