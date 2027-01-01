@@ -91,6 +91,24 @@ func TestInstallLocalKey(t *testing.T) {
 			t.Fatalf("%s: expected trust %t, got %v", name, want, err)
 		}
 	}
+	// The same key can get more names. It never loses one this way, and
+	// another key never takes its place.
+	had := keys[0].Scope[0]
+	if err := installLocalKey(dir, file, strings.NewReader(string(pub)+"scope "+had+" tools\n")); err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := imagesig.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{string(pub) + "scope tools\n", string(other) + "scope " + had + " tools\n"} {
+		if err := installLocalKey(dir, file, strings.NewReader(data)); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("narrower or other grant: %v", err)
+		}
+	}
+	if keys, err = LoadTrustedKeys(dir, false); err != nil || len(keys) != 1 || strings.Join(keys[0].Scope, " ") != had+" tools" {
+		t.Fatalf("widened trust: %v, %v", keys, err)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("temporary files left behind: %v, %v", entries, err)

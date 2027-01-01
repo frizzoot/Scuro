@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
@@ -61,6 +62,20 @@ func ValidateLocalScopes(scopes []string) error {
 	return nil
 }
 
+// WidensGrant reports whether the grant to may replace from in the host store:
+// the same key for images, still trusted for each name that it has now.
+func WidensGrant(from, to imagesig.PublicKey) bool {
+	if from.ID != to.ID || from.VolumeOnly || to.VolumeOnly || len(from.Scope) == 0 {
+		return false
+	}
+	for _, s := range from.Scope {
+		if !to.Allows(s) {
+			return false
+		}
+	}
+	return true
+}
+
 // InstallLocalKey is a one-shot sudo operation. It never opens a path in
 // the caller's home directory or accepts a destination from the caller.
 func InstallLocalKey(account string, in io.Reader) error {
@@ -92,8 +107,17 @@ func installLocalKey(dir, file string, in io.Reader) error {
 		return errors.New("expected one public key and one explicit scope line")
 	}
 
-	// Readers only load *.pub. Link the completed inode into place without
-	// replacing anything, even if another enrollment won the race.
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	// One enrollment at a time: the file that is checked is the file replaced.
+	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	// Readers only load *.pub. Link the completed inode into place. It replaces
+	// only a grant of the same key for fewer names.
 	tmp, err := os.CreateTemp(dir, ".enroll-*")
 	if err != nil {
 		return err
@@ -117,22 +141,25 @@ func installLocalKey(dir, file string, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
 	dest := filepath.Join(dir, file)
-	if err := os.Link(tmp.Name(), dest); err != nil {
-		if errors.Is(err, os.ErrExist) {
+	err = os.Link(tmp.Name(), dest)
+	if errors.Is(err, os.ErrExist) {
+		if fi, serr := os.Lstat(dest); serr != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("cannot install %s: %w", dest, os.ErrExist)
 		}
+		old, rerr := imagesig.ReadPublicFile(dest)
+		if rerr != nil || !WidensGrant(old, key) {
+			return fmt.Errorf("cannot install %s: %w", dest, os.ErrExist)
+		}
+		err = os.Rename(tmp.Name(), dest)
+	}
+	if err != nil {
 		return err
 	}
 	linked = true
 	// Persist both directory changes. The grant is already visible even
 	// if cleanup or the directory sync fails.
-	if err := errors.Join(os.Remove(tmp.Name()), d.Sync()); err != nil {
+	if err := errors.Join(ignoreMissing(os.Remove(tmp.Name())), d.Sync()); err != nil {
 		return fmt.Errorf("installed %s but could not finalize the key directory: %w", dest, err)
 	}
 	return nil

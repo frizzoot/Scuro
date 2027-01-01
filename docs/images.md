@@ -291,8 +291,9 @@ private key. Its own scope limits what you can grant. A volume-only key cannot b
 
 Only installation asks for confirmation in a terminal and runs the installed helper with
 `sudo`. It receives the reviewed public key and scopes and creates
-`/etc/scuro/image-keys/local-<user>.pub` without replacing any file. If you need more
-names later, ask the administrator to review the existing file. Grants add up across files.
+`/etc/scuro/image-keys/local-<user>.pub`. If you need more names later, run the command
+again with the new names: the file keeps the names that it has. Scuro never replaces a file
+that holds another key. Grants add up across files.
 A narrow grant cannot reduce earlier trust for all names. If all requested names are already
 covered, Scuro leaves the store alone. Neither `-dry-run` nor `-check` changes trust.
 `-check` fails if the pair is unusable or the host does not cover every requested scope.

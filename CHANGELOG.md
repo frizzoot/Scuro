@@ -72,6 +72,14 @@
   whose vaults still need the older one. Before, the builder VM counted as the first use of the
   newer image. A build also leaves no copy of the `debian` image behind.
 
+- `scuro image trust-local` can add names for a signing key that the host already trusts.
+  Before, a second run was refused.
+
+- `scuro image replace-key` replaces a signing key that is lost or that someone else can have.
+  The images, the builds that vaults need and the volumes get signatures of the new key, and
+  the host stops trusting the old one. See
+  [Replace your signing key](docs/images.md#replace-your-signing-key).
+
 ## v0.1.0-alpha.4
 
 - When a site sends back an eligible credential, its Base64, hexadecimal, percent-encoded and
