@@ -341,6 +341,7 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 		name:     name,
 		instance: resp.VMs[0].Instance,
 		vaultID:  resp.VMs[0].VaultID,
+		task:     "build",
 		agent:    true,
 		log:      stderr,
 		ctx:      ctx,

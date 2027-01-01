@@ -63,6 +63,7 @@ type tryCleanup struct {
 // session in it, the copies in and out, and the removal of the VM.
 type tryJob struct {
 	name, instance, vaultID string
+	task                    string // what Ctrl-C cancels
 	// agent: commands and copies go through the guest agent, bound to this
 	// instance. Otherwise they go through ssh, as child processes, because
 	// `scuro ssh` and `scuro cp -transport ssh` hand the process to ssh.
@@ -278,7 +279,7 @@ func tryCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, "Started VM identity is uncertain. Inspect scuro ps before cleanup")
 		return 1
 	}
-	j := &tryJob{name: name, instance: resp.VMs[0].Instance, vaultID: resp.VMs[0].VaultID, agent: agent, log: stderr, ctx: ctx}
+	j := &tryJob{name: name, instance: resp.VMs[0].Instance, vaultID: resp.VMs[0].VaultID, task: "trial", agent: agent, log: stderr, ctx: ctx}
 	result := map[string]any{"action": "try", "name": name, "policy_file": t.path, "image": t.image, "instance": j.instance}
 
 	var failure error // a Scuro step before or during the command
@@ -545,9 +546,9 @@ func tryOutputs(outs []string, dir string) ([]tryOutput, error) {
 // ready waits until the VM takes commands through its agent, and until sshd
 // answers when the session or the copies use ssh. An interrupt ends the wait.
 func (j *tryJob) ready(limit time.Duration, agent, session, keep bool) error {
-	cancelHint := "Press Ctrl-C to cancel the trial and start removing the temporary VM."
+	cancelHint := "Press Ctrl-C to cancel the " + j.task + " and start removing the temporary VM."
 	if keep {
-		cancelHint = "Press Ctrl-C to cancel the trial. With -keep, Scuro leaves the VM running."
+		cancelHint = "Press Ctrl-C to cancel the " + j.task + ". With -keep, Scuro leaves the VM running."
 	}
 	deadline := time.Now().Add(limit)
 	wait := func(step func(io.Writer) error) error {
