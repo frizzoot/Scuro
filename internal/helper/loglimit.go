@@ -51,11 +51,6 @@ func (s *Server) openLogs() []string {
 	return paths
 }
 
-const (
-	fallocKeepSize  = 0x01 // FALLOC_FL_KEEP_SIZE
-	fallocPunchHole = 0x02 // FALLOC_FL_PUNCH_HOLE
-)
-
 // limitLog frees the disk space of the start of a log that has become too
 // large. QEMU keeps writing at its own position in the file, so the file is not
 // made shorter: its start becomes a hole.
@@ -73,7 +68,7 @@ func limitLog(path string) error {
 		return nil
 	}
 	if end := st.Size() - keepLogDisk; end > 0 {
-		if syscall.Fallocate(int(f.Fd()), fallocPunchHole|fallocKeepSize, 0, end) == nil && !tooLarge(f) {
+		if punchHole(f, end) == nil && !tooLarge(f) {
 			return nil
 		}
 	}

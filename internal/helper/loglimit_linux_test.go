@@ -11,15 +11,6 @@ import (
 	"scuro/internal/helperipc"
 )
 
-func diskUse(t *testing.T, path string) int64 {
-	t.Helper()
-	st, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return st.Sys().(*syscall.Stat_t).Blocks * 512
-}
-
 func TestLimitLog(t *testing.T) {
 	s := testServer(t)
 	os.MkdirAll(s.cfg.LogDir, 0o711)

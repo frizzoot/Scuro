@@ -1,3 +1,5 @@
+//go:build linux
+
 // Command scuro-agent is PID 1 inside every Scuro guest. It is built
 // statically (CGO_ENABLED=0) and installed at /usr/lib/scuro/agent in the
 // image; the kernel command line starts it with init=.
@@ -17,6 +19,7 @@ import (
 	"scuro/internal/proto"
 	"scuro/internal/tpm"
 	"scuro/internal/vsock"
+	"scuro/internal/workload"
 )
 
 func main() {
@@ -56,7 +59,7 @@ func run() error {
 		return err
 	}
 	agent.SetVRAMWipe(agent.ParseVRAMWipe(string(cmdline)))
-	w, err := agent.LoadWorkload(agent.WorkloadPath)
+	w, err := workload.Load(workload.Path)
 	if err != nil {
 		return err
 	}
@@ -195,7 +198,7 @@ func run() error {
 	// Last measurement before untrusted code runs: anything extended after
 	// this in the log came from the workload's time. The programs of a
 	// machine's own system count as such, and LinkDriver runs one of them.
-	if err := meas.Measure(agent.EventStart, w.Argv[0]); err != nil {
+	if err := meas.Measure(tpm.EventStart, w.Argv[0]); err != nil {
 		return err
 	}
 	if meas != nil {

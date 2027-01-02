@@ -3,6 +3,8 @@ package agent
 import (
 	"fmt"
 	"strings"
+
+	"scuro/internal/workload"
 )
 
 // VolumeMount is one data volume the host attached.
@@ -21,7 +23,7 @@ func ParseVolumes(cmdline string) ([]VolumeMount, error) {
 		}
 		for _, e := range strings.Split(list, ",") {
 			name, mount, ok := strings.Cut(e, ":")
-			if !ok || !validVolumeName(name) {
+			if !ok || !workload.ValidName(name) {
 				return nil, fmt.Errorf("volumes: bad entry %q", e)
 			}
 			if mount != "/models" && mount != "/data" && mount != DriverMount {
@@ -35,17 +37,4 @@ func ParseVolumes(cmdline string) ([]VolumeMount, error) {
 		}
 	}
 	return out, nil
-}
-
-func validVolumeName(s string) bool {
-	if s == "" || len(s) > 63 || s[0] < 'a' || s[0] > 'z' {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-			return false
-		}
-	}
-	return true
 }

@@ -1,16 +1,7 @@
-// Package agent is the guest side of Scuro: PID 1 inside every VM.
-//
-// It mounts the basic filesystems, brings up loopback, loads kernel
-// modules the image lists, formats and mounts the scratch disk, starts the
-// workload as an unprivileged user, proxies the workload's outbound
-// connections to the host router over vsock, delivers VM-to-VM connections
-// from the router to local ports, reaps orphans, and powers the VM off when
-// the workload exits.
-//
-// What to run comes from /etc/scuro/workload.json inside the verity-
-// protected image, not from the host, so a compromised host daemon cannot
-// change what a signed image executes.
-package agent
+// Package workload is the workload file: what an image says that its guest agent
+// runs. The agent reads it in the guest. The programs on the host write and check
+// it when they build an image.
+package workload
 
 import (
 	"errors"
@@ -24,11 +15,11 @@ import (
 	"scuro/internal/strictjson"
 )
 
-// WorkloadPath is where the image declares its workload.
-const WorkloadPath = "/etc/scuro/workload.json"
+// Path is where the image declares its workload.
+const Path = "/etc/scuro/workload.json"
 
-// Workload is the image's declaration of what to run.
-type Workload struct {
+// File is the image's declaration of what to run.
+type File struct {
 	// WritablePaths are directories seeded from the image into ephemeral
 	// scratch and bind-mounted nosuid,nodev,noexec before the workload starts.
 	WritablePaths []string `json:"writable_paths,omitempty"`
@@ -58,11 +49,11 @@ type Workload struct {
 	Root string `json:"root,omitempty"`
 }
 
-// RootVault is Workload.Root for a machine whose root is its vault.
+// RootVault is File.Root for a machine whose root is its vault.
 const RootVault = "vault"
 
 // MachineRoot reports whether the vault is this machine's root.
-func (w *Workload) MachineRoot() bool { return w.Root == RootVault }
+func (w *File) MachineRoot() bool { return w.Root == RootVault }
 
 // VMPort makes 127.0.0.1:Local in this guest reach Port in the workload VM.
 type VMPort struct {
@@ -71,8 +62,8 @@ type VMPort struct {
 	Port  int    `json:"port"`
 }
 
-// LoadWorkload reads and validates a workload file.
-func LoadWorkload(path string) (*Workload, error) {
+// Load reads and validates a workload file.
+func Load(path string) (*File, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -82,23 +73,24 @@ func LoadWorkload(path string) (*Workload, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := ParseWorkload(data)
+	w, err := Parse(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w, nil
 }
 
-// ParseWorkload validates the contents of a workload document.
-func ParseWorkload(data []byte) (*Workload, error) {
-	var w Workload
+// Parse validates the contents of a workload document.
+func Parse(data []byte) (*File, error) {
+	var w File
 	if err := strictjson.Unmarshal(data, &w); err != nil {
 		return nil, err
 	}
-	return &w, w.validate()
+	return &w, w.Validate()
 }
 
-func (w *Workload) validate() error {
+// Validate checks a File that was not read with Load or Parse.
+func (w *File) Validate() error {
 	var errs []error
 	if err := ValidateWritablePaths(w.WritablePaths); err != nil {
 		errs = append(errs, err)
@@ -108,7 +100,7 @@ func (w *Workload) validate() error {
 	}
 	switch w.Root {
 	case "":
-		if !validWorkloadID(w.UID) || !validWorkloadID(w.GID) {
+		if !ValidID(w.UID) || !ValidID(w.GID) {
 			errs = append(errs, errors.New("workload: uid and gid must be between 1 and 4294967294. Root and the reserved all-ones ID are not allowed"))
 		}
 	case RootVault:
@@ -153,7 +145,7 @@ func (w *Workload) validate() error {
 		if p.Local < 1 || p.Local > 65535 || p.Port < 1 || p.Port > 65535 {
 			errs = append(errs, fmt.Errorf("workload: vm_ports: bad port in %+v", p))
 		}
-		if !validVolumeName(p.VM) {
+		if !ValidName(p.VM) {
 			errs = append(errs, fmt.Errorf("workload: vm_ports: bad VM name %q", p.VM))
 		}
 		if seen[p.Local] {
@@ -167,6 +159,21 @@ func (w *Workload) validate() error {
 // moduleParamRE limits module options to plain name=value words.
 var moduleParamRE = regexp.MustCompile(`^[A-Za-z0-9_=,. -]{0,256}$`)
 
-// Linux credentials are uint32. Reject overflow and the reserved -1 sentinel
-// before any conversion, including calls that construct a Workload directly.
-func validWorkloadID(id int) bool { return id > 0 && uint64(id) < 1<<32-1 }
+// ValidID reports an account or group that a workload can have. Linux
+// credentials are uint32. Reject overflow and the reserved -1 sentinel
+// before any conversion, including calls that construct a File directly.
+func ValidID(id int) bool { return id > 0 && uint64(id) < 1<<32-1 }
+
+// ValidName reports a name that a VM or a volume can have.
+func ValidName(s string) bool {
+	if s == "" || len(s) > 63 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}

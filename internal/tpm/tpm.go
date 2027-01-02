@@ -444,6 +444,16 @@ type Event struct {
 	Value string `json:"value"`
 }
 
+// The names of the events that the guest agent records at every boot, in this
+// order. EventStart is measured last before the workload runs, so the
+// host can tell what was recorded before anything untrusted ran.
+const (
+	EventCmdline  = "kernel-cmdline"
+	EventAgent    = "agent-sha256"
+	EventWorkload = "workload-sha256"
+	EventStart    = "workload-start"
+)
+
 // Digest is what gets extended into the PCR for e.
 func (e Event) Digest() [32]byte { return sha256.Sum256([]byte(e.Name + "\x00" + e.Value)) }
 

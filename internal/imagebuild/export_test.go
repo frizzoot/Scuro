@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"scuro/internal/agent"
 	"scuro/internal/buildinspect"
 	"scuro/internal/kernelstore"
 	"scuro/internal/packageinventory"
 	"scuro/internal/roottar"
+	"scuro/internal/workload"
 )
 
 func exportFixture(t *testing.T) []byte {
@@ -206,7 +206,7 @@ func TestAssembleExportBuilderWorkloadValidation(t *testing.T) {
 	rMachine := &Resolved{
 		Spec:            Spec{Name: "demo"},
 		Kernel:          kernel,
-		BuilderWorkload: &agent.Workload{Argv: []string{"/sbin/init"}, Root: "vault"},
+		BuilderWorkload: &workload.File{Argv: []string{"/sbin/init"}, Root: "vault"},
 	}
 	if _, err := b.AssembleExport(ctx, rMachine, noop); err == nil || !strings.Contains(err.Error(), "machine root") {
 		t.Fatalf("expected machine root rejection, got %v", err)
@@ -216,7 +216,7 @@ func TestAssembleExportBuilderWorkloadValidation(t *testing.T) {
 	rPortable := &Resolved{
 		Spec:            Spec{Name: "demo"},
 		Kernel:          kernel,
-		BuilderWorkload: &agent.Workload{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000},
+		BuilderWorkload: &workload.File{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000},
 	}
 	if _, err := b.AssembleExport(ctx, rPortable, noop); err == nil || strings.Contains(err.Error(), "expected a resolved native workload") {
 		t.Fatalf("expected AssembleExport to accept BuilderWorkload and proceed to agent check, got %v", err)

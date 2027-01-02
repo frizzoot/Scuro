@@ -43,9 +43,18 @@ func versionCmd(args []string, stdout io.Writer) error {
 	return writeVersionJSON(stdout, buildinfo.Current())
 }
 
+// offered are the capabilities of this program on this system. Each of them needs
+// a host.
+func offered() []string {
+	if !onLinux {
+		return []string{}
+	}
+	return capabilities
+}
+
 func writeVersionJSON(stdout io.Writer, build buildinfo.Identity) error {
 	return json.NewEncoder(stdout).Encode(struct {
 		buildinfo.Identity
 		Capabilities []string `json:"capabilities"`
-	}{build, capabilities})
+	}{build, offered()})
 }

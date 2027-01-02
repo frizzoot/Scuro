@@ -78,6 +78,9 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	if rc, ok := unknownAction(args, stderr); ok {
 		return rc
 	}
+	if !onLinux && needsHost(args) {
+		return needsLinux(args, stderr)
+	}
 	switch args[0] {
 	case "project":
 		return projectCmd(args[1:], stdout, stderr)

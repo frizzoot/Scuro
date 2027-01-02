@@ -9,6 +9,8 @@ import (
 	"path"
 	"path/filepath"
 	"syscall"
+
+	"scuro/internal/workload"
 )
 
 type writableOps struct {
@@ -20,7 +22,7 @@ type writableOps struct {
 // MountWritablePaths seeds explicit application directories onto fresh scratch.
 // All sources are read-only image directories. This runs before the workload,
 // and before secrets and mutable user volumes are installed in the guest.
-func MountWritablePaths(w *Workload) error {
+func MountWritablePaths(w *workload.File) error {
 	if len(w.WritablePaths) == 0 {
 		return nil
 	}
@@ -37,8 +39,8 @@ func MountWritablePaths(w *Workload) error {
 	return mountWritablePaths("/", w, writableOps{syscall.Mount, syscall.Unmount, os.Lchown})
 }
 
-func mountWritablePaths(root string, w *Workload, ops writableOps) (err error) {
-	if err := w.validate(); err != nil {
+func mountWritablePaths(root string, w *workload.File, ops writableOps) (err error) {
+	if err := w.Validate(); err != nil {
 		return err
 	}
 	guest, err := os.OpenRoot(root)

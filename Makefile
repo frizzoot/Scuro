@@ -11,7 +11,7 @@ export GOTOOLCHAIN
 
 # Every directory under cmd/ is a binary, so adding one needs no Makefile edit.
 BINS := $(notdir $(wildcard cmd/*))
-.PHONY: all build check test race sbom clean FORCE
+.PHONY: all build check test race mac sbom clean FORCE
 
 all: build
 
@@ -58,6 +58,17 @@ test:
 
 race:
 	$(TEST_RACE) ./...
+
+# mac: compile everything, with its tests, for a Mac with Apple Silicon. Any
+# system can do this. A Mac also runs the tests of what a client shares with a
+# host. Scuro has no release for a Mac.
+MAC_TESTS := arch chansec credential digest firewall helperipc httphead imagesig netrules \
+	packageinventory policy proto strictjson textsafe tpm trust upgrade vaultbackup vaultformat workload
+mac:
+	GOOS=darwin GOARCH=arm64 $(GO) vet $(GOFLAGS) ./...
+	@if [ "$$(uname -s)" = Darwin ]; then \
+		$(TEST_GO) $(MAC_TESTS:%=./internal/%) && $(TEST_GO) -run TestOtherSystems ./internal/cli; \
+	else echo "The tests need a Mac"; fi
 
 # SBOM: embedded module info and checksums of the binaries, plus a CycloneDX
 # document (bin/sbom.cdx.json) covering the host tools and the Debian image.

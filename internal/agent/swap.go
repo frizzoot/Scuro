@@ -17,6 +17,7 @@ import (
 	"scuro/internal/proto"
 	"scuro/internal/scrub"
 	"scuro/internal/secret"
+	"scuro/internal/workload"
 )
 
 // Swap is a credential swap this agent makes for plain HTTP requests to other
@@ -68,7 +69,7 @@ func checkSwaps(in []proto.VMSwap) error {
 // values from the agent's memory, so a secret for another VM must stay out of
 // it. Secrets the router swaps on the host are not affected: the machine holds
 // only their placeholders.
-func CheckMachineSwaps(w *Workload, swaps []Swap) error {
+func CheckMachineSwaps(w *workload.File, swaps []Swap) error {
 	if w.MachineRoot() && len(swaps) > 0 {
 		return fmt.Errorf("this machine's root is its vault, so its programs run as root and could read the %d credential(s) this agent would swap for VM-to-VM requests. Remove the secrets for NAME.scuro hosts from its policy", len(swaps))
 	}

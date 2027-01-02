@@ -9,20 +9,25 @@ different path. This record makes no claim of local macOS VM support.
 The daemon uses `vsock.Host` for enrollment, router connections, service dials
 and peer identity. Linux derives the CID from the accepted AF_VSOCK socket
 and rejects unknown connection types. Router policy and channel negotiation
-stay unchanged. The helper's QEMU launch setup and helper IPC peer credentials
-live in Linux files. Disk space calculations use the platform's block units.
+stay unchanged. What needs Linux is in files that end in `_linux.go`: the guest
+agent, the launch of a program of a VM, guest sockets, and the account at the
+other end of a local socket. The files for other systems refuse with
+`errors.ErrUnsupported`. Never invent a peer UID or CID.
 
-Check the shared subset from the repository root with
+All packages compile for Apple Silicon. Run
 
 ```sh
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build \
-  ./internal/{policy,proto,helperipc,vsock,vm,fit}
+make mac
 ```
 
-Use Bash for brace expansion. The complete CLI still pulls in Linux guest
-agent code. Split client data types from guest and local daemon dependencies
-before treating a Darwin CLI build as a release check. Keep missing local
-operations unavailable on unsupported hosts. Never invent a peer UID or CID.
+On a Mac, it also runs the tests of the packages that a client shares with a host.
+The programs on the host read the workload file of an image with
+`internal/workload`, so they no longer contain the guest agent.
+
+`scuro` on a Mac does only what touches no host: `scuro version`, `scuro help`,
+`scuro completion` and `scuro policy check`. Each other command says that it needs a
+Linux host, and `scuro version -json` lists no capabilities. There is no release
+of Scuro for a Mac.
 
 ## Decisions to validate before a backend
 
@@ -45,18 +50,21 @@ operations unavailable on unsupported hosts. Never invent a peer UID or CID.
    Linux vhost-vsock. Require separate review before changing vault guarantees.
 3. **Egress and supervision.** Keep Linux nftables, sandbox and systemd
    enforcement intact. Separate installation and readiness checks from shared
-   policy before enabling another supervisor. Prototype a dedicated unprivileged
-   service account with a privileged, separately managed pf anchor. Verify
-   coverage for IPv4 and IPv6, host interfaces, loopback, private and link-local
-   destinations, DNS and allowed public traffic from that account independently
-   of router decisions. Check reload, rule removal and restart. Block startup
-   or suspend service on loss of enforcement. If the host can bypass those
-   rules, leave local execution disabled.
+   policy before enabling another supervisor. Run the virtualization process
+   in the App Sandbox without a network entitlement. Run the router as a
+   dedicated unprivileged service, with a Network Extension content filter as
+   the second layer. Do not use `pf` outside the lab: Apple does not support it in
+   [distributed products](https://developer.apple.com/documentation/technotes/tn3165-packet-filter-is-not-api).
+   Verify coverage for IPv4 and IPv6, host interfaces, loopback, private and
+   link-local destinations, DNS and allowed public traffic independently of
+   router decisions. Check reload, removal of the filter and restart. Block
+   startup or suspend service on loss of enforcement. If the host can bypass
+   the filter, leave local execution disabled.
 4. **Distribution.** Sign the virtualization process with Developer ID and
    the com.apple.security.virtualization entitlement. Test notarization,
    stapling, installation and launchd supervision on a clean machine. Verify
    IPC credentials, service ownership, upgrade and uninstall, including
-   removal of only Scuro-owned firewall configuration.
+   removal of only the Scuro-owned filter.
 
 Attach logs and pass/fail results for each probe before accepting this
 decision. Cross-compilation alone cannot verify any of the four probes.

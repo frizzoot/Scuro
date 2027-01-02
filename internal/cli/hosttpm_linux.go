@@ -9,9 +9,6 @@ import (
 	"scuro/internal/tpm"
 )
 
-// HostTPMDevice is the kernel's TPM resource manager on the host.
-const hostTPMDevice = "/dev/tpmrm0"
-
 // openHostTPM opens the host's TPM for sealing the secret store. The caller
 // closes it as soon as the store key is open: the daemon does not keep the
 // device. A host without a TPM returns daemon.ErrNoSealer.

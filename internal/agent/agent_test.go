@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"scuro/internal/proto"
+	"scuro/internal/workload"
 )
 
 // fakeUpstream records requests and returns an echo stream for allowed ones.
@@ -198,37 +199,6 @@ func TestSOCKS5RequiresNoAuth(t *testing.T) {
 	}
 }
 
-func TestLoadWorkload(t *testing.T) {
-	dir := t.TempDir()
-	write := func(s string) string {
-		p := filepath.Join(dir, "w.json")
-		os.WriteFile(p, []byte(s), 0o644)
-		return p
-	}
-	if _, err := LoadWorkload(write(`{"argv":["/usr/bin/python3","-m","app"],"uid":1000,"gid":1000,
-		"modules":["/usr/lib/modules/nvidia.ko"],"nvidia_nodes":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadWorkload(write(`{"argv":["/bin/sh"],"uid":1000,"gid":1000,
-		"modules":["/m/nvidia.ko","/m/nvidia-drm.ko"],"module_params":{"nvidia-drm":"modeset=1 fbdev=1"}}`)); err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{
-		`{"argv":["/bin/sh"],"uid":1000,"gid":1000,"modules":["/m/a.ko"],"module_params":{"a":"x;rm -rf /"}}`,
-		`{"argv":["/bin/sh"],"uid":1000,"gid":1000,"modules":["/m/a.ko"],"module_params":{"b":"x=1"}}`,
-		`{"argv":["/bin/sh"],"uid":0,"gid":0}`,
-		`{"argv":["sh"],"uid":1000,"gid":1000}`,
-		`{"argv":[],"uid":1000,"gid":1000}`,
-		`{"argv":["/bin/sh"],"uid":1000,"gid":1000,"extra":1}`,
-		`{"argv":["/bin/sh"],"uid":1000,"gid":1000,"env":["NOEQUALS"]}`,
-		`{"argv":["/bin/sh"],"uid":1000,"gid":1000,"modules":["nvidia"]}`,
-	} {
-		if _, err := LoadWorkload(write(bad)); err == nil {
-			t.Errorf("accepted %s", bad)
-		}
-	}
-}
-
 func TestParseVolumes(t *testing.T) {
 	got, err := ParseVolumes(`console=ttyS0 dm-mod.create="root,,,ro,0 8 verity 1" scuro.volumes=model:/models,set:/data ro` + "\n")
 	if err != nil {
@@ -295,7 +265,7 @@ func TestVMPorts(t *testing.T) {
 	load := func(ports string) error {
 		p := filepath.Join(dir, "w.json")
 		os.WriteFile(p, []byte(`{"argv":["/bin/x"],"uid":1000,"gid":1000,"vm_ports":`+ports+`}`), 0o644)
-		_, err := LoadWorkload(p)
+		_, err := workload.Load(p)
 		return err
 	}
 	if err := load(`[{"local":8080,"vm":"gpu-llm-server","port":8080},{"local":8081,"vm":"host","port":8080}]`); err != nil {
@@ -330,7 +300,7 @@ func TestServeVMPort(t *testing.T) {
 		a, b := net.Pipe()
 		go func() { io.Copy(b, b); b.Close() }()
 		return a, nil
-	}, VMPort{Local: 1, VM: "gpu", Port: 8080})
+	}, workload.VMPort{Local: 1, VM: "gpu", Port: 8080})
 	c, err := net.Dial("tcp", l.Addr().String())
 	if err != nil {
 		t.Fatal(err)

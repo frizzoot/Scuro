@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/arch"
 	"scuro/internal/helper"
@@ -22,6 +21,7 @@ import (
 	"scuro/internal/policy"
 	"scuro/internal/term"
 	"scuro/internal/trust"
+	"scuro/internal/workload"
 )
 
 func importOCICmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -42,7 +42,7 @@ type ociBuild struct {
 	Agent                         string // the installed guest agent. Empty builds it in Root
 	Helper                        string // the installed scuro-helper. Empty uses Root/bin
 	Install                       bool
-	Workload                      *agent.Workload
+	Workload                      *workload.File
 	Metadata                      map[string]ociimport.Entry
 	Out, Err                      io.Writer
 }
@@ -225,7 +225,7 @@ func runImportOCIWith(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	defer plan.close()
 
 	if len(writable) > 0 {
-		if err := agent.ValidateWritablePaths(writable); err != nil {
+		if err := workload.ValidateWritablePaths(writable); err != nil {
 			return err
 		}
 		if *scratch == 0 {

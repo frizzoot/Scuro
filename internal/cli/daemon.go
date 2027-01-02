@@ -395,6 +395,9 @@ func resetSecretStore(s *daemon.Secrets, dir string, require, off bool) func() (
 	}
 }
 
+// hostTPMDevice is the kernel's TPM resource manager on the host.
+const hostTPMDevice = "/dev/tpmrm0"
+
 // sealSecrets seals the secret store to the host's TPM when it can. Without a
 // TPM it carries on with plain 0600 files and says so, unless the host asked
 // for a sealed store (-require-secret-seal). A sealed store that cannot be

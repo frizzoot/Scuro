@@ -14,12 +14,9 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
-)
 
-// Logf writes to the console, which the host captures to a file.
-func Logf(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "scuro-agent: "+format+"\n", a...)
-}
+	"scuro/internal/workload"
+)
 
 type mount struct {
 	src, dst, fstype string
@@ -409,8 +406,8 @@ func runChildFor(cmd *exec.Cmd, limit time.Duration) error {
 // receives its exit status. The workload also gets no_new_privs and empty
 // bounding and inheritable capability sets (see harden_linux.go); the agent
 // checks this in /proc and stops the workload if it did not take effect.
-func StartWorkload(w *Workload) (<-chan syscall.WaitStatus, error) {
-	if err := w.validate(); err != nil {
+func StartWorkload(w *workload.File) (<-chan syscall.WaitStatus, error) {
+	if err := w.Validate(); err != nil {
 		return nil, err
 	}
 	if w.MachineRoot() {

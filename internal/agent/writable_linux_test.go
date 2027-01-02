@@ -7,9 +7,11 @@ import (
 	"reflect"
 	"syscall"
 	"testing"
+
+	"scuro/internal/workload"
 )
 
-func writableFixture(t *testing.T) (string, *Workload) {
+func writableFixture(t *testing.T) (string, *workload.File) {
 	t.Helper()
 	root := t.TempDir()
 	for _, d := range []string{"scratch", "app/data/sub"} {
@@ -26,7 +28,7 @@ func writableFixture(t *testing.T) (string, *Workload) {
 	if err := os.Link(filepath.Join(root, "app/data/sub/file"), filepath.Join(root, "app/data/linked")); err != nil {
 		t.Fatal(err)
 	}
-	return root, &Workload{Argv: []string{"/bin/true"}, UID: 1234, GID: 2345, WritablePaths: []string{"/app/data"}}
+	return root, &workload.File{Argv: []string{"/bin/true"}, UID: 1234, GID: 2345, WritablePaths: []string{"/app/data"}}
 }
 
 func TestWritableSeedAndMountRestrictions(t *testing.T) {

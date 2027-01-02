@@ -82,7 +82,7 @@ func TestAttestEndToEnd(t *testing.T) {
 		t.Fatal("router did not pin the attestation key")
 	}
 
-	for _, e := range [][2]string{{agent.EventCmdline, "root=/dev/dm-0 ro"}, {agent.EventStart, "/usr/bin/curl"}} {
+	for _, e := range [][2]string{{tpm.EventCmdline, "root=/dev/dm-0 ro"}, {tpm.EventStart, "/usr/bin/curl"}} {
 		if err := m.Measure(e[0], e[1]); err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +99,7 @@ func TestAttestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.Verified || len(a.Events) != 2 || a.Events[1].Name != agent.EventStart {
+	if !a.Verified || len(a.Events) != 2 || a.Events[1].Name != tpm.EventStart {
 		t.Fatalf("genuine VM not verified: %+v", a)
 	}
 

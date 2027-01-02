@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"scuro/internal/agent"
 	"scuro/internal/policy"
+	"scuro/internal/workload"
 )
 
 var builderPackageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
@@ -58,7 +58,7 @@ func (b *Builder) resolveBuilder(s Spec, kernelPreview, complete bool) (*Resolve
 		return nil, err
 	}
 	workloadPath := s.Workload
-	workload, err := readBuilderWorkload(b.Root, workloadPath)
+	w, err := readBuilderWorkload(b.Root, workloadPath)
 	if err != nil {
 		return nil, err
 	}
@@ -73,13 +73,13 @@ func (b *Builder) resolveBuilder(s Spec, kernelPreview, complete bool) (*Resolve
 		return nil, errors.New("the isolated builder requires a verified signed CPU kernel")
 	}
 	r.Spec.Workload = workloadPath
-	r.BuilderWorkload = workload
+	r.BuilderWorkload = w
 	r.BuilderSource = builderSnapshotOrigin + s.Snapshot + "/"
 	if s.Release != "sid" && s.Release != "unstable" { // these have no suites for updates
 		r.BuilderSecuritySource = builderSecurityOrigin + s.Snapshot + "/"
 	}
-	r.Needs.Vault = r.Needs.Vault || workload.MachineRoot()
-	r.Needs.Scratch = r.Needs.Scratch || len(workload.WritablePaths) > 0
+	r.Needs.Vault = r.Needs.Vault || w.MachineRoot()
+	r.Needs.Scratch = r.Needs.Scratch || len(w.WritablePaths) > 0
 	return r, nil
 }
 
@@ -150,7 +150,7 @@ func portableBuilderSpec(s Spec, d Defaults) (Spec, error) {
 	return s, nil
 }
 
-func readBuilderWorkload(root, path string) (*agent.Workload, error) {
+func readBuilderWorkload(root, path string) (*workload.File, error) {
 	const limit = 64 << 10
 	dir, err := os.OpenRoot(root)
 	if err != nil {
@@ -176,7 +176,7 @@ func readBuilderWorkload(root, path string) (*agent.Workload, error) {
 	if len(data) > limit {
 		return nil, errors.New("builder workload exceeds 64 KiB")
 	}
-	w, err := agent.ParseWorkload(data)
+	w, err := workload.Parse(data)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"scuro/internal/proto"
+	"scuro/internal/workload"
 )
 
 const (
@@ -66,7 +67,7 @@ func TestFetchSessionEnv(t *testing.T) {
 // The first program of the Debian machine adds the file to the SetEnv that sshd already
 // has, and starts sshd as before without the file.
 func TestDebianWorkloadSessionEnv(t *testing.T) {
-	w, err := LoadWorkload("../../images/debian/workload.json")
+	w, err := workload.Load("../../images/debian/workload.json")
 	if err != nil {
 		t.Fatal(err)
 	}

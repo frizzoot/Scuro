@@ -37,3 +37,21 @@ jobs:
           cache: false
       - name: make check
         run: make check
+
+  # Scuro has no release for a Mac. This keeps the parts that a client there
+  # shares with a host working. The Go tests keep their files in TMPDIR, which is
+  # a link and a long path on this runner.
+  macos:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Name the Mac
+        run: uname -m; sw_vers; xcrun --show-sdk-version; sysctl kern.hv_support
+      - name: make mac
+        run: mkdir /private/tmp/go && TMPDIR=/private/tmp/go make mac

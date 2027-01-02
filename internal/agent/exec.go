@@ -13,6 +13,7 @@ import (
 
 	"scuro/internal/policy"
 	"scuro/internal/proto"
+	"scuro/internal/workload"
 )
 
 // Exec lets the host run a command, or copy files, in the VM through the
@@ -36,7 +37,7 @@ type execContext struct {
 var execCtx atomic.Pointer[execContext]
 
 // setExecContext records what the workload runs as, once it has started.
-func setExecContext(w *Workload, dir string, env []string) {
+func setExecContext(w *workload.File, dir string, env []string) {
 	execCtx.Store(&execContext{uid: w.UID, gid: w.GID, dir: dir, env: append([]string(nil), env...), machine: w.MachineRoot()})
 }
 

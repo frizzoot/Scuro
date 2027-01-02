@@ -8,14 +8,15 @@ import (
 	"testing"
 
 	"scuro/internal/proto"
+	"scuro/internal/workload"
 )
 
 func TestMachineExecUsesSignedWorkloadProfile(t *testing.T) {
 	defer execCtx.Store(nil)
 	for _, machine := range []bool{false, true} {
-		w := &Workload{UID: 1000, GID: 1000, Argv: []string{"/bin/sh"}}
+		w := &workload.File{UID: 1000, GID: 1000, Argv: []string{"/bin/sh"}}
 		if machine {
-			w.Root, w.UID, w.GID = RootVault, 0, 0
+			w.Root, w.UID, w.GID = workload.RootVault, 0, 0
 		}
 		setExecContext(w, "/", nil)
 		s, err := buildExecSpec(execCtx.Load(), &proto.ExecRequest{Kind: "run", Argv: []string{"/bin/sh"},

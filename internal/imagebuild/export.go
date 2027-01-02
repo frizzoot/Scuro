@@ -14,10 +14,10 @@ import (
 	"runtime"
 	"syscall"
 
-	"scuro/internal/agent"
 	"scuro/internal/buildinfo"
 	"scuro/internal/buildinspect"
 	"scuro/internal/roottar"
+	"scuro/internal/workload"
 )
 
 // AssembleExport accepts a completed native workload from a disposable
@@ -31,7 +31,7 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 	if !filepath.IsAbs(b.Root) || !filepath.IsAbs(b.Agent) || b.Install && !filepath.IsAbs(b.Helper) {
 		return "", errors.New("the export needs installed Scuro programs")
 	}
-	var w *agent.Workload
+	var w *workload.File
 	if r.BuilderWorkload != nil {
 		w = r.BuilderWorkload
 	} else {
@@ -43,7 +43,7 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 			return "", errors.New("expected a regular workload file of at most 64 KiB")
 		}
 		var err2 error
-		w, err2 = agent.LoadWorkload(r.Workload)
+		w, err2 = workload.Load(r.Workload)
 		if err2 != nil {
 			return "", err2
 		}
@@ -51,14 +51,14 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 	if w.MachineRoot() {
 		return "", errors.New("the builder cannot supply a machine root")
 	}
-	workload, err := WorkloadFile(w)
+	text, err := WorkloadFile(w)
 	if err != nil {
 		return "", err
 	}
-	if len(workload) > 64<<10 {
+	if len(text) > 64<<10 {
 		return "", errors.New("workload exceeds guest limit")
 	}
-	if _, err := agent.ParseWorkload(workload); err != nil {
+	if _, err := workload.Parse(text); err != nil {
 		return "", err
 	}
 	id := buildinfo.Current().Agent
@@ -66,11 +66,11 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 	if err != nil {
 		return "", err
 	}
-	return b.assembleExport(ctx, r, export, roottar.Controls{Agent: binary, Workload: workload}, id)
+	return b.assembleExport(ctx, r, export, roottar.Controls{Agent: binary, Workload: text}, id)
 }
 
 // WorkloadFile is the workload as the builder writes it into an image.
-func WorkloadFile(w *agent.Workload) ([]byte, error) {
+func WorkloadFile(w *workload.File) ([]byte, error) {
 	data, err := json.MarshalIndent(w, "", "  ")
 	return append(data, '\n'), err
 }

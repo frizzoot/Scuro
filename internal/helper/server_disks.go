@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"scuro/internal/fit"
 )
 
 func mkdirOwned(dir string, uid int) error {
@@ -40,10 +42,7 @@ func reserveSpace(f *os.File, size int64) error {
 	if err := syscall.Fstatfs(int(f.Fd()), &fs); err != nil {
 		return fmt.Errorf("check free disk space for %s: %w", f.Name(), err)
 	}
-	block := uint64(fs.Frsize)
-	if block == 0 {
-		block = uint64(fs.Bsize)
-	}
+	block := fit.BlockSize(&fs)
 	if block != 0 && (uint64(size)-1)/block >= fs.Bavail {
 		return fmt.Errorf("reserve %d MiB for %s: %d MiB available on this filesystem: %w",
 			(uint64(size)-1)/(1<<20)+1, f.Name(), fs.Bavail*block>>20, syscall.ENOSPC)
@@ -54,7 +53,7 @@ func reserveSpace(f *os.File, size int64) error {
 	// Reserve the blocks up front: writes in the guest then don't pay for host
 	// filesystem allocation, and a full host disk fails here, not mid-workload.
 	// Filesystems without fallocate keep the sparse file.
-	if err := syscall.Fallocate(int(f.Fd()), 0, 0, size); err != nil && !errors.Is(err, syscall.EOPNOTSUPP) {
+	if err := allocate(f, 0, size); err != nil && !errors.Is(err, syscall.EOPNOTSUPP) {
 		return fmt.Errorf("reserve %d bytes for %s: %w", size, f.Name(), err)
 	}
 	return nil

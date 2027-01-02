@@ -10,13 +10,13 @@ import (
 	"slices"
 	"time"
 
-	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/helper"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagebuild"
 	"scuro/internal/policy"
 	"scuro/internal/term"
+	"scuro/internal/workload"
 )
 
 type buildRecipe struct {
@@ -234,7 +234,7 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 				workloadPath = filepath.Join(b.Root, imagebuild.MkosiDir, "mkosi.extra", "etc", "scuro", "workload.json")
 			}
 		}
-		w, err = agent.LoadWorkload(workloadPath)
+		w, err = workload.Load(workloadPath)
 		if err != nil {
 			return p, err
 		}

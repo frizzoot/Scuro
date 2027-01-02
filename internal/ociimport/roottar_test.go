@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"scuro/internal/agent"
 	"scuro/internal/roottar"
+	"scuro/internal/workload"
 )
 
 // Start at a completed tree. Layer ordering and whiteouts belong to Unpack.
@@ -55,7 +55,7 @@ func preparedRoot(t *testing.T) (string, map[string]Entry) {
 		must(os.WriteFile(filepath.Join(root, name), []byte("old"), 0o600))
 		meta[name] = stale
 	}
-	w := &agent.Workload{Argv: []string{"/app/tool"}, UID: 1234, GID: 2345}
+	w := &workload.File{Argv: []string{"/app/tool"}, UID: 1234, GID: 2345}
 	must(PrepareTree(root, strings.NewReader("guest agent"), w))
 	// Make the fixture independent of the host's umask. These are staging
 	// permissions only. The archive uses the guest metadata above.

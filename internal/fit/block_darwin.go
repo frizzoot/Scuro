@@ -2,7 +2,8 @@ package fit
 
 import "syscall"
 
-func blockSize(st *syscall.Statfs_t) uint64 {
+// BlockSize is the unit of the block counts in st.
+func BlockSize(st *syscall.Statfs_t) uint64 {
 	// Darwin reports filesystem blocks in units of Bsize.
 	return uint64(st.Bsize)
 }

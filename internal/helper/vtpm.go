@@ -83,33 +83,20 @@ func (s *Server) startTPM(r *running, uid int, cgfd int, stderr *os.File, persis
 		"--ctrl", "type=unixio,path=" + inSock,
 		// Exit when QEMU disconnects, so a VM never leaves a TPM behind.
 		"--terminate"}
-	cmd := &exec.Cmd{
-		Path: argv[0], Args: argv, Env: []string{}, Dir: r.runDir, Stderr: stderr,
-		SysProcAttr: &syscall.SysProcAttr{
-			Credential:  &syscall.Credential{Uid: uint32(uid), Gid: uint32(uid)},
-			Setsid:      true,
-			Pdeathsig:   syscall.SIGKILL,
-			UseCgroupFD: true,
-			CgroupFD:    cgfd,
-		},
-	}
+	cmd := &exec.Cmd{Path: argv[0], Args: argv, Env: []string{}, Dir: r.runDir, Stderr: stderr}
+	var spec *sandbox.Spec
 	if s.cfg.SandboxQEMU {
-		spec := &sandbox.Spec{
+		spec = &sandbox.Spec{
 			Root:  s.cfg.SandboxRoot,
 			Binds: []sandbox.Bind{{Src: r.runDir, Dst: sandbox.RunDir, Writable: true, Dir: true}},
 			UID:   uid, GID: uid,
-			Argv: argv,
 		}
 		if persist != "" {
 			spec.Binds = append(spec.Binds, sandbox.Bind{Src: persist, Dst: inState, Writable: true, Dir: true})
 		}
-		sc, err := sandbox.Command(spec)
-		if err != nil {
-			return "", err
-		}
-		cmd.Path, cmd.Args = sc.Path, sc.Args
-		cmd.SysProcAttr.Credential = nil
-		cmd.SysProcAttr.Cloneflags = sc.SysProcAttr.Cloneflags
+	}
+	if err := confine(cmd, &syscall.Credential{Uid: uint32(uid), Gid: uint32(uid)}, cgfd, spec); err != nil {
+		return "", err
 	}
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("helper: starting swtpm: %w", err)

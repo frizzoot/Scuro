@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"scuro/internal/sandbox"
 )
 
 // launchLimit is how long QEMU gets to set up a VM. A VM with a GPU and much
@@ -26,6 +28,24 @@ type qemuProcess struct {
 	cmd   *exec.Cmd
 	ended chan struct{} // closed when QEMU has ended
 	err   error         // how it ended, set before ended is closed
+}
+
+// qemuCommand prepares QEMU for a VM. The caller owns all files through Start.
+func (s *Server) qemuCommand(argv []string, r *running, uid int, stderr, vsockDev, cgf *os.File, spec *sandbox.Spec) (*exec.Cmd, error) {
+	cmd := &exec.Cmd{
+		Path:   argv[0],
+		Args:   argv,
+		Env:    []string{},
+		Dir:    r.runDir,
+		Stderr: stderr,
+		// The first extra file becomes descriptor 3, which is vm.VsockFD.
+		ExtraFiles: []*os.File{vsockDev},
+	}
+	account := &syscall.Credential{Uid: uint32(uid), Gid: uint32(uid), Groups: []uint32{uint32(s.cfg.KVMGid)}}
+	if err := confine(cmd, account, int(cgf.Fd()), spec); err != nil {
+		return nil, err
+	}
+	return cmd, nil
 }
 
 func startQEMU(cmd *exec.Cmd) (*qemuProcess, error) {

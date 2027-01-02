@@ -493,7 +493,7 @@ func copyStoppedVault(src, dest string, m *vaultMeta, root bool) error {
 	if err == nil {
 		// Skipped zeros become reserved blocks without writing them, as
 		// at creation: a full disk fails here, not in the guest later.
-		if ferr := syscall.Fallocate(int(out.Fd()), 0, 0, size); ferr != nil && !errors.Is(ferr, syscall.EOPNOTSUPP) {
+		if ferr := allocate(out, 0, size); ferr != nil && !errors.Is(ferr, syscall.EOPNOTSUPP) {
 			err = fmt.Errorf("vault: reserve %d MiB at the destination: %w", m.MiB, ferr)
 		}
 	}

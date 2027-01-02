@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"scuro/internal/proto"
+	"scuro/internal/workload"
 )
 
 func swapRules() []Swap {
@@ -162,13 +163,13 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 func TestCheckMachineSwapsRefusesVaultRoot(t *testing.T) {
 	swaps := swapRules()
-	if err := CheckMachineSwaps(&Workload{Root: RootVault}, swaps); err == nil {
+	if err := CheckMachineSwaps(&workload.File{Root: workload.RootVault}, swaps); err == nil {
 		t.Fatal("a vault-root machine was allowed to hold VM-to-VM credential swaps")
 	}
-	if err := CheckMachineSwaps(&Workload{Root: RootVault}, nil); err != nil {
+	if err := CheckMachineSwaps(&workload.File{Root: workload.RootVault}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckMachineSwaps(&Workload{}, swaps); err != nil {
+	if err := CheckMachineSwaps(&workload.File{}, swaps); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -361,7 +362,7 @@ func TestSwapThroughLocalPortChecksHost(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			seen := make(chan [2]string, 1)
 			c := listenLocal(t, func(l net.Listener) {
-				ServeVMPort(l, SwapPortUpstream(hostServer(seen), swapRules(), local), VMPort{Local: local, VM: "srv", Port: 8080})
+				ServeVMPort(l, SwapPortUpstream(hostServer(seen), swapRules(), local), workload.VMPort{Local: local, VM: "srv", Port: 8080})
 			})
 			checkSwapHost(t, c, bufio.NewReader(c), seen, "/", host, ok)
 		})

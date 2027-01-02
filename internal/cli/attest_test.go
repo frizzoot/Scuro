@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"scuro/internal/agent"
 	"scuro/internal/helperipc"
 	"scuro/internal/tpm"
 )
@@ -19,7 +18,7 @@ func TestAttestResult(t *testing.T) {
 	signedBoot = func(*helperipc.Attestation) (string, string, error) { return hexOf("6"), hexOf("b"), nil }
 	cmdline := `dm-mod.create="root,,,ro,0 20480 verity 1 /dev/vda /dev/vda 4096 4096 2560 2561 sha256 ` + hexOf("6") + ` 00ff" scuro.kernel_sha256=` + hexOf("b")
 	good := helperipc.Attestation{Instance: webInstance, Verified: true, Image: "debian", Manifest: "sha256:" + hexOf("a"),
-		Events: []tpm.Event{{Name: agent.EventCmdline, Value: cmdline}, {Name: agent.EventStart, Value: "/bin/x"}}}
+		Events: []tpm.Event{{Name: tpm.EventCmdline, Value: cmdline}, {Name: tpm.EventStart, Value: "/bin/x"}}}
 
 	late := good
 	late.Events = append(slices.Clone(good.Events), tpm.Event{Name: "late"})

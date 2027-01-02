@@ -1,3 +1,5 @@
+//go:build linux
+
 // Command scuro-helper is Scuro's privileged helper. It runs as root under
 // systemd (see packaging/systemd/scuro-helper.service) and serves only the
 // daemon's uid. Keep this binary small: everything it links is attack

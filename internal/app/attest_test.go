@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"scuro/internal/agent"
 	"scuro/internal/helperipc"
 	"scuro/internal/kernelstore"
 	"scuro/internal/olddata"
@@ -15,7 +14,7 @@ import (
 func TestMatchImage(t *testing.T) {
 	root, kern := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
 	cmdline := `console=ttyS0 dm-mod.create="root,,,ro,0 20480 verity 1 /dev/vda /dev/vda 4096 4096 2560 2561 sha256 ` + root + ` 00ff" root=/dev/dm-0 scuro.tpm=on scuro.kernel_sha256=` + kern
-	ev := []tpm.Event{{Name: agent.EventCmdline, Value: cmdline}, {Name: agent.EventStart, Value: "/bin/x"}}
+	ev := []tpm.Event{{Name: tpm.EventCmdline, Value: cmdline}, {Name: tpm.EventStart, Value: "/bin/x"}}
 	if p := MatchImage(ev, root, kern); len(p) != 0 {
 		t.Errorf("genuine boot flagged: %v", p)
 	}

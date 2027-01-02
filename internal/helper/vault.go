@@ -367,7 +367,7 @@ func (s *Server) growVault(name, dir, raw string, meta *vaultMeta, mib int) erro
 		return fmt.Errorf("helper: growing the vault of %s: %w", name, err)
 	}
 	undo := func() { f.Truncate(int64(meta.MiB) << 20) }
-	if err := syscall.Fallocate(int(f.Fd()), 0, int64(meta.MiB)<<20, size-int64(meta.MiB)<<20); err != nil && !errors.Is(err, syscall.EOPNOTSUPP) {
+	if err := allocate(f, int64(meta.MiB)<<20, size-int64(meta.MiB)<<20); err != nil && !errors.Is(err, syscall.EOPNOTSUPP) {
 		undo()
 		return fmt.Errorf("helper: growing the vault of %s to %d MiB: not enough room on the host disk (%v). The vault is unchanged", name, mib, err)
 	}

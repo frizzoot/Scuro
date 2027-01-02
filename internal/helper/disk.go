@@ -272,8 +272,8 @@ func fileID(st os.FileInfo) (diskFileID, bool) {
 	if !ok {
 		return diskFileID{}, false
 	}
-	return diskFileID{dev: uint64(sys.Dev), ino: sys.Ino, size: sys.Size,
-		mtim: sys.Mtim.Nano(), ctim: sys.Ctim.Nano()}, true
+	mtim, ctim := fileTimes(sys)
+	return diskFileID{dev: uint64(sys.Dev), ino: sys.Ino, size: sys.Size, mtim: mtim, ctim: ctim}, true
 }
 
 type verifiedDisk struct {

@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"scuro/internal/agent"
 	"scuro/internal/roottar"
+	"scuro/internal/workload"
 )
 
 const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -25,13 +25,13 @@ type WorkloadOptions struct {
 }
 
 // WorkloadWithOptions uses the numeric ownership serialized into the image.
-func (img *Image) WorkloadWithOptions(root string, opts WorkloadOptions) (w *agent.Workload, notes []string, err error) {
+func (img *Image) WorkloadWithOptions(root string, opts WorkloadOptions) (w *workload.File, notes []string, err error) {
 	c := img.Config.Config
 	argv := append(append([]string{}, c.Entrypoint...), c.Cmd...)
 	if len(argv) == 0 {
 		return nil, nil, errors.New("the image sets no entrypoint or command, so there is nothing to run")
 	}
-	w = &agent.Workload{Env: append([]string{}, c.Env...), Dir: "/"}
+	w = &workload.File{Env: append([]string{}, c.Env...), Dir: "/"}
 	if c.WorkingDir != "" {
 		if !path.IsAbs(c.WorkingDir) {
 			return nil, nil, fmt.Errorf("working directory %q is not absolute", c.WorkingDir)
@@ -54,7 +54,7 @@ func (img *Image) WorkloadWithOptions(root string, opts WorkloadOptions) (w *age
 	// Canonicalize before checking protected prefixes, preventing aliases
 	// through /var/run or another publisher-controlled symlink.
 	for _, p := range opts.WritablePaths {
-		if err := agent.ValidateWritablePaths([]string{p}); err != nil {
+		if err := workload.ValidateWritablePaths([]string{p}); err != nil {
 			return nil, nil, err
 		}
 		rel, fi, err := guestPath(guest, p, nil)
@@ -66,7 +66,7 @@ func (img *Image) WorkloadWithOptions(root string, opts WorkloadOptions) (w *age
 		}
 		w.WritablePaths = append(w.WritablePaths, "/"+rel)
 	}
-	if err := agent.ValidateWritablePaths(w.WritablePaths); err != nil {
+	if err := workload.ValidateWritablePaths(w.WritablePaths); err != nil {
 		return nil, nil, err
 	}
 	access := &guestAccess{uid: uid, gid: gid, metadata: opts.Metadata, writable: w.WritablePaths}
@@ -261,7 +261,7 @@ func lookupGroup(root, name string) (int, bool) {
 // PrepareTree adds what Scuro needs to an unpacked tree: the guest agent as
 // PID 1's program, the mount points, and the workload file. It never replaces
 // anything the image already has except the agent and the workload file.
-func PrepareTree(root string, agentBin io.Reader, w *agent.Workload) error {
+func PrepareTree(root string, agentBin io.Reader, w *workload.File) error {
 	for _, d := range roottar.MountPoints() {
 		p := filepath.Join(root, d)
 		fi, err := os.Lstat(p)
@@ -305,7 +305,7 @@ func PrepareTree(root string, agentBin io.Reader, w *agent.Workload) error {
 		return err
 	}
 	// The same check the guest runs at boot.
-	if _, err := agent.LoadWorkload(filepath.Join(root, "etc/scuro/workload.json")); err != nil {
+	if _, err := workload.Load(filepath.Join(root, "etc/scuro/workload.json")); err != nil {
 		return err
 	}
 	return nil

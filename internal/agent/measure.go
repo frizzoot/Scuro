@@ -9,6 +9,7 @@ import (
 	"scuro/internal/digest"
 	"scuro/internal/proto"
 	"scuro/internal/tpm"
+	"scuro/internal/workload"
 )
 
 // TPM modes, from scuro.tpm= on the kernel command line. The helper sets it
@@ -61,7 +62,7 @@ func (m *Measurer) binaryDigests() (string, string, error) {
 	if a, err = digest.FileHex("/proc/self/exe"); err != nil {
 		return "", "", err
 	}
-	if w, err = digest.FileHex(WorkloadPath); err != nil {
+	if w, err = digest.FileHex(workload.Path); err != nil {
 		return "", "", err
 	}
 	m.mu.Lock()
@@ -121,9 +122,9 @@ func (m *Measurer) MeasureBoot(cmdline string) error {
 		return err
 	}
 	for _, e := range []tpm.Event{
-		{Name: EventCmdline, Value: strings.TrimSpace(cmdline)},
-		{Name: EventAgent, Value: agentSum},
-		{Name: EventWorkload, Value: workSum},
+		{Name: tpm.EventCmdline, Value: strings.TrimSpace(cmdline)},
+		{Name: tpm.EventAgent, Value: agentSum},
+		{Name: tpm.EventWorkload, Value: workSum},
 	} {
 		if err := m.Measure(e.Name, e.Value); err != nil {
 			return err
@@ -131,15 +132,6 @@ func (m *Measurer) MeasureBoot(cmdline string) error {
 	}
 	return nil
 }
-
-// Event names. EventStart is measured last before the workload runs, so the
-// host can tell what was recorded before anything untrusted ran.
-const (
-	EventCmdline  = "kernel-cmdline"
-	EventAgent    = "agent-sha256"
-	EventWorkload = "workload-sha256"
-	EventStart    = "workload-start"
-)
 
 // errNoTPM is returned when the host attached a TPM the guest cannot find.
 var errNoTPM = errors.New("tpm: the host attached a TPM, but /dev/tpmrm0 is missing (kernel without TPM support?)")

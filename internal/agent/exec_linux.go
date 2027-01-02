@@ -7,13 +7,14 @@ import (
 	"syscall"
 
 	"scuro/internal/proto"
+	"scuro/internal/workload"
 )
 
 // spawnProcess starts spec as the workload's user with the workload's
 // restrictions, the same way StartWorkload does, and checks that they took
 // effect before returning.
 func spawnProcess(s execSpec) (*execProc, error) {
-	if s.machine && (s.uid != 0 || s.gid != 0) || !s.machine && (!validWorkloadID(s.uid) || !validWorkloadID(s.gid)) {
+	if s.machine && (s.uid != 0 || s.gid != 0) || !s.machine && (!workload.ValidID(s.uid) || !workload.ValidID(s.gid)) {
 		return nil, fmt.Errorf("command identity does not match its workload profile")
 	}
 	if s.machine && os.Geteuid() != 0 {

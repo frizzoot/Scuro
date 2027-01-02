@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"scuro/internal/proto"
+	"scuro/internal/workload"
 )
 
 // Where the trust bundles go. /run is a tmpfs; the image stays read-only and
@@ -54,25 +55,25 @@ func parseSecretEnv(in []string) ([]string, error) {
 
 // PolicyPorts are the local ports the router says the policy opens, checked by
 // FetchInspectCA. The agent listens on them next to the image's vm_ports.
-var PolicyPorts []VMPort
+var PolicyPorts []workload.VMPort
 
 // HostLogin is the owner's account the router gave, checked by
 // FetchInspectCA; a machine whose root is its vault makes it on its first
 // start. nil when the host gave none.
 var HostLogin *proto.Login
 
-func checkPolicyPorts(in []proto.LocalPort) ([]VMPort, error) {
+func checkPolicyPorts(in []proto.LocalPort) ([]workload.VMPort, error) {
 	if len(in) > 64 {
 		return nil, errors.New("too many local ports")
 	}
-	var out []VMPort
+	var out []workload.VMPort
 	seen := map[int]bool{1080: true, 3128: true}
 	for _, p := range in {
-		if p.Local < 1 || p.Local > 65535 || p.Port < 1 || p.Port > 65535 || !validVolumeName(p.VM) || seen[p.Local] {
+		if p.Local < 1 || p.Local > 65535 || p.Port < 1 || p.Port > 65535 || !workload.ValidName(p.VM) || seen[p.Local] {
 			return nil, fmt.Errorf("bad local port from the router: %+v", p)
 		}
 		seen[p.Local] = true
-		out = append(out, VMPort{Local: p.Local, VM: p.VM, Port: p.Port})
+		out = append(out, workload.VMPort{Local: p.Local, VM: p.VM, Port: p.Port})
 	}
 	return out, nil
 }

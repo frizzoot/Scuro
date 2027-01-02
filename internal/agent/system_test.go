@@ -27,26 +27,6 @@ import (
 	"scuro/internal/systemlist"
 )
 
-func TestWorkloadRootVault(t *testing.T) {
-	ok := &Workload{Root: RootVault, Argv: []string{"/usr/sbin/sshd", "-D"}}
-	if err := ok.validate(); err != nil {
-		t.Fatalf("root in the vault refused: %v", err)
-	}
-	if !ok.MachineRoot() {
-		t.Fatal("MachineRoot false")
-	}
-	for name, w := range map[string]*Workload{
-		"vault with a user":     {Root: RootVault, Argv: []string{"/bin/sh"}, UID: 1000, GID: 1000},
-		"vault writable paths":  {Root: RootVault, Argv: []string{"/bin/sh"}, WritablePaths: []string{"/var/lib/x"}},
-		"unknown root":          {Root: "scratch", Argv: []string{"/bin/sh"}, UID: 1000, GID: 1000},
-		"root without the mode": {Argv: []string{"/bin/sh"}},
-	} {
-		if err := w.validate(); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
 const testPackages = `Package: base-files
 Version: 13.8
 Description: Debian base system miscellaneous files

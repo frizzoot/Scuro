@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strings"
 
-	"scuro/internal/agent"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
 	"scuro/internal/imagework"
@@ -34,7 +33,7 @@ func ImageProblems(a *helperipc.Attestation, signed func(*helperipc.Attestation)
 // CheckEventOrder wants every boot measurement before the workload started.
 func CheckEventOrder(ev []tpm.Event) []string {
 	for i, e := range ev {
-		if e.Name == agent.EventStart {
+		if e.Name == tpm.EventStart {
 			if i+1 != len(ev) {
 				return []string{fmt.Sprintf("%d measurement(s) were added after the workload started", len(ev)-i-1)}
 			}
@@ -51,7 +50,7 @@ var rootHashRE = regexp.MustCompile(`root,,,ro,0 \d+ verity 1 /dev/vda /dev/vda 
 func MatchImage(ev []tpm.Event, rootHash, kernelSHA string) []string {
 	var cmdline string
 	for _, e := range ev {
-		if e.Name == agent.EventCmdline {
+		if e.Name == tpm.EventCmdline {
 			cmdline = e.Value
 		}
 	}

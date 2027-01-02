@@ -21,6 +21,7 @@ import (
 
 	"scuro/internal/proto"
 	"scuro/internal/systemlist"
+	"scuro/internal/workload"
 )
 
 // VaultMount is where the vault is mounted, and so where a machine whose
@@ -598,7 +599,7 @@ func MachineTrust() error {
 
 // startMachine starts the first program of a machine whose root is its vault:
 // as root, in a new session, without the agent's hardening.
-func startMachine(w *Workload) (<-chan syscall.WaitStatus, error) {
+func startMachine(w *workload.File) (<-chan syscall.WaitStatus, error) {
 	dir := w.Dir
 	if dir == "" {
 		dir = "/"

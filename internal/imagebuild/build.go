@@ -17,13 +17,13 @@ import (
 	"strings"
 	"time"
 
-	"scuro/internal/agent"
 	"scuro/internal/arch"
 	"scuro/internal/buildinspect"
 	"scuro/internal/digest"
 	"scuro/internal/imagefiles"
 	"scuro/internal/kernelstore"
 	"scuro/internal/packageinventory"
+	"scuro/internal/workload"
 )
 
 // Logger receives progress. Any field may be nil.
@@ -171,7 +171,7 @@ type Resolved struct {
 	// BuilderSecuritySource is the archive of the release's security updates
 	// from the same date. It is empty for a release without them.
 	BuilderSecuritySource string
-	BuilderWorkload       *agent.Workload
+	BuilderWorkload       *workload.File
 	KernelProblem         string
 	Kernel                string
 	kernelInfo            *kernelstore.Info // verified generation, nil for an explicit path
@@ -276,14 +276,14 @@ func (b *Builder) resolve(s *Spec, kernelPreview bool) (*Resolved, error) {
 		r.Needs = *s.Needs
 	}
 	if r.Workload != "" {
-		if w, err := agent.LoadWorkload(r.Workload); err == nil {
+		if w, err := workload.Load(r.Workload); err == nil {
 			r.Needs.Vault = r.Needs.Vault || w.MachineRoot()
 			r.Needs.Scratch = r.Needs.Scratch || len(w.WritablePaths) > 0
 		}
 	}
 	if s.System != nil {
 		r.Needs.Vault = true
-		w, err := agent.LoadWorkload(r.Workload)
+		w, err := workload.Load(r.Workload)
 		if err != nil {
 			return nil, err
 		}

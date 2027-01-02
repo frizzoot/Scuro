@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/imagebuild"
 	"scuro/internal/policy"
+	"scuro/internal/workload"
 )
 
 func srcTree(t *testing.T) (root, kernel string) {
@@ -66,11 +66,11 @@ func TestBuildPreviewCompressionWarnings(t *testing.T) {
 
 func TestPackagedDefaultWorkloadMatchesSource(t *testing.T) {
 	root := "../.."
-	packaged, err := agent.LoadWorkload(filepath.Join(root, "images/base/workload.json"))
+	packaged, err := workload.Load(filepath.Join(root, "images/base/workload.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := agent.LoadWorkload(filepath.Join(root, imagebuild.MkosiDir, "mkosi.extra/etc/scuro/workload.json"))
+	source, err := workload.Load(filepath.Join(root, imagebuild.MkosiDir, "mkosi.extra/etc/scuro/workload.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

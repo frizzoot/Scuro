@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/buildinfo"
 	"scuro/internal/credential"
@@ -632,8 +631,8 @@ func (x *examples) attest(t *testing.T) {
 	cmdline := `console=hvc0 dm-mod.create="root,,,ro,0 20480 verity 1 /dev/vda /dev/vda 4096 4096 2560 2561 sha256 ` + hexOf("6") +
 		` 00ff" root=/dev/dm-0 scuro.tpm=on scuro.kernel_sha256=` + hexOf("b")
 	good := helperipc.Attestation{Instance: webInstance, Verified: true, PCR: hexOf("5"),
-		Events: []tpm.Event{{Name: agent.EventCmdline, Value: cmdline}, {Name: agent.EventAgent, Value: hexOf("c")},
-			{Name: agent.EventWorkload, Value: hexOf("7")}, {Name: agent.EventStart, Value: "/usr/lib/systemd/systemd"}},
+		Events: []tpm.Event{{Name: tpm.EventCmdline, Value: cmdline}, {Name: tpm.EventAgent, Value: hexOf("c")},
+			{Name: tpm.EventWorkload, Value: hexOf("7")}, {Name: tpm.EventStart, Value: "/usr/lib/systemd/systemd"}},
 		Image: "debian", Manifest: "sha256:" + hexOf("a"), KernelSHA256: hexOf("b"), Policy: "sha256:" + hexOf("1"), ChannelKeyExchange: "X25519MLKEM768"}
 	unverified := good
 	unverified.Verified, unverified.Problem, unverified.KernelKind = false, "the quote is not signed by the key of this VM", "gpu"

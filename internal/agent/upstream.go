@@ -10,6 +10,7 @@ import (
 	"scuro/internal/chansec"
 	"scuro/internal/proto"
 	"scuro/internal/vsock"
+	"scuro/internal/workload"
 )
 
 // VMDomain marks a proxy destination as another workload rather than an outside
@@ -71,7 +72,7 @@ func RouterUpstream(dial func() (net.Conn, error), peer *chansec.Peer) Upstream 
 }
 
 // ServeVMPort connects each local connection to a port in another workload.
-func ServeVMPort(l net.Listener, up Upstream, p VMPort) error {
+func ServeVMPort(l net.Listener, up Upstream, p workload.VMPort) error {
 	return serveSome(l, maxProxied, func(c net.Conn) {
 		out, err := up(p.VM+VMDomain, p.Port)
 		if err != nil {

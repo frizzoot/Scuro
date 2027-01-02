@@ -412,7 +412,7 @@ func TestVaultMoveCopiesAndReservesFullSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	supported := syscall.Fallocate(int(pf.Fd()), 0, 0, 4096) == nil
+	supported := allocate(pf, 0, 4096) == nil
 	pf.Close()
 	os.Remove(probe)
 	if supported && st.Blocks*512 < 16<<20 {

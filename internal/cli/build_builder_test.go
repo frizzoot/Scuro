@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"scuro/internal/agent"
 	"scuro/internal/app"
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
@@ -26,6 +25,7 @@ import (
 	"scuro/internal/policy"
 	"scuro/internal/proto"
 	"scuro/internal/roottar"
+	"scuro/internal/workload"
 )
 
 func builderTarFixture(t *testing.T) []byte {
@@ -330,7 +330,7 @@ func testBuilderResolved(t *testing.T) *imagebuild.Resolved {
 			LoginHome: "/scratch",
 		},
 		BuilderSource:   "https://snapshot.debian.org/archive/debian/20261227T000000Z/",
-		BuilderWorkload: &agent.Workload{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000, Dir: "/scratch"},
+		BuilderWorkload: &workload.File{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000, Dir: "/scratch"},
 		Kernel:          "/var/lib/scuro/kernels/cpu/vmlinuz",
 	}
 }
