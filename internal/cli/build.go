@@ -478,7 +478,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		warnVaultsOnImage(stderr, spec.Name)
 	}
 	if asked && !*dryRun {
-		if !pr.yesNo("Build it now? (this asks for your sudo password and takes a few minutes)", true) {
+		if !pr.yesNo("Build it now? (this can ask for your sudo password and takes a few minutes)", true) {
 			term.UINote(stdout, "Nothing was built")
 			return nil
 		}

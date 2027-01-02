@@ -170,7 +170,7 @@ func transfer(ctx context.Context, args []string, update, dry bool, approve func
 		}
 		selection = []string{"-update-from", old.ManifestDigest, "-update-to", next.ManifestDigest, "-publisher", next.Signer}
 	}
-	fmt.Println("Publishing asks for a password")
+	fmt.Println("Publishing may require a password")
 	// Keep sudo in the terminal's foreground group so its password prompt can
 	// read /dev/tty. SSH alone uses an owned background process group.
 	if err := authorize(ctx); err != nil {

@@ -100,11 +100,11 @@
   volumes again. The host then stops trusting the old key. [Replace your signing
   key](docs/images.md#replace-your-signing-key) describes the process.
 
-- Restoring a vault on another host now requires fewer steps. `scuro create -reuse-vault` no longer
-  fails if the new host has no SSH key. If `sudo` does not need a password, the restore of an image
-  build no longer asks for one. The guide now explains which SSH keys the restored VM accepts,
-  because the VM does not know the keys of the new host. [Back up a
-  vault](docs/storage.md#back-up-a-vault) describes the process.
+- Restoring a vault on another host now requires fewer steps. `scuro create -reuse-vault` and the New
+  VM page of the dashboard no longer refuse a restored vault if the new host has no SSH key. If
+  `sudo` does not need a password, the restore of an image build no longer asks for one. The guide
+  now explains which SSH keys and which user name the restored VM accepts, because these come from
+  the first host. [Back up a vault](docs/storage.md#back-up-a-vault) describes the process.
 
 ## v0.1.0-alpha.4
 

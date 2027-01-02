@@ -264,6 +264,13 @@ If the host has already used a newer build of the image, the start says so. Then
 
 Check a file that you know is in the vault.
 
+The user of the VM keeps the name that it got on the first host. `scuro ssh` logs in with the name
+of your account on this host. If the two names are different, add the original name:
+
+```sh
+scuro ssh -user ORIGINAL_USER web
+```
+
 The VM accepts the SSH keys that it got on the first host, because they are in the vault. On a
 host with another key, `scuro ssh` ends with `Permission denied (publickey)`. Copy the key pair
 of the first host to `~/.ssh`, or add the key of this host to the login user of the VM. Replace

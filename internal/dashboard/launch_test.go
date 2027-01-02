@@ -772,6 +772,23 @@ func TestNewVMSettingsRowNamesMissingKey(t *testing.T) {
 	if v, note, _ := m.nvValue(nvSettings); v != "Not Ready" || !strings.Contains(note, "SSH key needed") {
 		t.Fatalf("Settings row without a key: %q, %q", v, note)
 	}
+	if a := press(m, "y"); a != nil || !strings.Contains(m.status, "SSH key needed") {
+		t.Fatalf("start without a key: %+v %q", a, m.status)
+	}
+	// A kept vault has the keys of its first start.
+	m.nv.host, m.nv.hostManual = "restored", true
+	m.stor.Vaults = []helperipc.VaultInfo{{Name: "restored", MiB: m.nv.vaultMiB}}
+	m.nv.reuseVault = true
+	if v, note, _ := m.nvValue(nvSettings); v != "Valid" {
+		t.Fatalf("Settings row with a kept vault: %q, %q", v, note)
+	}
+	if v, note, _ := m.nvValue(nvLogin); v != "On" || note != nvVaultKeys {
+		t.Fatalf("Host SSH with a kept vault: %q, %q", v, note)
+	}
+	if a := m.nvSave(true, false); a == nil || a.Req.Op != opNewVMStart || !a.Req.ReuseVault || len(a.Req.LoginKeys) != 0 || !strings.Contains(a.Done, nvVaultKeys) {
+		t.Fatalf("start with a kept vault: %+v %q", a, m.status)
+	}
+	m.mode, m.busy, m.stor.Vaults, m.nv.reuseVault = modeLaunch, "", nil, false
 	writeDebianKey(t, home)
 	m.nv.keysAt = time.Time{}
 	if v, _, _ := m.nvValue(nvSettings); v != "Valid" {
