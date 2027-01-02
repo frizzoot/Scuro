@@ -31,9 +31,7 @@ no spec in a terminal and it asks for what is missing.
   -kernel FILE     explicit custom kernel (default: $SCURO_KERNEL, else signed managed gpu with -nvidia, cpu without)
   -backend NAME    builder for an isolated builder VM, mkosi for source builds
   -compress MODE   EROFS compression: lz4 (default), zstd or none. Needs a verified kernel and host tool support.
-  -arch ARCH       processor of the programs in the image: amd64 or arm64 (default: that of
-                   this computer). On an x86-64 computer, the VM can translate programs for
-                   arm64. The image name then ends with -arm64 if you give no -name
+  -arch ARCH       processor of the programs in the image: amd64 or arm64 (default: that of this computer). On an x86-64 computer, the VM can translate programs for arm64. The image name then ends with -arm64 if you give no -name
   -release R       Debian release, e.g. trixie (default: the mkosi config)
   -snapshot DATE   package archive date, e.g. 20261103T182726Z (default: the mkosi config)
   -package PKG     also install this package from the snapshot (repeatable, adds to the spec)
@@ -45,21 +43,14 @@ no spec in a terminal and it asks for what is missing.
   -tree DIR        copy DIR over the image root (repeatable)
   -login HOME      give the workload user this home and a login shell
   -no-install      stop after writing build/images/NAME
-  -download-only   only download the Debian packages of the image, without sudo;
-                   the next build uses them (images with a system, such as debian)
-  -unpinned        use the live Debian archive; the image is NOT reproducible
-                   (also SCURO_UNPINNED=1)
+  -download-only   only download the Debian packages of the image, without sudo; the next build uses them (images with a system, such as debian)
+  -unpinned        use the live Debian archive; the image is NOT reproducible (also SCURO_UNPINNED=1)
   -i               ask every question, with the current answers as defaults
-  -y               ask nothing: use the spec and the defaults. Keeps an existing policy for the
-                   image. Otherwise base, debian and workbench get the policy that Scuro has for
-                   them, and another image gets a default one (4 cores, 8 GiB and the detected
-                   GPU with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
-  -remember        save the recipe of an image of your own with its build, so that it
-                   can be built again later (see scuro image recipe)
+  -y               ask nothing: use the spec and the defaults. Keeps an existing policy for the image. Otherwise base, debian and workbench get the policy that Scuro has for them, and another image gets a default one (4 cores, 8 GiB and the detected GPU with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
+  -remember        save the recipe of an image of your own, so that the image can be built again later (see scuro image recipe)
   -no-remember     do not save the recipe. Without this option, Scuro saves the recipes of its own images
   -save            write the answers to images/NAME/spec.json
-  -dry-run         check the inputs and show what would be built. Outside a source checkout
-                   this uses the recipes and pinned versions installed with Scuro
+  -dry-run         check the inputs and show what would be built. Outside a source checkout this uses the recipes and pinned versions installed with Scuro
   -json            print a JSON object with -dry-run or -list
   -list            list the recipes available for preview
   -root DIR        Scuro source or extracted release tree (default: found from the current directory)
@@ -73,13 +64,12 @@ Policy (what the VM may do; written to ~/.config/scuro/policies/NAME.json after 
   -insecure-plain-scratch
                    INSECURE: do not encrypt the scratch disk
   -require-tpm     refuse to start the VM without a virtual TPM (measured boot)
-  -insecure-no-tpm no virtual TPM: the boot is not measured and scuro attest cannot check it
-  -gpu-card CARD   the GPU to pass through: auto, or a card's PCI address (auto
-                   with -nvidia)
+  -insecure-no-tpm
+                   no virtual TPM: the boot is not measured and scuro attest cannot check it
+  -gpu-card CARD   the GPU to pass through: auto, or a card's PCI address (auto with -nvidia)
   -gpu-device ADDR one PCI function to pass through instead (repeatable)
   -allow-read HOST:PORT[,PORT]
-                   Internet host the VM may read from: GET, HEAD and OPTIONS only;
-                   HOST may be *.example.com (repeatable; nothing is allowed by default)
+                   Internet host the VM may read from: GET, HEAD and OPTIONS only; HOST may be *.example.com (repeatable; nothing is allowed by default)
   -allow-full HOST:PORT[,PORT]
                    Internet host or CIDR the VM may fully connect to (repeatable)
   -route NAME:PORT other VM it may call (repeatable)

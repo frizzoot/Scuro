@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"scuro/internal/app"
@@ -368,7 +369,10 @@ func writeKeyUse(out io.Writer, id string, use helper.KeyUse) {
 			if i.Release != 0 {
 				name += fmt.Sprintf(" release %d", i.Release)
 			}
-			names = append(names, name)
+			// After a crash of the host, the same build can be there twice.
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
 		}
 		if len(names) > 0 {
 			rows = append(rows, [2]string{kind[1], strings.Join(names, ", ")})

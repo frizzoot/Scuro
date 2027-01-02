@@ -51,6 +51,9 @@ func builderTarFixture(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
+// builderNoExit in place of an exit status: the connection closes before it.
+const builderNoExit = -1000
+
 type fakeBuilderDaemon struct {
 	mu           sync.Mutex
 	images       []helperipc.ImageInfo
@@ -188,6 +191,9 @@ func (d *fakeBuilderDaemon) serve(c net.Conn) {
 				}
 			}
 			_ = fw.WriteFrame(proto.ExecStdout, []byte("mmdebstrap ok\n"))
+			if prepCode == builderNoExit {
+				return
+			}
 			_ = fw.WriteFrame(proto.ExecExit, proto.ExecStatus(prepCode))
 			return
 		}
@@ -197,6 +203,9 @@ func (d *fakeBuilderDaemon) serve(c net.Conn) {
 			if err := fw.WriteFrame(proto.ExecStdout, exportData[off:end]); err != nil {
 				return
 			}
+		}
+		if exportCode == builderNoExit {
+			return
 		}
 		_ = fw.WriteFrame(proto.ExecExit, proto.ExecStatus(exportCode))
 	case helperipc.OpStop:
@@ -300,6 +309,40 @@ func TestBuilderPrepareUsesSecurityUpdates(t *testing.T) {
 				t.Fatalf("mmdebstrap ran with %q, want it to end with %q", got, want)
 			}
 		})
+	}
+}
+
+// Two builds of one recipe give the same image, so it must not have the name of the
+// builder VM.
+func TestBuilderPrepareLeavesNoHostname(t *testing.T) {
+	bin, work := t.TempDir(), filepath.Join(t.TempDir(), "work")
+	root := filepath.Join(work, "rootfs")
+	for name, text := range map[string]string{
+		"chown": `exit 0`,
+		"mmdebstrap": `mkdir -p '` + root + `/etc' '` + root + `/usr/lib'
+touch '` + root + `/etc/passwd' '` + root + `/etc/group'
+echo scuro-builder-1a2b3c > '` + root + `/etc/hostname'`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+text+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req, err := builderPrepareRequest(testBuilderResolved(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := slices.Clone(req.Argv)
+	argv[3] = strings.ReplaceAll(argv[3], "/var/tmp/scuro-build", work)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("prepare script: %v\n%s", err, out)
+	}
+	if passwd, err := os.ReadFile(filepath.Join(root, "etc/passwd")); err != nil || !strings.Contains(string(passwd), "scuro:x:1000:1000:") {
+		t.Errorf("the user of the workload: %q, %v", passwd, err)
+	}
+	if name, err := os.ReadFile(filepath.Join(root, "etc/hostname")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the image has the hostname %q, %v", name, err)
 	}
 }
 
@@ -599,6 +642,8 @@ func TestBuilderFailureModesAndCleanup(t *testing.T) {
 		wantHint     string
 	}{
 		{name: "prepare failed", prepareCode: 1, wantErr: "builder prepare exited with status 1", wantAssemble: false},
+		{name: "prepare lost", prepareCode: builderNoExit, wantErr: "builder prepare: the connection to the builder VM closed before its work was done. No image was made"},
+		{name: "export lost", exportCode: builderNoExit, wantErr: "the connection to the builder VM closed before its work was done", wantAssemble: true},
 		{name: "producer failed", exportCode: builderExitProducer, wantErr: "root producer: guest tar failed", wantAssemble: true},
 		{name: "unexpected export exit", exportCode: 99, wantErr: "root producer: guest export exited with status 99", wantAssemble: true},
 		{name: "vault cleanup failed", exportCode: 0, vaultRmErr: "busy", wantErr: "cannot remove the vault", wantAssemble: true, wantHint: "scuro vault rm -id BLDVAULTAAAAAAAAAAAAAAAAAA"},

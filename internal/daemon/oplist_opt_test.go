@@ -44,11 +44,10 @@ func TestOpListSkipHealth(t *testing.T) {
 }
 
 type blockingStartHelper struct {
-	mu       sync.Mutex
-	running  map[string]uint32
-	started  chan struct{}
-	unblock  chan struct{}
-	listDone chan struct{}
+	mu      sync.Mutex
+	running map[string]uint32
+	started chan struct{}
+	unblock chan struct{}
 }
 
 func (b *blockingStartHelper) Do(req helperipc.Request) (*helperipc.Response, error) {

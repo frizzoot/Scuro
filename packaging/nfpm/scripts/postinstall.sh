@@ -94,6 +94,7 @@ if [ ! -e "$DEBIAN" ] && [ ! -L "$DEBIAN" ]; then
   tar -C "$SHARE/release/debian" -cf "$TMP/debian.tar" manifest.json manifest.sig vmlinuz root.raw
   "$HELPER" publish-image -name debian -create-only < "$TMP/debian.tar" ||
     fail "could not publish the packaged Debian image. Check /etc/scuro/image-keys"
+  echo "OK: Installed the image debian"
 fi
 setup_debian_policy "$SHARE/policies/debian.json" >/dev/null || fail "Could not install the Debian policy"
 

@@ -139,8 +139,8 @@ type Screen struct {
 	historyCells int
 	scrolled     uint64
 
-	noWrap, insert, hideCursor, lineMode     bool
-	appKeys, paste, hold, inverse, alternate bool
+	noWrap, insert, hideCursor, lineMode bool
+	appKeys, paste, hold, inverse        bool
 
 	parser
 	reply []byte

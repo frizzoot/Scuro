@@ -456,8 +456,7 @@ VM, and turning it off ends open sessions.
   without running a command. Otherwise, rebuild the image.
 - `-instance ID` uses one boot of the VM only. `scuro ps -json` shows the ID.
 - The policy router relays input and output without logging them. It logs the program name, without
-  arguments, with `audit=true`. A session ends after ten minutes without input or output, and a session
-  with a terminal ends after 24 hours.
+  arguments, with `audit=true`. A session ends after 24 hours without input or output.
 - A VM needs a workload that keeps running, since it stops when the workload exits.
   The `workbench` image has one for general use.
 
@@ -609,8 +608,7 @@ scuro try debian
   and any imported disk copy are confirmed gone), and `error` when a step
   failed. The exit status is 0 when the Scuro steps worked, whatever the status of the command,
   and 1 when they did not.
-- A command through the guest agent gets no terminal, and its session ends after ten minutes
-  without input or output.
+- A command through the guest agent gets no terminal.
 
 ## ssh and forwarded ports
 

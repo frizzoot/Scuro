@@ -12,10 +12,6 @@ import (
 	"scuro/internal/proto"
 )
 
-// terminalIdle is the idle limit of a session with a terminal. Nobody may type
-// in an open shell for hours, and the end of the VM or of the caller closes it.
-const terminalIdle = 24 * time.Hour
-
 // noExecReply is the outcome of a request that the agent of target did not
 // answer. The agent starts a command before it replies, so a lost reply says
 // nothing about the command.
@@ -142,9 +138,5 @@ func (r *Router) ServeHostExec(c net.Conn, name, expected string, req proto.Exec
 	if kind == proto.ExecCheck {
 		return
 	}
-	idle := r.IdleTimeout
-	if kind == proto.ExecTTY {
-		idle = max(idle, terminalIdle)
-	}
-	spliceExec(c, out, idle)
+	spliceExec(c, out, r.HostIdleTimeout)
 }

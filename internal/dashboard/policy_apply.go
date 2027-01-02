@@ -691,17 +691,3 @@ func savedChangeStyled(a *helperipc.ApplyResult) []infoLine {
 	}
 	return out
 }
-
-func savedChangeLines(a *helperipc.ApplyResult) []string {
-	if len(a.SavedChanges) == 0 {
-		return nil
-	}
-	out := []string{"Changes at the next start:"}
-	for _, c := range a.SavedChanges {
-		out = append(out, "  "+term.Clean(c))
-	}
-	if !a.SavedOnlyRemoves {
-		out = append(out, "Saving may add access at the next start. Read every change before saving.")
-	}
-	return out
-}

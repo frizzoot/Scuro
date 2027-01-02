@@ -79,7 +79,7 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "publish-image" {
-		if err := publishImage(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+		if err := publishImage(os.Args[2:], os.Stdin); err != nil {
 			fmt.Fprintln(os.Stderr, "scuro-helper:", err)
 			os.Exit(1)
 		}

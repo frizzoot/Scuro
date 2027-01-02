@@ -204,7 +204,18 @@ func vaultImageStep(name, bundle string, stdout, stderr io.Writer) int {
 		term.UIOK(stdout, "Installed the image %s, the build that this vault needs", boot.Image)
 	default:
 		term.UIOK(stdout, "Kept the sealed build of %s next to the installed build", boot.Image)
-		term.UINote(stdout, "The installed build is a different one. Move the vault to it before the first start: scuro vault upgrade -policy FILE "+name)
+		term.UINote(stdout, "This host has a different build of the image. Before the next start, move the vault to that build: "+vaultUpgradeCommand(name))
 	}
 	return 0
+}
+
+// vaultUpgradeCommand is the command that moves the vault name to the current
+// kernel and image. Only a vault without a saved VM needs the policy for it.
+func vaultUpgradeCommand(name string) string {
+	if vms, err := savedVMs(); err == nil {
+		if _, ok := vms[name]; ok {
+			return "scuro vault upgrade " + name
+		}
+	}
+	return "scuro vault upgrade -policy FILE " + name
 }

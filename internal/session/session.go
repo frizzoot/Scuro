@@ -110,6 +110,8 @@ func Serve(ctx context.Context, program, user string, uid int, places Places, in
 	}
 	s.hangUp()
 	s.all.Wait()
+	s.mu.Lock() // read can still go on
+	defer s.mu.Unlock()
 	for _, at := range s.stored { // a command that was kept can have needed one
 		os.RemoveAll(at)
 	}

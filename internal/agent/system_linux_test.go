@@ -4,9 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
+	"scuro/internal/chansec"
+	"scuro/internal/proto"
 	"scuro/internal/systemlist"
 )
 
@@ -142,5 +146,37 @@ func TestMachineRootCarriesOnlyAttachedMounts(t *testing.T) {
 	}
 	if _, err := machineMountpoint(root, "/models"); err == nil {
 		t.Fatal("followed a machine-controlled mountpoint symlink")
+	}
+}
+
+func TestHostName(t *testing.T) {
+	peer, login := &chansec.Peer{Name: "web"}, &proto.Login{Name: "alex", Hostname: "web"}
+	for _, c := range []struct {
+		peer  *chansec.Peer
+		login *proto.Login
+		want  string
+	}{{peer, login, "web"}, {peer, nil, "web"}, {nil, login, "web"}, {nil, nil, "localhost"}} {
+		if got := hostName(c.peer, c.login); got != c.want {
+			t.Errorf("%v %v: %q", c.peer, c.login, got)
+		}
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("setting a host name needs root")
+	}
+	// The thread has a host name of its own, and Go ends it with this goroutine.
+	done := make(chan string)
+	go func() {
+		runtime.LockOSThread()
+		if err := syscall.Unshare(syscall.CLONE_NEWUTS); err != nil {
+			done <- "web"
+			t.Logf("no host name of its own: %v", err)
+			return
+		}
+		SetHostName(peer)
+		name, _ := os.ReadFile("/proc/sys/kernel/hostname")
+		done <- strings.TrimSpace(string(name))
+	}()
+	if got := <-done; got != "web" {
+		t.Errorf("the host name is %q", got)
 	}
 }

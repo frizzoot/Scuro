@@ -515,6 +515,39 @@ func TestGPUIdleCheckWithoutSystemd(t *testing.T) {
 	}
 }
 
+// A hand-over that failed leaves the card with the host, so it does not stop a
+// removal. A card that did not come back does.
+func TestGPUIdleCheckAfterAFailure(t *testing.T) {
+	const card = "0000:01:00.0"
+	for _, c := range []struct{ name, state, driver, says string }{
+		{"handed over", "active", "vfio-pci", "sudo scuro gpu give " + card},
+		{"handed over, no VM yet", "active", "", "sudo scuro gpu give " + card},
+		{"in work", "activating", "nvidia", "sudo scuro gpu give " + card},
+		{"a failed hand-over", "failed", "nvidia", ""},
+		{"a failed return", "failed", "vfio-pci", "sudo scuro gpu take " + card + ", then sudo scuro gpu give " + card},
+		{"a failed return, no driver", "failed", "", "sudo scuro gpu take " + card},
+		{"a card that is gone", "failed", "gone", ""},
+		{"given back", "inactive", "nvidia", ""},
+	} {
+		pci := t.TempDir()
+		if c.driver != "gone" {
+			if err := os.Mkdir(filepath.Join(pci, card), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.driver != "gone" && c.driver != "" {
+			if err := os.Symlink("../../../bus/pci/drivers/"+c.driver, filepath.Join(pci, card, "driver")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("SCURO_PCI_DIR", pci)
+		out, err := runHostSetup(t, "echo scuro-gpu@"+card+".service loaded "+c.state+" x Scuro GPU hand-over", true, "set -eu; check_gpu_idle "+t.TempDir())
+		if (err == nil) != (c.says == "") || !strings.Contains(out, c.says) || c.says == "" && out != "" {
+			t.Errorf("%s: %v %q", c.name, err, out)
+		}
+	}
+}
+
 // A person without any Scuro program can check a release with ssh-keygen alone.
 func TestOpenSSHReleaseSignature(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
@@ -763,6 +796,60 @@ func TestGPUHostRefusesUnsupportedCards(t *testing.T) {
 	for _, args := range [][]string{{"take"}, {"take", nvidia}} {
 		if out := run(args...); out != "use "+nvidia+"\n" {
 			t.Errorf("%v beside unsupported cards: %q", args, out)
+		}
+	}
+}
+
+// After an update of the driver packages, nvidia-smi fails and prints why. That is
+// not a program on the card. A take that could not be undone must leave the desktop.
+func TestGPUTakeAfterADriverUpdate(t *testing.T) {
+	script, err := os.ReadFile("gpu-host.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const smi, desktop = "nvidia-smi", "systemctl stop display-manager"
+	for _, c := range []struct {
+		name, smi, modinfo string
+		ok, stops          bool
+		says               string
+	}{
+		{"free", "exit 0", "exit 0", true, true, "released"},
+		{"another version", "echo 'Failed to initialize NVML: Driver/library version mismatch'; exit 18", "exit 0", true, true, "released"},
+		{"a program", "echo '12, python3'", "exit 0", false, true, "12, python3"},
+		{"no driver for this kernel", "exit 18", "exit 1", false, false, "Reboot the host first"},
+	} {
+		dir := t.TempDir()
+		for path, text := range map[string]string{
+			"bus/pci/devices/0000:01:00.0/class":  "0x030000\n",
+			"bus/pci/devices/0000:01:00.0/vendor": "0x10de\n",
+			"bus/pci/devices/0000:01:00.0/device": "0x2484\n",
+			"modules":                             "nvidia_drm 1 0\nnvidia 1 1 nvidia_drm\n",
+			"run/log":                             "",
+			"bin/id":                              "#!/bin/sh\necho 0\n",
+			"bin/lsmod":                           "#!/bin/sh\ncat \"$T/modules\"\n",
+			"bin/modinfo":                         "#!/bin/sh\n" + c.modinfo + "\n",
+			"bin/modprobe":                        "#!/bin/sh\nif [ \"$1\" = -r ]; then sed -i \"/^$2 /d\" \"$T/modules\"; else echo \"$1 1 0\" >>\"$T/modules\"; fi\n",
+			"bin/systemctl":                       "#!/bin/sh\necho \"systemctl $*\" >>\"$T/run/log\"\n[ \"$1\" != is-active ] || ! grep -q 'stop display-manager' \"$T/run/log\"\n",
+			"bin/" + smi:                          "#!/bin/sh\n" + c.smi + "\n",
+		} {
+			path = filepath.Join(dir, path)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sh := strings.NewReplacer("/sys/", dir+"/", "/run/", dir+"/run/").Replace(string(script))
+		cmd := exec.Command("sh", "-c", sh, "sh", "take", "0000:01:00.0")
+		cmd.Env = []string{"PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "T=" + dir}
+		out, err := cmd.CombinedOutput()
+		log, _ := os.ReadFile(filepath.Join(dir, "run/log"))
+		if (err == nil) != c.ok || !strings.Contains(string(out), c.says) || strings.Contains(string(log), desktop) != c.stops {
+			t.Errorf("%s: %v\n%s\n%s", c.name, err, out, log)
+		}
+		if back := strings.Contains(string(log), "systemctl start display-manager"); back != (c.stops && !c.ok) {
+			t.Errorf("%s: the desktop came back: %v\n%s", c.name, back, log)
 		}
 	}
 }

@@ -44,6 +44,7 @@ type fakeVMs struct {
 	// execChanged: the daemon finds another boot when a command arrives.
 	execChanged bool
 	checkCode   string // the reply code of a readiness check
+	noCheck     bool   // a readiness check gets no reply, as from a VM that hangs
 	diskErr     string // the reply of a disk lookup
 	listErr     string // the reply of a VM list
 	polErr      string // the reply of a policy list
@@ -257,7 +258,7 @@ func (f *fakeVMs) exec(c net.Conn, req helperipc.Request) {
 	reply := func(r helperipc.Response) { proto.WriteMax(c, daemon.TypeResponse, r, helperipc.MaxFrame) }
 	f.mu.Lock()
 	live := f.running != nil && req.ExpectedInstance == f.running.Instance && !f.execChanged
-	checkCode := f.checkCode
+	checkCode, noCheck := f.checkCode, f.noCheck
 	f.mu.Unlock()
 	if !live {
 		// As the daemon answers: its own code, not a refusal.
@@ -265,6 +266,10 @@ func (f *fakeVMs) exec(c net.Conn, req helperipc.Request) {
 		return
 	}
 	if req.Exec.Kind == proto.ExecCheck {
+		if noCheck {
+			io.Copy(io.Discard, c) // until the caller gives up
+			return
+		}
 		if checkCode != "" {
 			reply(helperipc.Response{Error: "exec in " + req.Name + ": " + checkCode, ExecCode: checkCode})
 			return
@@ -1327,6 +1332,18 @@ func TestWaitExecTellsAReplacedBootFromARefusal(t *testing.T) {
 				t.Fatalf("reason %q, want %q: %v", got, c.reason, err)
 			}
 		})
+	}
+}
+
+// The wait can end during a check. The user then reads that the VM did not
+// become ready, not that a socket was not read in time.
+func TestWaitExecEndsDuringACheck(t *testing.T) {
+	f := newFakeVMs(t)
+	f.running = &helperipc.VMInfo{Name: "job", Instance: "i1", State: "running"}
+	f.noCheck = true
+	err := waitExec("job", "i1", 200*time.Millisecond)
+	if execWaitReason(err) != execWaitTimeout || !strings.Contains(err.Error(), "job did not accept commands within 200ms (no agent reply)") {
+		t.Fatalf("%v", err)
 	}
 }
 

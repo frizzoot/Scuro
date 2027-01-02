@@ -53,7 +53,7 @@ func sliceCells(s string, from, to int) string {
 	}
 	var b strings.Builder
 	col, written := 0, 0
-	for _, r := range []rune(stripSGR(s)) {
+	for _, r := range stripSGR(s) {
 		rw := runeCells(r)
 		if col+rw <= from {
 			col += rw

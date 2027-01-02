@@ -137,6 +137,7 @@ func run() error {
 		dial = ch.DialSecure(agent.DialRouter)
 	}
 	setupInspectCA(dial)
+	agent.SetHostName(peer)
 	if err := agent.CheckMachineSwaps(w, agent.VMSwaps); err != nil {
 		return err
 	}

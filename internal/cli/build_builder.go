@@ -129,6 +129,8 @@ fi
 find "$root" ! -type l -perm /6000 -exec chmod a-s {} +
 find "$root" \( -type b -o -type c -o -type p -o -type s \) -delete
 rm -rf "$root/usr/lib/scuro/agent" "$root/etc/scuro/workload.json" "$root/usr/lib/scuro/inventory.json"
+# mmdebstrap copies the hostname of the builder VM, which is another one in each build.
+rm -f "$root/etc/hostname"
 rm -rf "$root/var/cache/apt" "$root/var/lib/apt/lists" "$root/var/lib/dpkg/info" "$root/var/lib/dpkg/updates" "$root/var/lib/dpkg/triggers" "$root/var/lib/dpkg/alternatives" "$root/var/lib/dpkg/status-old" "$root/var/lib/dpkg/available"
 chown 0:0 "$root" "$root/etc" "$root/usr" "$root/usr/lib"
 chmod 0755 "$root" "$root/etc" "$root/usr" "$root/usr/lib"
@@ -568,7 +570,16 @@ func builderExec(ctx context.Context, job *tryJob, req *proto.ExecRequest, stdou
 	if err != nil && ctx.Err() != nil {
 		return 0, false, ctx.Err()
 	}
-	return exitStatus(code), timedOut, err
+	return exitStatus(code), timedOut, builderLost(err)
+}
+
+// builderLost says what a lost connection means for a build. The builder VM is gone
+// after it, so nobody can check what the command did.
+func builderLost(err error) error {
+	if errors.Is(err, errExitLost) {
+		return errors.New("the connection to the builder VM closed before its work was done. No image was made")
+	}
+	return err
 }
 
 func builderExportRoot(ctx context.Context, job *tryJob, w io.Writer, stderr io.Writer, timeout time.Duration) (producer, compressor error) {
@@ -587,7 +598,7 @@ func builderExportRoot(ctx context.Context, job *tryJob, w io.Writer, stderr io.
 		if ctx.Err() != nil {
 			return ctx.Err(), nil
 		}
-		return err, nil
+		return builderLost(err), nil
 	}
 	if timedOut {
 		return fmt.Errorf("guest export timed out after %s", timeout), nil

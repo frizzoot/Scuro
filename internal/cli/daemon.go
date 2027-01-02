@@ -46,17 +46,6 @@ func imageNeedsLogin(name string) bool {
 	return ok && im.NeedsLogin
 }
 
-// imageBootOf reads how the installed image name boots: "disk" for an
-// imported OS disk, "" for a Scuro image. known is false when the image list
-// cannot be read or does not hold the image.
-func imageBootOf(name string) (boot string, known bool) {
-	im, ok := lookupImage(name)
-	if !ok {
-		return "", false
-	}
-	return im.Boot, true
-}
-
 func callDaemon(req helperipc.Request, verbose bool, stdout, stderr io.Writer) int {
 	resp, err := app.DaemonCall(req)
 	if err != nil {

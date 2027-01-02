@@ -317,10 +317,7 @@ func (m *dashModel) render() string {
 	if floatMenu {
 		if !m.buildFloatingMenu(lines, w, body) {
 			// Fall back to full-width scrollable menu when the terminal is too small.
-			lines = lines[:3]
-			for _, l := range m.menuScreen(w, body) {
-				lines = append(lines, l)
-			}
+			lines = append(lines[:3], m.menuScreen(w, body)...)
 			for len(lines) < h-2 {
 				lines = append(lines, "")
 			}

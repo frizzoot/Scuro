@@ -1,7 +1,6 @@
 package helper
 
 import (
-	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -166,8 +165,6 @@ func TestStartRefusesAReplacedImage(t *testing.T) {
 		t.Errorf("another build: %q", got)
 	}
 }
-
-func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
 func TestReleaseRecordFailureFailsClosedWhenRequired(t *testing.T) {
 	boom := errors.New("disk full")

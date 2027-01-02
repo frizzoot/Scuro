@@ -64,6 +64,11 @@ Every item passes on the release revision, or the candidate is not built.
    the package manager instead of `scuro uninstall -check`. Confirm by hand that the helper
    refuses a GPU start with a selection that cannot verify.
 8. Use disposable vault data to check a CPU or RAM change, first initialization after an interrupted start, explicit reuse after removing the VM definition, an interrupted key upgrade, recovery of a missing boot record, and a verified backup restored on a second host. Read the expected files after each recovery or restore.
+9. For each earlier public release, install its package on a test host without vaults. Then run
+   `sh tools/check/upgrade-check.sh PACKAGE` as the normal user, with the package of the candidate.
+   It makes a Debian VM with two files and a backup of its vault, installs the package, upgrades
+   the kernel, the image and the vault, and reads the files after each step. Then it does the same
+   with the restored backup. Use a new host for each release.
 
 ## Steps
 

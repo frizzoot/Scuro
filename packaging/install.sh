@@ -842,6 +842,7 @@ if [ "$PREBUILT" -eq 1 ]; then
     # shellcheck disable=SC2024
     sudo bin/scuro-helper publish-image -name debian -create-only < "$TMP/debian.tar" ||
       die "Could not publish the Debian image. Check the error above and rerun the installer from this archive"
+    ok "Packaged debian image installed"
     IMAGE_READY=1
   fi
 fi

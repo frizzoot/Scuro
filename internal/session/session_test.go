@@ -16,13 +16,14 @@ import (
 	"time"
 )
 
-// The test program stands in for scuro.
+// The test program stands in for scuro. Without a command of it, it is a test, or
+// one of the processes of a fuzz test.
 func TestMain(m *testing.M) {
-	if os.Getenv("SESSION_TEST") == "" {
+	args := os.Args[1:]
+	if os.Getenv("SESSION_TEST") == "" || len(args) > 0 && strings.HasPrefix(args[0], "-test.") {
 		os.Setenv("SESSION_TEST", "1")
 		os.Exit(m.Run())
 	}
-	args := os.Args[1:]
 	switch args[0] {
 	case "say":
 		fmt.Print(args[1])
@@ -408,6 +409,31 @@ func TestClientGoneEndsReads(t *testing.T) {
 			}
 		case <-time.After(20 * time.Second):
 			t.Fatal(run, "goes on")
+		}
+	}
+}
+
+// The end of a session and a request that deletes a directory can come together.
+func TestEndDuringClose(t *testing.T) {
+	for range 20 {
+		c := connect(t, self(t))
+		const all = 20
+		for id := range int64(all) {
+			c.ask(Request{ID: id + 1, Folder: true})
+			c.next()
+		}
+		go func() {
+			for id := range int64(all) {
+				fmt.Fprintf(c.in, "{\"id\":%d,\"close\":true}\n", id+1)
+			}
+		}()
+		c.next()
+		c.stop()
+		if err := <-c.done; err != nil {
+			t.Fatal(err)
+		}
+		if left, err := os.ReadDir(c.folder); err != nil || len(left) != 0 {
+			t.Fatalf("left: %v, %v", left, err)
 		}
 	}
 }

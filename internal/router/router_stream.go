@@ -34,9 +34,11 @@ func deadlineRefresh(idle time.Duration) time.Duration {
 // splice copies both ways until both directions finish or the stream is
 // idle for longer than idle. Data in one direction keeps the other open too: a
 // long download sends nothing back. EOF in one direction half-closes the other.
-func splice(a, b net.Conn, idle time.Duration) {
+// From then on, halfIdle is the limit, because the program at that end can be gone.
+func splice(a, b net.Conn, idle, halfIdle time.Duration) {
 	var wg sync.WaitGroup
-	refresh := deadlineRefresh(idle)
+	var mu sync.Mutex // for idle, with the deadlines that come from it
+	refresh := deadlineRefresh(min(idle, halfIdle))
 	wg.Add(2)
 	cp := func(dst, src net.Conn) {
 		defer wg.Done()
@@ -47,14 +49,18 @@ func splice(a, b net.Conn, idle time.Duration) {
 		for {
 			now := time.Now()
 			if lastRead.IsZero() || now.Sub(lastRead) >= refresh {
+				mu.Lock()
 				src.SetReadDeadline(now.Add(idle))
+				mu.Unlock()
 				lastRead = now
 			}
 			n, err := src.Read(buf)
 			if n > 0 {
 				now = time.Now()
 				if lastWrite.IsZero() || now.Sub(lastWrite) >= refresh {
+					mu.Lock()
 					dst.SetDeadline(now.Add(idle))
+					mu.Unlock()
 					lastWrite = now
 				}
 				if _, werr := dst.Write(buf[:n]); werr != nil {
@@ -66,6 +72,10 @@ func splice(a, b net.Conn, idle time.Duration) {
 			if err != nil {
 				if err == io.EOF {
 					if cw, ok := dst.(closeWriter); ok {
+						mu.Lock()
+						idle = halfIdle
+						dst.SetReadDeadline(time.Now().Add(idle))
+						mu.Unlock()
 						cw.CloseWrite()
 						return
 					}

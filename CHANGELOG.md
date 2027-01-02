@@ -73,6 +73,26 @@
   contain the guest agent of this version, so older images must be built again. [Run commands and
   copy files](docs/running-vms.md#run-commands-and-copy-files) describes the options.
 
+- VMs without systemd, such as Workbench, now have the correct hostname. Previously, no program in
+  these VMs set the hostname, so the prompt of a shell displayed `(none)`. The image must be built
+  again to get this correction.
+
+- `scuro ssh -instance` now refuses an empty ID, like the other commands with this option. The
+  option limits a login to one start of a VM. Previously, `scuro ssh` ignored an empty ID, for
+  example from an unset variable in a script, and logged in even if the VM had been restarted.
+
+- Two builds of the same image with the isolated builder now produce identical images. Previously,
+  each image contained the random name of its temporary builder VM in `/etc/hostname`, so two builds
+  could not be compared.
+
+- `scuro gpu take` now works after an update of the NVIDIA driver on the host. Previously, it failed
+  until the next reboot and reported that a program was using the card, even if none was. An update
+  can also remove the driver that the host needs when the card is returned to it. In this case,
+  `scuro gpu take` now stops with an error before it closes the desktop.
+
+- Scuro can now be uninstalled after `scuro gpu take` failed. Previously, the uninstaller stopped
+  and asked for `scuro gpu give`, which did not help because the host already had the card.
+
 - `scuro exec -check -json` now reports the reason as JSON if a VM cannot run commands. Previously,
   it printed JSON only if the VM was ready. In addition, `scuro exec -instance ID` runs a command
   only if the VM still has this instance ID. This prevents a script from running a command in a VM
@@ -103,6 +123,10 @@
   Previously, this interrupted long downloads from sites with full access, port forwards,
   connections between VMs, `scuro exec` and `scuro cp`. A connection that was opened by a VM is
   still closed after ten minutes without any data.
+
+- `scuro exec`, `scuro try`, `scuro ssh` and port forwards from the host now remain open for up to
+  24 hours without data. Previously, Scuro closed them after ten minutes. This also stopped an image
+  build in the isolated builder if one of its steps printed nothing for ten minutes.
 
 - Scuro now identifies files that were written by a newer version. An older version can encounter
   such files after a downgrade. Previously, it reported them as damaged and, for a secret or a saved

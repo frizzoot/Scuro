@@ -220,8 +220,9 @@ release() {
     exit 1
   fi
   if command -v nvidia-smi >/dev/null 2>&1; then
-    users=$(nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null || true)
-    if [ -n "$users" ]; then
+    # nvidia-smi prints its errors here too. It fails after an update of the driver
+    # packages, until the host loads the new driver. Then only the unload below tells.
+    if users=$(nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader 2>/dev/null) && [ -n "$users" ]; then
       echo "processes are using the GPU:" >&2; echo "$users" >&2; exit 1
     fi
   fi
@@ -291,6 +292,12 @@ reserve() {
 
 take() {
   need_root
+  # This unloads the host driver, and give has to load it again. An update of the
+  # packages can leave the running kernel without one.
+  if [ -z "$(shares_driver)" ] && lsmod | grep -q "^nvidia " && ! modinfo nvidia >/dev/null 2>&1; then
+    echo "the NVIDIA driver of the running kernel is not installed any more, so the host could not use $GPU again. Reboot the host first" >&2
+    exit 1
+  fi
   had_display=$(connected)
   # With a second card, the desktop may be running on that one: stop it only if
   # this card has a monitor on it.

@@ -487,11 +487,11 @@ func ParseQEMU(args []string) (*Source, error) {
 		if v == "" {
 			return 0, nil
 		}
-		n, err := strconv.Atoi(v)
+		n, err := strconv.ParseInt(v, 10, 32) // as large as in QEMU
 		if err != nil || n < 0 {
 			return 0, fmt.Errorf("bootindex %q is not a number", v)
 		}
-		return n + 1, nil // QEMU counts from 0, Disk.Boot from 1
+		return int(n) + 1, nil // QEMU counts from 0, Disk.Boot from 1
 	}
 	var pflash int
 	next := func(i *int, opt string) (string, error) {

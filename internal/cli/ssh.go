@@ -75,7 +75,7 @@ func parseSSH(args []string, stderr io.Writer) (sshArgs, error) {
 		}
 	}
 	bad := a.port < 0 || a.port > 65535 || modes > 1 || (a.remove && !a.setup) ||
-		(a.instance != "" && (!validInstance(a.instance) || a.config || a.setup || a.forget || a.pinned))
+		(flagGiven(fs, "instance") && (!validInstance(a.instance) || a.config || a.setup || a.forget || a.pinned))
 	switch {
 	case a.remove:
 		bad = bad || fs.NArg() != 0 || a.port != 0 || a.user != "" || a.key != "" || a.noPin

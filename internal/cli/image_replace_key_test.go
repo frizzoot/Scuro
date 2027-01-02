@@ -280,3 +280,16 @@ func TestReplaceKeyRefusesTheReleaseKey(t *testing.T) {
 		t.Error("something changed")
 	}
 }
+
+// A crash of the host can leave the same build in two directories.
+func TestKeyUseNamesABuildOnce(t *testing.T) {
+	var out strings.Builder
+	writeKeyUse(&out, "id", helper.KeyUse{Items: []helper.SignedItem{
+		{Kind: helper.SignedBuild, Name: "debian", Release: 10, Dir: "one"},
+		{Kind: helper.SignedBuild, Name: "debian", Release: 10, Dir: "two"},
+		{Kind: helper.SignedBuild, Name: "debian", Release: 9, Dir: "three"},
+	}})
+	if !strings.Contains(out.String(), "debian release 10, debian release 9\n") {
+		t.Fatal(out.String())
+	}
+}

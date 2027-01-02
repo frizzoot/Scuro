@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"scuro/internal/chansec"
 	"scuro/internal/proto"
 	"scuro/internal/systemlist"
 	"scuro/internal/workload"
@@ -481,6 +482,26 @@ func allowDevices(root string) error {
 		return fmt.Errorf("system: remount %s for the install: %w", root, err)
 	}
 	return nil
+}
+
+// SetHostName gives the kernel the name of this VM. Until something sets it, a
+// shell shows "(none)". SwitchRoot sets it again to what the system of a machine
+// says. peer is nil without end-to-end encryption.
+func SetHostName(peer *chansec.Peer) {
+	if err := syscall.Sethostname([]byte(hostName(peer, HostLogin))); err != nil {
+		Logf("WARNING: could not set the host name: %v", err)
+	}
+}
+
+// hostName returns the name that the host gave this VM, or a common one.
+func hostName(peer *chansec.Peer, login *proto.Login) string {
+	switch {
+	case login != nil:
+		return login.Hostname
+	case peer != nil:
+		return peer.Name
+	}
+	return "localhost"
 }
 
 // SwitchRoot makes the vault the root of the machine. The pseudo-filesystems

@@ -296,6 +296,9 @@ func sendExecInput(conn net.Conn, stdin io.Reader) {
 	}
 }
 
+// errExitLost is the end of a session without the exit status of its command.
+var errExitLost = errors.New("the connection closed before Scuro received the exit status. The command may have finished. Check its effects before running it again")
+
 // readExecSession copies the output of the command until it ends.
 func readExecSession(conn net.Conn, stdout, stderr io.Writer, timeout time.Duration) (code int32, timedOut bool, err error) {
 	var mu sync.Mutex
@@ -319,7 +322,7 @@ func readExecSession(conn net.Conn, stdout, stderr io.Writer, timeout time.Durat
 			if to {
 				return 0, true, nil
 			}
-			return 0, false, errors.New("the connection closed before Scuro received the exit status. The command may have finished. Check its effects before running it again")
+			return 0, false, errExitLost
 		}
 		switch ch {
 		case proto.ExecStdout, proto.ExecStderr:
@@ -460,6 +463,9 @@ func waitExecSize(name, expected string, wait time.Duration, size *proto.ExecSiz
 	delay := 50 * time.Millisecond
 	for time.Until(deadline) > 0 {
 		resp, err := daemon.CallTimeout(app.DaemonSocket, req, time.Until(deadline))
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			break // the wait ended during this probe
+		}
 		if err != nil {
 			return fail(execWaitTimeout, err)
 		}

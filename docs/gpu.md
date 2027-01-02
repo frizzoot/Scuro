@@ -311,6 +311,7 @@ Limits:
 |---|---|---|
 | `a desktop session is running` | `take` does not take the card while a desktop session runs | Stop it (`sudo systemctl stop display-manager`) and try again |
 | `could not unload nvidia_uvm` | A process still has `/dev/nvidia*` open | Run `sudo fuser -v /dev/nvidia*` to identify the process. Stop that process. |
+| `driver of the running kernel is not installed any more` | An update removed the driver that `give` needs for the host | Reboot the host |
 | `in use by the host nvidia driver` | `scuro start` before `scuro gpu take` | Run `scuro gpu take` |
 | `in use by NAME` after the VM stopped | The root helper could not release the card and keeps it locked | Read `sudo journalctl -u scuro-helper -n 40 --no-pager` and follow the [cleanup recovery](#memory-wipe) procedure |
 | Empty console, VM keeps running | The kernel of the guest did not start | Read the journal of `scuro-helper`: `sudo journalctl -u scuro-helper -n 40 --no-pager` |

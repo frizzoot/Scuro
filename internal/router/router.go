@@ -173,8 +173,13 @@ type Router struct {
 	RequestTimeout time.Duration // time for the guest to send its request
 	DialTimeout    time.Duration // resolve + connect
 	IdleTimeout    time.Duration // close a spliced stream idle this long
-	MaxOpenPerVM   int           // concurrent streams per VM
-	MaxPerPeer     int           // concurrent streams a paired host may hold open here
+	// HostIdleTimeout is IdleTimeout for what the owner of a VM opened on this host:
+	// a command, a terminal, SSH or another forward. A build can print nothing for a
+	// long time, and nobody may type in an open shell for hours. The end of the VM or
+	// of the program on this host closes such a stream.
+	HostIdleTimeout time.Duration
+	MaxOpenPerVM    int // concurrent streams per VM
+	MaxPerPeer      int // concurrent streams a paired host may hold open here
 
 	peerMu   sync.Mutex
 	peerOpen map[string]int       // open inbound streams per paired host
@@ -187,6 +192,7 @@ const (
 	DefaultResponseHeaderTimeout = time.Minute
 	DefaultDialTimeout           = 10 * time.Second
 	DefaultIdleTimeout           = 10 * time.Minute
+	DefaultHostIdleTimeout       = 24 * time.Hour
 	DefaultMaxOpenPerVM          = 256
 	DefaultMaxPerPeer            = 64
 )
@@ -195,16 +201,17 @@ const (
 // guarded TCP dialer.
 func New(vms Registry, log *slog.Logger) *Router {
 	return &Router{
-		VMs:            vms,
-		Resolver:       &net.Resolver{PreferGo: true},
-		DialTCP:        guardedDial,
-		DialHost:       guardedHostDial,
-		Log:            log,
-		RequestTimeout: DefaultRequestTimeout,
-		DialTimeout:    DefaultDialTimeout,
-		IdleTimeout:    DefaultIdleTimeout,
-		MaxOpenPerVM:   DefaultMaxOpenPerVM,
-		MaxPerPeer:     DefaultMaxPerPeer,
+		VMs:             vms,
+		Resolver:        &net.Resolver{PreferGo: true},
+		DialTCP:         guardedDial,
+		DialHost:        guardedHostDial,
+		Log:             log,
+		RequestTimeout:  DefaultRequestTimeout,
+		DialTimeout:     DefaultDialTimeout,
+		IdleTimeout:     DefaultIdleTimeout,
+		HostIdleTimeout: DefaultHostIdleTimeout,
+		MaxOpenPerVM:    DefaultMaxOpenPerVM,
+		MaxPerPeer:      DefaultMaxPerPeer,
 	}
 }
 
@@ -599,7 +606,7 @@ func (r *Router) handleContext(parent context.Context, c net.Conn, vm *VM) {
 		r.inspect(c, out, vm, st)
 		return
 	}
-	splice(c, out, r.IdleTimeout)
+	splice(c, out, r.IdleTimeout, r.IdleTimeout)
 }
 
 // crossKey carries a crossHolder in the context of a connect, so that connect
@@ -761,7 +768,7 @@ func (r *Router) ServeHostInstance(c net.Conn, name, expected string, port int, 
 	if reply(code) != nil || probe {
 		return
 	}
-	splice(c, out, r.IdleTimeout)
+	splice(c, out, r.HostIdleTimeout, r.IdleTimeout)
 }
 
 func (r *Router) dialFromHostTarget(parent context.Context, target *VM, port int, probe bool) (string, net.Conn, *VM) {
@@ -1016,5 +1023,5 @@ func (r *Router) ServePeerStream(c net.Conn, peerName, fromVM, name string, port
 	if reply(proto.CodeOK, mine) != nil {
 		return
 	}
-	splice(c, out, r.IdleTimeout)
+	splice(c, out, r.IdleTimeout, r.IdleTimeout)
 }

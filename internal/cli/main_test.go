@@ -162,7 +162,7 @@ func TestParseSSHModes(t *testing.T) {
 			t.Errorf("%v: %v", ok, err)
 		}
 	}
-	for _, bad := range [][]string{{"-check", "a", "b"}, {"-setup", "a"}, {"-stdio"}, {"-check", "-setup"}, {"-stdio", "-l"}, {"-user", "x", "-check"}} {
+	for _, bad := range [][]string{{"-check", "a", "b"}, {"-setup", "a"}, {"-stdio"}, {"-check", "-setup"}, {"-stdio", "-l"}, {"-user", "x", "-check"}, {"-instance", "", "a"}} {
 		if _, err := parseSSH(bad, io.Discard); err == nil {
 			t.Errorf("%v must fail", bad)
 		}

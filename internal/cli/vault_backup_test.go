@@ -285,3 +285,19 @@ func TestVaultBackupCanceledLeavesNoFile(t *testing.T) {
 		t.Fatal("a canceled backup left a file")
 	}
 }
+
+// After a restore, the command for the vault upgrade names a policy file only
+// if no saved VM has the policy.
+func TestVaultUpgradeCommand(t *testing.T) {
+	scriptedDaemonLists(t, func(helperipc.Request) helperipc.Response {
+		return helperipc.Response{VMs: []helperipc.VMInfo{{Name: "db"}}}
+	}, true)
+	for name, want := range map[string]string{
+		"db":  "scuro vault upgrade db",
+		"web": "scuro vault upgrade -policy FILE web",
+	} {
+		if got := vaultUpgradeCommand(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}

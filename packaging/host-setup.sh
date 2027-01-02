@@ -83,6 +83,14 @@ check_admission() {
   fi
 }
 
+# host_has_card CARD: does a driver of the host use this card, or is it gone from
+# the host? SCURO_PCI_DIR lets a test stand in for /sys/bus/pci/devices.
+host_has_card() {
+  dev=${SCURO_PCI_DIR:-/sys/bus/pci/devices}/$1
+  [ -e "$dev" ] || return 0
+  driver=$(readlink "$dev/driver") && [ "${driver##*/}" != vfio-pci ]
+}
+
 # check_gpu_idle UNIT_DIR: give the operator the commands to release GPU
 # handoffs and boot reservations before removing the files that manage them.
 check_gpu_idle() (
@@ -94,9 +102,17 @@ check_gpu_idle() (
     }
   fi
   blocked=0
-  for unit in $(printf '%s\n' "$units" | awk '$1 ~ /^scuro-gpu@.*\.service$/ && $3 != "inactive" {print $1}'); do
+  for unit in $(printf '%s\n' "$units" | awk '$1 ~ /^scuro-gpu@.*\.service$/ && $3 != "inactive" && $3 != "failed" {print $1}'); do
     card=${unit#*@}; card=${card%.service}
     echo "GPU $card is with Scuro. Give it back: sudo scuro gpu give $card" >&2
+    blocked=1
+  done
+  # A hand-over that fails leaves the card with the host. A return that fails may not,
+  # and scuro gpu give cannot return a card that it does not know as handed over.
+  for unit in $(printf '%s\n' "$units" | awk '$1 ~ /^scuro-gpu@.*\.service$/ && $3 == "failed" {print $1}'); do
+    card=${unit#*@}; card=${card%.service}
+    host_has_card "$card" && continue
+    echo "The return of GPU $card to the host failed. Repeat it: sudo scuro gpu take $card, then sudo scuro gpu give $card" >&2
     blocked=1
   done
   for unit in $(printf '%s\n' "$units" | awk '$1 ~ /^scuro-gpu-reserve@.*\.service$/ && $3 != "inactive" {print $1}'); do

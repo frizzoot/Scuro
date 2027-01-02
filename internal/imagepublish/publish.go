@@ -179,8 +179,7 @@ func (p Publisher) Publish(input io.Reader) (committed bool, err error) {
 	if err := copyBundle(input, dir); err != nil {
 		return false, err
 	}
-	release, err := p.Validate(stage, p.Name)
-	if err != nil { // no need to wait for the lock
+	if _, err := p.Validate(stage, p.Name); err != nil { // no need to wait for the lock
 		return false, fmt.Errorf("staged image: %w", err)
 	}
 	if err := syncDir(dir); err != nil {
@@ -197,7 +196,8 @@ func (p Publisher) Publish(input io.Reader) (committed bool, err error) {
 	}
 	defer signers.Close()
 	// The copy can take long. A key that was removed meanwhile counts no more.
-	if release, err = p.Validate(stage, p.Name); err != nil {
+	release, err := p.Validate(stage, p.Name)
+	if err != nil {
 		return false, fmt.Errorf("staged image: %w", err)
 	}
 	min, err := p.Minimum()

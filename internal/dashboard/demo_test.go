@@ -64,12 +64,6 @@ var demoTour = []struct {
 // reachable stops at it rather than growing the website without end.
 const demoLimit = 420
 
-// demoState is one demo session: the model and the key path that made it.
-type demoState struct {
-	m    *dashModel
-	path []string
-}
-
 type demoHost struct {
 	t   *testing.T
 	vms []demoVM

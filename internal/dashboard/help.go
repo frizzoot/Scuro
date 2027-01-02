@@ -810,34 +810,6 @@ func cutEntry(entry string) (key, label string) {
 	return key, label
 }
 
-// keySegs draws the key line: each key bold and light, its action in the
-// normal colour, so the keys can be found at a glance. Entries are separated
-// by two spaces (cutEntry). Actions that delete
-// or turn something off are red.
-func (m *dashModel) keySegs(line string) []seg {
-	segs := []seg{{" ", ""}}
-	for i, e := range strings.Split(line, "  ") {
-		if e == "" {
-			continue
-		}
-		if i > 0 {
-			segs = append(segs, seg{"  ", ""})
-		}
-		key, label := cutEntry(e)
-		if label == "" || strings.HasSuffix(key, ":") || key == "Any" {
-			// "Any key: Back" style entries have no separate key.
-			segs = append(segs, seg{e, ""})
-			continue
-		}
-		style := ""
-		if dangerLabel(label) {
-			style = term.AnsiRed
-		}
-		segs = append(segs, seg{key, term.AnsiBold + term.AnsiBrightCyan}, seg{" " + label, style})
-	}
-	return segs
-}
-
 // dangerWords start the label of every action that cannot be undone or that
 // takes something away. The help table and the key line draw such a label in
 // red. Actions and menu entries also carry their own flag (confirmDanger,
