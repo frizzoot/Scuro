@@ -28,6 +28,7 @@ var capabilities = []string{
 	"logs.follow",         // scuro logs -f
 	"net.activity",        // scuro net activity
 	"policy.allow.read",   // scuro policy apply -allow-read
+	"remote.session",      // scuro session -json
 	"upgrade.portable",    // scuro upgrade -image and -update-packages
 	"vault.backup.json",   // scuro vault backup -json and -id
 	"watch.json",          // scuro watch -json, and scuro logs with -instance

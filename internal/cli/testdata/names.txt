@@ -482,6 +482,11 @@ scuro secret set -file
 scuro secret set -if-revision
 scuro secret set -json
 scuro secret set -type
+scuro session
+scuro session -bytes
+scuro session -json
+scuro session -pack
+scuro session -unpack
 scuro ssh
 scuro ssh -check
 scuro ssh -config

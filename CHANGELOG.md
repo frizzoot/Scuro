@@ -16,6 +16,11 @@
   run several commands repeatedly to collect this data. [VM status for other
   programs](docs/running-vms.md#vm-status-for-other-programs) describes the format.
 
+- `scuro session -json` lets another program run many `scuro` commands over one connection. Scuro
+  Desktop uses it to manage a remote host with a single SSH login, instead of a login for each
+  command. [Many commands over one connection](docs/cli.md#many-commands-over-one-connection)
+  describes the format.
+
 - The dashboard has a new page, Live View (key `w`), which displays one running VM and updates
   automatically. It shows the CPU, memory and disk use of the VM, its allowed and blocked
   connections, the remaining part of its data limit, and its console log. A blocked site can be

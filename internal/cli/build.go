@@ -15,6 +15,7 @@ import (
 	"scuro/internal/gpu"
 	"scuro/internal/imagebuild"
 	"scuro/internal/policy"
+	"scuro/internal/session"
 	"scuro/internal/term"
 )
 
@@ -262,6 +263,9 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			*name, set["name"] = positional[0], true
 		}
 	}
+	if !*dryRun {
+		defer session.Done(keptFiles(), path)
+	}
 	// load reads the spec file, if there is one. Flags override it.
 	load := func() error {
 		if path != "" {
@@ -491,7 +495,9 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		fs: fs, args: originalArgs, spec: spec, kernel: otherKernel, unpinned: b.Unpinned, plan: plan,
 		shipped: shippedPolicy(root, path, spec) != "", changed: changed,
 	}
-	if changed && spec.System != nil {
+	if session.IsKept(keptFiles(), path) {
+		// The file is gone after this build.
+	} else if changed && spec.System != nil {
 		// These settings have no flags.
 		fmt.Fprintf(stdout, "\nTo repeat it without questions, save these answers with -save. Then build the image by its name.\n\n")
 	} else {

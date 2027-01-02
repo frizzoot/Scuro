@@ -35,6 +35,7 @@ The commands follow the screens of the dashboard, in the same order as `scuro he
 | Other | Terminal dashboard | `dashboard` | [Dashboard](dashboard.md) |
 | Other | AI agents | `mcp` | [AI agents](agents.md) |
 | Other | Programs that show a VM | `watch` | [Running VMs](running-vms.md#vm-status-for-other-programs) |
+| Other | Programs that manage this host | `session` | [Many commands over one connection](#many-commands-over-one-connection) |
 | Other | Release downloads | `release verify`, `sign` (maintainers) | [Verify a release](release.md) |
 | Other | This program | `daemon`, `version`, `completion`, `help`, `uninstall` | [Getting started](getting-started.md) |
 
@@ -166,6 +167,7 @@ Lists and checks take `-json` (or `--json`):
 | `scuro disk ls -json` | `disks`, each with `id` for `scuro disk rm -id`. |
 | `scuro net activity -json NAME` | `name`, `supported`, `instance` (this start of the VM), `epoch`, `seq`, `since`, `dropped` (rows removed because a list was full), `vm_events` (`too_many_streams`, `rate_limited`, `malformed`) and `entries`, newest first, each with `host` (empty for an invalid name), `port`, `kind`, `code`, `count`, `first_seen`, `last_seen`, `last_seq` and `can_allow_read` (`scuro policy apply -allow-read` can add a rule for it now). [The codes](running-vms.md#check-which-sites-a-vm-uses). When the running service is older than this command, `supported` is false, the other fields are missing and the exit status is 1. |
 | `scuro watch -json NAME` | One object in each line, each with `schema_version`, until the VM stops. [The records](running-vms.md#vm-status-for-other-programs). |
+| `scuro session -json` | One object in each line, each with `schema_version`, until standard input closes. [Many commands over one connection](#many-commands-over-one-connection). |
 | `scuro forward ls -json` | `forwards`. `listen` and `key_file` are `-` when systemd did not say how the forward was started. A warning gives the reason. |
 | `scuro forward check -json NAME PORT` | `name`, `port`, `code`. Reports `ok`, `denied`, `connect_failed` (guest transport), `service_unavailable` (guest socket), `unconfirmed` (guest did not report a result), or `rate_limited`. Exit status 0 on `ok` and 1 on other outcomes. |
 | `scuro firewall ls -json` | `host_ports`, `internal_ranges`. |
@@ -240,6 +242,53 @@ These exit statuses apply unless the command specifies other values.
 | 1 | Failed. The message on standard error gives the reason |
 | 2 | Wrong usage: unknown command, flag or argument count |
 | 3 | `scuro upgrade -check` only: a component is out of date |
+
+### Many commands over one connection
+
+A program that manages a host over SSH often needs many `scuro` commands at the same time, and a separate login for each
+command takes time. `scuro session -json` runs all commands over one connection. No shell interprets their arguments.
+Each command runs as a separate `scuro` process with the rights of the account, so a session gives the account no
+additional rights.
+
+The program writes one JSON object in each line. `id` is a number that the program chooses. It can use the same number
+again after the `end` record.
+
+| Request | Meaning |
+|---|---|
+| `{"id":1,"run":["ps","-json"]}` | Run `scuro ps -json`. The command has an empty standard input |
+| `{"id":2,"run":["watch","-json","-stdin-cancel","@web"],"input":true}` | Keep the standard input of the command open until `close` |
+| `{"id":3,"run":["stop","-json","@web"],"keep":true}` | Let the command finish when the connection ends. Use it for a command that changes something |
+| `{"id":2,"close":true}` | Close the standard input of the command |
+| `{"id":1,"kill":true}` | End the command at once |
+| `{"id":4,"file":{"name":"policy.json","data":"e30K"}}` | Make a file for a later command. `data` is base64. Only the account can read the file, and `close` deletes it |
+| `{"id":4,"file":{"name":"spec.json","data":"e30K"},"keep":true}` | Make a file for a `scuro build -spec` that runs outside this session, such as in a terminal. The file stays when the connection ends. The build deletes it when it finishes, and `close` deletes it earlier |
+| `{"id":5,"folder":true}` | Make an empty directory for a copy. Only the account can use the directory, and `close` deletes it |
+
+Scuro answers with one JSON object in each line.
+
+| `record` | Meaning |
+|---|---|
+| `ready` | The first record, with the `user` and the `uid` of the account |
+| `output` | A part of the output of the command `id`, in `stdout` or `stderr`. The text is in base64 |
+| `stored` | The file or the directory `id` was made. `path` is its path on this host |
+| `end` | The command `id` ended. `exit` is its exit status, or -1 after a signal. Without `exit`, a file or a directory was deleted, or the request had no effect and `error` says why |
+
+A login script can print text before the first record. Ignore each line before `ready`. At most 32 commands run at the
+same time. At most 32 files and directories exist at the same time, and 32 files with `keep` can wait for their builds.
+After a day, Scuro deletes a file that no build used. A request has at most 2 MiB. A request that is not valid ends the
+session with exit status 2.
+
+When standard input closes, the session closes the standard input of each command, and sends `SIGTERM` to the commands
+without `keep` and without an open input. After 15 seconds, it ends all commands without `keep`. When the last command has
+ended, it deletes its files and directories, except the files with `keep`. An update of Scuro does not end an open
+session. The next command in the session then uses the new version.
+
+To copy files between the other computer and a VM, the program first copies them to a directory on this host. It uses a
+separate connection for this, so that a large copy does not delay the session. `scuro session -unpack DIR` reads a tar
+archive from standard input and makes its files and directories in DIR. It replaces nothing and refuses links. With
+`-bytes N`, it fails if the disk has no space for N bytes, or if the files are larger than that. It always leaves 1 GiB
+of the disk free. `scuro cp` then copies the files from the directory to the VM. For the other direction,
+`scuro session -pack DIR` writes such an archive to standard output.
 
 ## Environment
 

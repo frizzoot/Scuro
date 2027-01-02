@@ -547,6 +547,7 @@ func (x *examples) lists(t *testing.T) {
 	x.run(t, "image-prune-dry-run", 0, "image", "prune", "-dry-run", "-json")
 	x.attest(t)
 	x.execChecks(t)
+	x.session(t)
 	x.watch(t)
 
 	was := listForwards
@@ -613,6 +614,55 @@ func (x *examples) watch(t *testing.T) {
 	x.run(t, "watch", 0, "watch", "-json", "-instance", webInstance, "@web")
 	x.answers(t, map[string]helperipc.Response{helperipc.OpWatch: {Error: "web is not running. Only a running VM has a status stream"}})
 	x.run(t, "watch-stopped", 1, "watch", "-json", "@web")
+}
+
+// session runs a command that prints, makes a file and asks for a command that a
+// session does not start.
+func (x *examples) session(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "scuro")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\necho '{\"schema_version\":1,\"vms\":[]}'\necho 'Warning: An example' >&2\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	defer func(old func() (string, error)) { sessionProgram = old }(sessionProgram)
+	sessionProgram = func() (string, error) { return program, nil }
+	args := []string{"session", "-json"}
+	x.compare(t, "session", 0, args, func(stdout, stderr io.Writer) int {
+		in, requests := io.Pipe()
+		out := &untilEnd{ended: make(chan bool, 3)}
+		go func() {
+			io.WriteString(requests, `{"id":1,"run":["ps","-json"]}`+"\n")
+			<-out.ended
+			io.WriteString(requests, `{"id":2,"file":{"name":"policy.json","data":"e30K"}}`+"\n")
+			io.WriteString(requests, `{"id":2,"close":true}`+"\n")
+			<-out.ended
+			io.WriteString(requests, `{"id":3,"run":["session","-json"]}`+"\n")
+			<-out.ended
+			requests.Close()
+		}()
+		status := sessionCmd(args[1:], in, out, stderr)
+		account := regexp.MustCompile(`"user":"[^"]*","uid":\d+`)
+		// The two parts of the output arrive in any order.
+		text := regexp.MustCompile(`"path":"[^"]*"`).ReplaceAllString(out.String(), `"path":"/run/user/1000/scuro-session-1/2/policy.json"`)
+		lines := strings.SplitAfter(account.ReplaceAllString(text, `"user":"user","uid":1000`), "\n")
+		if len(lines) > 2 && strings.Contains(lines[1], "stderr") {
+			lines[1], lines[2] = lines[2], lines[1]
+		}
+		io.WriteString(stdout, strings.Join(lines, ""))
+		return status
+	})
+}
+
+// untilEnd reports each end record. A record is one Write.
+type untilEnd struct {
+	bytes.Buffer
+	ended chan bool
+}
+
+func (w *untilEnd) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte(`"record":"end"`)) {
+		defer func() { w.ended <- true }()
+	}
+	return w.Buffer.Write(b)
 }
 
 // execChecks ask for a shell: one that works, and a guest agent from before alpha 5.

@@ -28,7 +28,7 @@
     {"name": "channels", "title": "Secure channels", "group": "Security and trust", "about": "Secure links and end-to-end encryption"},
     {"name": "hardening", "title": "Hardening", "group": "Security and trust", "about": "The guest, QEMU and host services"},
     {"name": "supply-chain", "title": "Supply chain", "group": "Security and trust", "about": "What is inside Scuro and how to check it", "keywords": ["SBOM", "CycloneDX"]},
-    {"name": "cli", "title": "Command reference", "group": "Reference", "about": "Commands by screen, shell completion, JSON and exit codes", "commands": ["completion", "help", "version", "daemon"]},
+    {"name": "cli", "title": "Command reference", "group": "Reference", "about": "Commands by screen, shell completion, JSON and exit codes", "commands": ["completion", "help", "version", "daemon", "session"]},
     {"name": "dashboard", "title": "Dashboard", "group": "Reference", "about": "Mouse and keyboard controls, plus a guide to each screen", "commands": ["dashboard"]},
     {"name": "compatibility", "title": "Compatibility and support", "group": "Reference", "about": "What stays the same in later versions, and what is supported", "keywords": ["stable", "beta", "deprecated", "experimental", "older version", "newer version", "support level"]},
     {"name": "glossary", "title": "Terms", "group": "Reference", "about": "The terms used in Scuro and its guides"},

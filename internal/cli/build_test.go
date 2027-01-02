@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -150,6 +151,46 @@ func TestBuildManagedSpecAllowsExplicitCustomEnvironment(t *testing.T) {
 	var out, errb bytes.Buffer
 	if rc := buildCmd([]string{"-root", root, "-y", "-dry-run", "-spec", path}, strings.NewReader(""), &out, &errb); rc != 0 {
 		t.Fatalf("explicit custom environment did not override shipped managed default: %d %s", rc, &errb)
+	}
+}
+
+// A file that a session left for this build goes away with it, and no other one does.
+func TestBuildDeletesKeptSpec(t *testing.T) {
+	root, kernel := srcTree(t)
+	t.Setenv("SCURO_KERNEL", kernel)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	kept, own := filepath.Join(keptFiles(), "file-1", "spec.json"), filepath.Join(t.TempDir(), "spec.json")
+	for _, path := range []string{kept, own} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(`{"name":"demo","kernel":"cpu"}`), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build := func(args ...string) string {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if rc := buildCmd(append([]string{"-root", root, "-y"}, args...), strings.NewReader(""), &out, &errb); (rc == 0) != slices.Contains(args, "-dry-run") {
+			t.Fatalf("%v: %d %s %s", args, rc, &out, &errb)
+		}
+		return out.String()
+	}
+	// The review comes before the build. No later build can have the file.
+	if out := build("-dry-run", "-spec", kept); strings.Contains(out, "To repeat it") {
+		t.Error(out)
+	}
+	if out := build("-dry-run", "-spec", own); !strings.Contains(out, "To repeat it") {
+		t.Error(out)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Error(err)
+	}
+	for _, path := range []string{kept, own} {
+		build("-spec", path, "-name", "Not valid")
+	}
+	if _, err := os.Stat(filepath.Dir(kept)); !os.IsNotExist(err) {
+		t.Error("the file is still there", err)
+	}
+	if _, err := os.Stat(own); err != nil {
+		t.Error(err)
 	}
 }
 
