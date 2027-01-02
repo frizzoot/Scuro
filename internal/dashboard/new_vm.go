@@ -72,7 +72,7 @@ type nvForm struct {
 	keysAt            time.Time    // when hasKeys was read
 	hasKeys           bool         // ~/.ssh offered a login key at keysAt
 	open              map[int]bool // the groups opened with Enter
-	act               int          // the selected action of the action line
+	act               rune         // the key of the selected action, or 0: the first one
 	actX              [][2]int     // the columns of each action, as last drawn
 	lines             []int        // the item on each line of the form, -1 for none, as last drawn
 	scan              bool         // read the policy files once the images are read
@@ -103,6 +103,13 @@ func (m *dashModel) nvKeepsVault() bool { return m.nv.reuseVault && m.nv.vaultMi
 
 // nvVaultKeys is the note for such a VM on a host without a key.
 const nvVaultKeys = "No SSH key in ~/.ssh. SSH works only with a key that the vault accepts"
+
+// nvVaultLogin reports whether nvVaultKeys applies: the login over SSH
+// probably fails, although the VM and its vault work.
+func (m *dashModel) nvVaultLogin() bool {
+	im, ok := m.nvImageInfo()
+	return ok && im.NeedsLogin && m.nvHostLogin() && m.nvKeepsVault() && !m.nvHasLoginKey()
+}
 
 // nvSourcesOnly is the Internet choice of the image's sources alone.
 const nvSourcesOnly = "image-sources"
@@ -832,7 +839,7 @@ func (m *dashModel) nvValue(row int) (value, note, style string) {
 		return "Not Allowed", "The image installs from " + strings.Join(missing, ", ") + ". Enter allows it on port 443, read-only", term.AnsiYellow
 	case nvLogin:
 		if m.nvHostLogin() {
-			if hasImage && im.NeedsLogin && m.nvKeepsVault() && !m.nvHasLoginKey() {
+			if m.nvVaultLogin() {
 				return "On", nvVaultKeys, term.AnsiYellow
 			}
 			return "On", "Port 22 is open to this host", ""
@@ -999,6 +1006,12 @@ func (m *dashModel) newVMScreen(w, room int) []string {
 			}
 		}
 	}
+	if m.nvVaultLogin() {
+		// Here and not only in Access, which is closed at first.
+		for _, t := range wrapText(nvVaultKeys+". A failed SSH login does not mean that the vault is damaged.", w-2) {
+			add(m.fit([]seg{{"  " + t, term.AnsiYellow}}, w, false, ""), -1)
+		}
+	}
 	add("", -1)
 	add(m.nvActsLine(w), nvActions)
 	if why := m.nvConnectWhy(); why != "" && m.nvBlocker() == "" {
@@ -1083,7 +1096,7 @@ func (m *dashModel) newVMKey(k dashKey) *app.DashAction {
 			if k.code == keyRight {
 				step = 1
 			}
-			m.nv.act = min(max(m.nv.act+step, 0), len(m.nvActs())-1)
+			m.nvPickAct(m.nvActIndex() + step)
 		case nvIsGroup(m.nv.sel):
 			m.nvToggle(m.nv.sel, k.code == keyRight)
 		case k.code == keyLeft && nvGroupOf(m.nv.sel) >= 0:
@@ -1151,8 +1164,7 @@ func (m *dashModel) nvChange() *app.DashAction {
 		return nil
 	}
 	if f.sel == nvActions {
-		acts := m.nvActs()
-		return m.nvActKey(acts[min(max(f.act, 0), len(acts)-1)])
+		return m.nvActKey(m.nvActs()[m.nvActIndex()])
 	}
 	switch f.sel {
 	case nvLabel:
@@ -1744,11 +1756,15 @@ func (m *dashModel) nvSave(start, connect bool) *app.DashAction {
 	}
 	host, label := m.nvHost(), m.nv.label
 	shown := app.LabelAndHost(label, host)
+	inProject := ""
+	if m.nv.project != "" {
+		inProject = " in " + term.Clean(m.nv.projectName)
+	}
 	// Saved first, then in the project, then started: see runNewVM.
 	a := app.DashAction{Req: helperipc.Request{Op: opNewVM, Policy: string(data), Image: m.nv.image, Label: label, LoginKeys: keys},
-		Local: true, Project: m.nv.project, Busy: "saving " + shown, Done: "Saved " + shown + ", stopped"}
+		Local: true, Project: m.nv.project, Busy: "saving " + shown, Done: "Saved " + shown + ", stopped" + inProject}
 	if start {
-		a.Req.Op, a.Busy, a.Done = opNewVMStart, "starting "+shown, "Started "+shown
+		a.Req.Op, a.Busy, a.Done = opNewVMStart, "starting "+shown, "Started "+shown+inProject
 		a.Req.ReuseVault = m.nvKeepsVault()
 		a.Connect = connect
 		switch {
@@ -1762,9 +1778,6 @@ func (m *dashModel) nvSave(start, connect bool) *app.DashAction {
 		// Written once the VM is saved. A file that cannot be written is
 		// reported on its own.
 		a.Argv = []string{host + ".json", string(data), ""}
-	}
-	if m.nv.project != "" {
-		a.Done += " in " + term.Clean(m.nv.projectName)
 	}
 	m.mode = modeList
 	return m.start(&a)

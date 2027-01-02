@@ -106,12 +106,29 @@ func (m *dashModel) nvActs() []nvAct {
 	if m.nvConnectWhy() != "" {
 		return []nvAct{nvActStart, nvActSave}
 	}
-	if !m.nvLoginConfirmed() {
-		// A port other than 22 or 2222 may not be SSH: Connect stays
-		// available as a deliberate choice, but Start leads.
+	if !m.nvLoginConfirmed() || m.nvVaultLogin() {
+		// A port other than 22 or 2222 may not be SSH, and a restored vault
+		// may refuse every key of this host: Connect stays available as a
+		// deliberate choice, but Start leads.
 		return []nvAct{nvActStart, nvActConnect, nvActSave}
 	}
 	return []nvAct{nvActConnect, nvActStart, nvActSave}
+}
+
+// nvActIndex is the place of the selected action in nvActs. The selection
+// follows the action and not the place, because the order can change.
+func (m *dashModel) nvActIndex() int {
+	return max(slices.IndexFunc(m.nvActs(), func(a nvAct) bool { return a.key == m.nv.act }), 0)
+}
+
+// nvPickAct selects action i. The first action is the default one: it is
+// stored as 0, so that the form can still choose another default.
+func (m *dashModel) nvPickAct(i int) {
+	acts := m.nvActs()
+	m.nv.act = 0
+	if i = min(i, len(acts)-1); i > 0 {
+		m.nv.act = acts[i].key
+	}
 }
 
 // nvLoginConfirmed reports whether the new VM's policy opens a known SSH
@@ -334,6 +351,9 @@ func (m *dashModel) nvAccessSummary() (value, note, style string) {
 	if !others {
 		parts = append(parts, "No Other VM Connections")
 	}
+	if m.nvVaultLogin() {
+		style = term.AnsiYellow
+	}
 	if broad {
 		style = term.AnsiYellow
 		note = "Review the policy with v"
@@ -373,7 +393,7 @@ func (m *dashModel) nvNotes() []string {
 // line is selected, and records where each one is for the mouse.
 func (m *dashModel) nvActsLine(w int) string {
 	acts := m.nvActs()
-	m.nv.act = min(max(m.nv.act, 0), len(acts)-1)
+	selected := m.nvActIndex()
 	segs := []seg{{"  ", ""}}
 	m.nv.actX = m.nv.actX[:0]
 	x := 2
@@ -389,7 +409,7 @@ func (m *dashModel) nvActsLine(w int) string {
 		}
 		style := term.AnsiBold
 		switch {
-		case m.nv.sel == nvActions && i == m.nv.act:
+		case m.nv.sel == nvActions && i == selected:
 			style = stRev
 		case !ready, a.start && shortage:
 			style = term.AnsiDim
@@ -419,10 +439,11 @@ func (m *dashModel) nvClickAction(x int) *app.DashAction {
 		if x < r[0] || x >= r[1] {
 			continue
 		}
-		if m.nv.sel == nvActions && m.nv.act == i {
+		if m.nv.sel == nvActions && m.nvActIndex() == i {
 			return m.key(dashKey{code: keyEnter})
 		}
-		m.nv.sel, m.nv.act = nvActions, i
+		m.nv.sel = nvActions
+		m.nvPickAct(i)
 		return nil
 	}
 	m.nv.sel = nvActions

@@ -168,10 +168,15 @@ func (m *dashModel) pageKeys() []hk {
 			return []hk{k(0, "↑↓ Scroll"), k(1, "PgUp/PgDn Page"), k(0, "Esc Back")}
 		}
 		out := []hk{k(2, "↑↓ Setting"), k(0, "Enter Change"), ks(2, "v Review Policy", "v Review"), k(1, "p Capacity")}
-		if m.nvConnectWhy() == "" {
-			out = append(out, ks(0, "c Create and Connect", "c Connect"))
+		switch {
+		case m.nvVaultLogin() && m.nvConnectWhy() == "":
+			out = append(out, ks(0, "y Create and Start", "y Start"), ks(1, "c Create and Connect", "c Connect"))
+		case m.nvConnectWhy() == "":
+			out = append(out, ks(0, "c Create and Connect", "c Connect"), ks(1, "y Create and Start", "y Start"))
+		default:
+			out = append(out, ks(1, "y Create and Start", "y Start"))
 		}
-		return append(out, ks(1, "y Create and Start", "y Start"), ks(1, "s Save Stopped", "s Save"), k(0, "Esc Cancel"), help)
+		return append(out, ks(1, "s Save Stopped", "s Save"), k(0, "Esc Cancel"), help)
 	case modeTypeConfirm:
 		if _, fits := m.typeLines(max(m.w, 20)); !fits {
 			return []hk{k(0, "Esc Cancel")}

@@ -785,7 +785,33 @@ func TestNewVMSettingsRowNamesMissingKey(t *testing.T) {
 	if v, note, _ := m.nvValue(nvLogin); v != "On" || note != nvVaultKeys {
 		t.Fatalf("Host SSH with a kept vault: %q, %q", v, note)
 	}
-	if a := m.nvSave(true, false); a == nil || a.Req.Op != opNewVMStart || !a.Req.ReuseVault || len(a.Req.LoginKeys) != 0 || !strings.Contains(a.Done, nvVaultKeys) {
+	// Access is closed, so the page repeats the warning above the actions.
+	// Create and Start is the default, also if Create and Connect was before.
+	m.nv.sel = nvActions
+	if page := plainRender(m); !strings.Contains(page, nvVaultKeys) || strings.Index(page, "[ Create and Start ]") > strings.Index(page, "[ Create and Connect ]") {
+		t.Fatalf("the page of a kept vault:\n%s", page)
+	}
+	if got := m.nvActs()[m.nvActIndex()]; got != nvActStart {
+		t.Fatalf("the default action of a kept vault: %+v", got)
+	}
+	if hint := m.keyHint(80); !strings.Contains(hint, "y Start") {
+		t.Fatalf("80-column footer of a kept vault: %q", hint)
+	}
+	m.key(dashKey{code: keyRight})
+	if got := m.nvActs()[m.nvActIndex()]; got != nvActConnect {
+		t.Fatalf("the next action of a kept vault: %+v", got)
+	}
+	m.key(dashKey{code: keyLeft})
+	writeDebianKey(t, home)
+	m.nv.keysAt = time.Time{}
+	if got := m.nvActs()[m.nvActIndex()]; got != nvActConnect || strings.Contains(plainRender(m), nvVaultKeys) {
+		t.Fatalf("the default action with a key: %+v", got)
+	}
+	if err := os.RemoveAll(filepath.Join(home, ".ssh")); err != nil {
+		t.Fatal(err)
+	}
+	m.nv.keysAt = time.Time{}
+	if a := m.key(dashKey{code: keyEnter}); a == nil || a.Connect || a.Req.Op != opNewVMStart || !a.Req.ReuseVault || len(a.Req.LoginKeys) != 0 || !strings.Contains(a.Done, nvVaultKeys) {
 		t.Fatalf("start with a kept vault: %+v %q", a, m.status)
 	}
 	m.mode, m.busy, m.stor.Vaults, m.nv.reuseVault = modeLaunch, "", nil, false
