@@ -190,7 +190,7 @@ func (m *dashModel) actionTarget(rec *message, r *dashResult) {
 	case secretOps[req.Op]:
 		rec.target = "Secrets"
 		return
-	case vmOps[req.Op]:
+	case vmOps[req.Op], req.Op == helperipc.OpControl && req.Name != "":
 		name, label := req.Name, req.Label
 		switch {
 		case r.target != "":

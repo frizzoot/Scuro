@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"scuro/internal/daemon"
@@ -27,7 +28,11 @@ type ForwardArgs struct {
 }
 
 // ForwardCheckHint explains the router's probe result in both user interfaces.
-func ForwardCheckHint(code string) string {
+// A daemon that gives the reason in words needs no hint.
+func ForwardCheckHint(code, text string) string {
+	if code == proto.CodeDenied && text != "" && !strings.HasSuffix(text, ": "+code) {
+		return ""
+	}
 	return map[string]string{
 		proto.CodeDenied:             "Check that you own the running VM and its listen rule allows host access to this port",
 		proto.CodeConnectFailed:      "Check that the guest agent is ready: scuro ps",

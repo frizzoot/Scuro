@@ -111,10 +111,12 @@ scuro control
 scuro control network
 scuro control network block
 scuro control network block -all
+scuro control network block -instance
 scuro control network block -json
 scuro control network block -y
 scuro control network restore
 scuro control network restore -all
+scuro control network restore -instance
 scuro control network restore -json
 scuro control network restore -y
 scuro control status

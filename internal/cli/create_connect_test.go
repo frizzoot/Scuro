@@ -17,10 +17,11 @@ var sshWorkPolicy = strings.Replace(workPolicy, `"host_exec":true`, `"listen":[{
 func connectFakes(t *testing.T, terminal, ready bool, rc int) *[]string {
 	t.Helper()
 	var argv []string
-	oldTerm, oldFind, oldWait, oldRun, oldExec := connectTerminal, findSSH, sshWait, runSSH, execSSH
+	oldTerm, oldFind, oldWait, oldRun, oldExec, oldSettings := connectTerminal, findSSH, sshWait, runSSH, execSSH, sshSettings
 	t.Cleanup(func() {
-		connectTerminal, findSSH, sshWait, runSSH, execSSH = oldTerm, oldFind, oldWait, oldRun, oldExec
+		connectTerminal, findSSH, sshWait, runSSH, execSSH, sshSettings = oldTerm, oldFind, oldWait, oldRun, oldExec, oldSettings
 	})
+	sshSettings = func(string, []string) (string, error) { return plainSettings, nil }
 	connectTerminal = func(io.Writer) bool { return terminal }
 	findSSH = func() (string, error) { return "/usr/bin/ssh", nil }
 	sshWait = func(_, instance string, port int, _ time.Duration, _ io.Writer, _ string) bool {
@@ -108,7 +109,7 @@ func TestCreateConnectStartsOnceAndLogsInToThatBoot(t *testing.T) {
 			t.Errorf("%q: ops %v", args, f.ops)
 		}
 		got := strings.Join(*argv, " ")
-		if !strings.Contains(got, "forward -stdio -instance i2 my-work 22") || !slices.Contains(*argv, "my-work.scuro") {
+		if !strings.Contains(got, " -instance i2 my-work 22 ") || !slices.Contains(*argv, "my-work.scuro") {
 			t.Errorf("%q: ssh %s", args, got)
 		}
 		if !strings.Contains(out.String(), "Started my-work") {

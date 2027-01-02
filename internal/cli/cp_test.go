@@ -64,7 +64,7 @@ func TestCpArgv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Join(cpArgv("/usr/bin/scuro", a, ""), " ")
+	got := strings.Join(cpArgv("/usr/bin/scuro", a, "", ""), " ")
 	want := "scp -s -o ProxyCommand='/usr/bin/scuro' ssh -stdio -port 2222 %h -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -r -i /k -o IdentitiesOnly=yes -- -weird pi-box.scuro:/y"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
@@ -302,7 +302,7 @@ func TestCpForAProgramThroughSSH(t *testing.T) {
 	if rc != 0 || !strings.Contains(out, `"transport": "ssh"`) || strings.Contains(out, "noise") || errs != "" {
 		t.Fatalf("%d %q %q", rc, out, errs)
 	}
-	if b, _ := os.ReadFile(record); !strings.Contains(string(b), " ssh -stdio -instance a %h ") || !strings.Contains(string(b), " BatchMode=yes ") {
+	if b, _ := os.ReadFile(record); !strings.Contains(string(b), " forward -stdio -login -instance a box 22 ") || !strings.Contains(string(b), " BatchMode=yes ") {
 		t.Fatalf("scp got %s", b)
 	}
 	for body, want := range map[string]string{

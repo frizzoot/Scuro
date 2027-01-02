@@ -168,3 +168,46 @@ func TestControlPartialResumeOffersConfirmedRepause(t *testing.T) {
 		t.Fatal("re-pause skipped its confirmation")
 	}
 }
+
+// N blocks the network of the boot on screen, asks first, and then offers the
+// end of the block. The block of all VMs is not the one that N ends.
+func TestNetworkBlockOfOneVM(t *testing.T) {
+	m := testModel()
+	m.vms[0].Instance = "ABC"
+	press(m, "N")
+	if m.mode != modeConfirm || !strings.Contains(m.prompt, "Block the network of web until it is restored or the VM stops?") {
+		t.Fatalf("mode %v prompt %q", m.mode, m.prompt)
+	}
+	a := press(m, "y")
+	if a == nil || a.Req.Op != helperipc.OpControl || a.Req.ControlAction != helperipc.ControlNetworkBlock || a.Req.Name != "web" || a.Req.ExpectedInstance != "ABC" || a.Req.All {
+		t.Fatalf("request %+v", a)
+	}
+	m.result(dashResult{act: *a, resp: &helperipc.Response{Control: &helperipc.ControlStatus{}}})
+	if m.busy != "" || m.statusE || !strings.Contains(m.status, "Blocked the network of web") {
+		t.Errorf("busy %q status %q", m.busy, m.status)
+	}
+	m.vms[0].NetworkBlocks = []string{helperipc.NetworkBlockUser}
+	press(m, "N")
+	if !strings.Contains(m.prompt, "Block the network of web") {
+		t.Errorf("with another block: %q", m.prompt)
+	}
+	press(m, "n")
+	m.vms[0].NetworkBlocks = []string{helperipc.NetworkBlockUser, helperipc.NetworkBlockVM}
+	press(m, "a")
+	if out := plainScreen(m); !strings.Contains(out, "Restore Network") || strings.Contains(out, "Block Network") {
+		t.Errorf("menu:\n%s", out)
+	}
+	press(m, "\x1b")
+	press(m, "N")
+	if a = press(m, "y"); a == nil || a.Req.ControlAction != helperipc.ControlNetworkRestore {
+		t.Fatalf("request %+v", a)
+	}
+	m.result(dashResult{act: *a, resp: &helperipc.Response{Error: "root blocked the network of web. Only root can restore it"}})
+	if !m.statusE || !strings.Contains(m.status, "Only root can restore it") {
+		t.Errorf("status %q", m.status)
+	}
+	m.mode = modeList
+	if out := plainScreen(m); !strings.Contains(out, "Network Blocked") && !strings.Contains(out, "Network:Blocked") {
+		t.Errorf("the list does not show the block:\n%s", out)
+	}
+}

@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"slices"
+
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
 	"scuro/internal/term"
@@ -73,6 +75,10 @@ var vmActions = []vmAction{
 			c.Req.ExpectedInstance = v.Instance
 			return c.Dash()
 		}},
+	{key: 'N', label: "Block/Restore Network", help: "Block the Network of This VM, or Restore It", needs: needLive, level: confirmAsk,
+		build: func(v helperipc.VMInfo, name string) (app.DashAction, string) {
+			return app.ChangeVMNetwork(v, !networkBlocked(v)).Dash()
+		}},
 	{key: 'd', label: "Remove", help: "Remove the Saved VM and Keep Its Storage", needs: needStopped, level: confirmDanger,
 		build: func(v helperipc.VMInfo, name string) (app.DashAction, string) {
 			return app.ChangeRemoveVM(v.Name).Dash()
@@ -125,6 +131,11 @@ func canAttest(v helperipc.VMInfo) bool {
 	return app.State(v) == helperipc.StateRunning && !v.NoAgent && v.TPM == "measured"
 }
 
+// networkBlocked reports whether v has a network block of its own.
+func networkBlocked(v helperipc.VMInfo) bool {
+	return slices.Contains(v.NetworkBlocks, helperipc.NetworkBlockVM)
+}
+
 // actionEntries lists every key on a VM by group. Only the entries that fit
 // the VM's state are shown, so the menu never offers what would be refused.
 var actionEntries = []actionEntry{
@@ -145,6 +156,10 @@ var actionEntries = []actionEntry{
 	{"Lifecycle", "Stop", "s", "Request Shutdown, Power Off if It Fails", stateIn(helperipc.StateRunning, helperipc.StatePaused), false},
 	{"Lifecycle", "Restart", "r", "Stop and Start Again", stateIn(helperipc.StateRunning, helperipc.StatePaused), false},
 	{"Lifecycle", "Force Stop", "S", "Stop at Once, No Clean Shutdown", stateIn(helperipc.StateRunning, helperipc.StatePaused), true},
+	{"Lifecycle", "Block Network", "N", "Block the Network of This VM", func(v helperipc.VMInfo) bool {
+		return stateIn(helperipc.StateRunning, helperipc.StatePaused)(v) && !networkBlocked(v)
+	}, false},
+	{"Lifecycle", "Restore Network", "N", "End the Network Block of This VM", networkBlocked, false},
 	{"Configure", "Clone", "c", "Copy Settings, New Empty Storage", nil, false},
 	{"Configure", "Edit Label", "R", "Change the Label, Keep the Hostname", nil, false},
 	{"Configure", "Apply Policy File", "P", "Choose a Policy File, Review, Then Apply", nil, false},

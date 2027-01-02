@@ -38,7 +38,7 @@ func (r *Router) Handle(c net.Conn, vm *VM) { r.handleContext(context.Background
 
 // ServeHost is ServeHostInstance without an expected instance.
 func (r *Router) ServeHost(c net.Conn, name string, port int, reply func(code string) error) {
-	r.ServeHostInstance(c, name, "", port, false, reply)
+	r.ServeHostInstance(c, name, "", port, false, false, reply)
 }
 
 // accept serves one connection from vm with no cleanup callback.

@@ -31,12 +31,12 @@ func PortsHidden(v helperipc.VMInfo) bool {
 	return len(v.HostPorts) == 0 && uid != 0 && v.OwnerUID != nil && *v.OwnerUID != uid
 }
 
-// LoginPort is the port a login uses when none was chosen: 22, then 2222,
-// which are SSH ports (confirmed). Otherwise it is the only port this host
+// LoginPort is the port a login uses when none was chosen: the first of
+// policy.LoginPorts, which are SSH ports (confirmed). Otherwise it is the only port this host
 // may reach, which is a guess (not confirmed), else 0. A login is offered
 // by default only on a confirmed port; a guess needs an explicit choice.
 func LoginPort(ports []int) (port int, confirmed bool) {
-	for _, want := range []int{22, 2222} {
+	for _, want := range policy.LoginPorts {
 		if slices.Contains(ports, want) {
 			return want, true
 		}

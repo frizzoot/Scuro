@@ -290,6 +290,10 @@
         "channel": "waiting",
         "tpm": "waiting",
         "owner": "user",
+        "network_blocks": [
+          "user",
+          "vm"
+        ],
         "state": "running",
         "health": "starting",
         "release": 2,

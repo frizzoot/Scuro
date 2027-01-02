@@ -550,13 +550,26 @@ t_ssh_blocked() {
     return 1
   fi
   printf '%s\n' "$out"
-  printf '%s\n' "$out" | grep -Fq denied
+  printf '%s\n' "$out" | grep -Fq "blocked for all VMs"
 }
 t_was_blocked() {
   reply=$(scuro ssh "$VM" cat /tmp/during-block) || return 1
   printf 'reply: %s\n' "$reply"
   case "$reply" in ""|'HTTP/1.1 200 '*) return 1 ;; esac
 }
+t_block_one() { scuro control network block -y "$VM"; }
+t_one_blocked() {
+  reply=$(connect_reply "$DEST")
+  printf 'reply: %s\n' "$reply"
+  case "$reply" in 'HTTP/1.1 200 '*) echo "The destination opened"; return 1 ;; esac
+  if out=$(scuro forward check "$VM" 22 2>&1); then
+    echo "A forward still works"
+    return 1
+  fi
+  printf '%s\n' "$out"
+  printf '%s\n' "$out" | grep -Fq "network of $VM is blocked"
+}
+t_restore_one() { scuro control network restore -y "$VM"; }
 t_pause() { CONTROLLED=1; scuro control vms pause -y; }
 t_resume() { scuro control vms resume -y && CONTROLLED=0; }
 t_pause_one() { scuro pause "$VM"; }
@@ -785,6 +798,11 @@ if [ "$HOST_READY" -eq 1 ]; then
   run_check "Networking is restored" t_restore_network
   run_check "The destination did not open during the block" t_was_blocked
   wait_for 30 "The destination opens again" t_allowed_now
+  run_check "The network of this VM alone is blocked" t_block_one
+  run_check "ssh still works during this block" scuro ssh "$VM" true
+  run_check "The destination and a forward are refused" t_one_blocked
+  run_check "The network of this VM is restored" t_restore_one
+  wait_for 30 "The destination opens after this block" t_allowed_now
   run_check "All VMs are paused" t_pause
   run_check "All VMs run again" t_resume
   wait_for 60 "The destination opens after the pause" t_allowed_now

@@ -188,7 +188,7 @@ func (m *dashModel) controlSettingsScreen(w, room int) []string {
 			notes = append(notes, seg{"GPU work that was already sent can continue while the VM CPUs are paused.", term.AnsiYellow})
 		}
 	}
-	notes = append(notes, seg{"The VMs continue to run during a network block. They can still be inspected and stopped.", term.AnsiDim},
+	notes = append(notes, seg{"A network block also stops SSH, commands and forwards from this host. The VMs can still be inspected and stopped.", term.AnsiDim},
 		seg{"A pause keeps memory and disks. Paused VMs still use RAM. A pause is not a backup.", term.AnsiDim},
 		seg{"Resume does not end a network block.", term.AnsiDim})
 	caption := "Each change asks for confirmation."

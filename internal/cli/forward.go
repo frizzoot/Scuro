@@ -44,14 +44,19 @@ var forwardUsage = SynopsisOf("forward")
 // on their policy alone.
 func forwardCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 3 && args[0] == "-stdio" {
-		return forwardStdio(args[1], "", args[2], stderr)
+		return forwardStdio(args[1], "", args[2], false, stderr)
+	}
+	// -login is for the ssh that scuro ssh and scuro cp start without a tunnel.
+	login := len(args) == 6 && args[0] == "-stdio" && args[1] == "-login"
+	if login {
+		args = append([]string{"-stdio"}, args[2:]...)
 	}
 	if len(args) == 5 && args[0] == "-stdio" && args[1] == "-instance" {
 		if !validInstance(args[2]) {
 			term.UIErr(stderr, fmt.Sprintf("bad instance ID %q", args[2]))
 			return 2
 		}
-		return forwardStdio(args[3], args[2], args[4], stderr)
+		return forwardStdio(args[3], args[2], args[4], login, stderr)
 	}
 	switch {
 	case len(args) > 0 && args[0] == "check":
@@ -183,7 +188,7 @@ func forwardCheck(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	term.UIErr(stderr, resp.Error, app.ForwardCheckHint(code))
+	term.UIErr(stderr, resp.Error, app.ForwardCheckHint(code, resp.Error))
 	return 1
 }
 
@@ -199,13 +204,13 @@ func writeForwardReady(w io.Writer, addr string, a app.ForwardArgs) {
 // forwardStdio joins stdin and stdout to a port in a VM, for ssh's ProxyCommand. No
 // port opens here, so no key is needed: only uids allowed to use the CLI get this far.
 // With an instance, the stream opens only to that boot of the VM.
-func forwardStdio(name, instance, port string, stderr io.Writer) int {
+func forwardStdio(name, instance, port string, login bool, stderr io.Writer) int {
 	p, err := strconv.Atoi(port)
 	if err != nil || p < 1 || p > 65535 {
 		term.UIErr(stderr, fmt.Sprintf("bad port %q", port))
 		return 2
 	}
-	c, err := dialForwardTo(app.DaemonSocket, name, instance, p)
+	c, err := dialForwardTo(app.DaemonSocket, name, instance, p, login)
 	if reportDaemonDial(stderr, err) {
 		return 1
 	}
@@ -377,17 +382,28 @@ func forwardHandler(key string, listen net.Addr, name string, port int, dial fun
 
 // dialForward asks the daemon for a stream to a port in a VM.
 func dialForward(socket, name string, port int) (net.Conn, error) {
-	return dialForwardTo(socket, name, "", port)
+	return dialForwardTo(socket, name, "", port, false)
 }
 
 // dialForwardTo opens a stream to a port in one boot of a VM: the daemon
 // refuses it when instance is no longer the boot running under name. An
-// empty instance takes whichever boot runs.
-func dialForwardTo(socket, name, instance string, port int) (net.Conn, error) {
+// empty instance takes whichever boot runs. login marks an SSH login without a
+// tunnel, see helperipc.OpForwardLogin.
+func dialForwardTo(socket, name, instance string, port int, login bool) (net.Conn, error) {
 	if instance == "" {
 		return app.DialStream(socket, helperipc.Request{Op: helperipc.OpForward, Name: name, Port: port})
 	}
-	return app.DialStream(socket, helperipc.Request{Op: helperipc.OpForwardBound, Name: name, Port: port, ExpectedInstance: instance})
+	req := helperipc.Request{Op: helperipc.OpForwardBound, Name: name, Port: port, ExpectedInstance: instance}
+	if login {
+		req.Op = helperipc.OpForwardLogin
+		c, err := app.DialStream(socket, req)
+		if err == nil || !helperipc.IsOldDaemon(req.Op, err.Error()) {
+			return c, err
+		}
+		// A service from before the block of one VM: a login is a forward there.
+		req.Op = helperipc.OpForwardBound
+	}
+	return app.DialStream(socket, req)
 }
 
 // instanceChanged reports a refusal because the VM restarted or another

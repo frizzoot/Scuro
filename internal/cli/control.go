@@ -38,10 +38,14 @@ func controlCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	all := fs.Bool("all", false, "affect the whole host (root only)")
 	yes := fs.Bool("y", false, "confirm this change without prompting")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
-	if err := fs.Parse(rest); err != nil {
+	instance := fs.String("instance", "", "change only the VM instance with this ID")
+	operands, err := parseAnywhere(fs, rest)
+	if err != nil {
 		return 2
 	}
-	if fs.NArg() != 0 || (action == "" && *yes) {
+	network := action == helperipc.ControlNetworkBlock || action == helperipc.ControlNetworkRestore
+	if len(operands) > 1 || (len(operands) == 1 && (!network || *all)) || (action == "" && *yes) ||
+		(flagGiven(fs, "instance") && (len(operands) != 1 || !validInstance(*instance))) {
 		fmt.Fprint(stderr, controlUsage)
 		return 2
 	}
@@ -54,6 +58,9 @@ func controlCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if action != "" && !*yes && !terminal {
 		term.UIErr(stderr, "Confirmation needs a terminal", "Confirm without a prompt: add -y")
 		return 1
+	}
+	if len(operands) == 1 {
+		return controlVMNetwork(operands[0], *instance, action == helperipc.ControlNetworkBlock, *yes, *asJSON, stdin, stdout, stderr)
 	}
 	r, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpControlStatus, All: *all})
 	if err != nil {
@@ -111,15 +118,77 @@ func controlCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// controlVMNetwork blocks or restores the network of one running VM.
+func controlVMNetwork(operand, instance string, block, yes, asJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	name, err := resolveName(operand)
+	if err != nil {
+		msg, hint := errHint(err)
+		term.UIErr(stderr, msg, hint)
+		return 1
+	}
+	v, ok := sshVM(name, stderr)
+	if !ok {
+		return 1
+	}
+	c := app.ChangeVMNetwork(v, block)
+	if instance != "" {
+		c.Req.ExpectedInstance = instance
+	}
+	if !yes && !confirmYes(stdin, stdout, c.Question) {
+		term.UINote(stdout, "Nothing was changed")
+		return 0
+	}
+	r, err := app.DaemonCall(c.Req)
+	if err != nil {
+		app.DaemonUnreachable(stderr, err)
+		return 1
+	}
+	if asJSON && r.Control != nil {
+		s, err := jsonFields(r.Control)
+		if err != nil {
+			term.UIErr(stderr, "Cannot write the JSON output: "+term.ErrText(err))
+			return 1
+		}
+		if rc := writeJSONObject(stdout, stderr, map[string]any{"action": c.Req.ControlAction, "name": v.Name, "instance": c.Req.ExpectedInstance,
+			"complete": r.Error == "", "error": r.Error, "control": s}); rc != 0 {
+			return rc
+		}
+	}
+	switch {
+	case helperipc.IsOldDaemon(c.Req.Op, r.Error):
+		term.UIErr(stderr, "The running Scuro service is older than this command and cannot block the network of one VM",
+			"Stop the VMs, then restart the services: "+restartServices)
+		return 1
+	case r.Error != "":
+		term.UIErr(stderr, r.Error)
+		return 1
+	case r.Control == nil:
+		term.UIErr(stderr, "The daemon did not return the state of the controls")
+		return 1
+	case asJSON:
+	case !block && r.Control.TrafficBlocked:
+		term.UIOK(stdout, "%s. Another network block stays in place", c.Done)
+	default:
+		term.UIOK(stdout, "%s", c.Done)
+	}
+	return 0
+}
+
+// jsonFields is v as the fields of a JSON object.
+func jsonFields(v any) (map[string]any, error) {
+	fields := map[string]any{}
+	b, err := json.Marshal(v)
+	if err == nil {
+		err = json.Unmarshal(b, &fields)
+	}
+	return fields, err
+}
+
 // writeControlJSON prints the state of the controls. After a change it also has
 // the action, and problem when the change is not complete. The state is then
 // the one that the attempt left behind, with the reason for each VM.
 func writeControlJSON(stdout, stderr io.Writer, action, problem string, s *helperipc.ControlStatus) int {
-	b, err := json.Marshal(s)
-	fields := map[string]any{}
-	if err == nil {
-		err = json.Unmarshal(b, &fields)
-	}
+	fields, err := jsonFields(s)
 	if err != nil {
 		term.UIErr(stderr, "Cannot write the JSON output: "+term.ErrText(err))
 		return 1
@@ -154,6 +223,12 @@ func writeControlStatus(w io.Writer, s *helperipc.ControlStatus) {
 	}
 	for _, v := range s.VM {
 		line := fmt.Sprintf("    %-*s  %s", width, term.Clean(v.Name), app.Shown(term.Clean(v.State)))
+		if v.NetworkBlocked {
+			line += "  Network blocked"
+			if v.NetworkByRoot {
+				line += " by root"
+			}
+		}
 		if v.Problem != "" {
 			line += "  " + term.Clean(v.Problem)
 		}

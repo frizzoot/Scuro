@@ -113,6 +113,7 @@ Press `a` to see every action for the selected VM, with its key. Press `/` to fi
 | Lifecycle | `s` | Stop | Request Shutdown, Power Off if It Fails |
 | Lifecycle | `S` | Force Stop | Power Off Immediately Without a Clean Shutdown |
 | Lifecycle | `r` | Restart | Stop and Start Again (Asks First) |
+| Lifecycle | `N` | Block/Restore Network | Block the Network of This VM, or Restore It |
 | Lifecycle | `d` | Remove | Remove the Saved VM and Keep Its Storage |
 | Connect | `o` | Open Terminal | Log In Over SSH in This Terminal. A Stopped VM Starts First |
 | Manage | `n` | New | Create a VM. The Form Is Already Filled In |
@@ -155,6 +156,7 @@ Press Enter or `i` to open the details of the selected VM. The details have five
 | Lifecycle | `s` | Stop | Request Shutdown, Power Off if It Fails |
 | Lifecycle | `S` | Force Stop | Power Off Immediately Without a Clean Shutdown |
 | Lifecycle | `r` | Restart | Stop and Start Again (Asks First) |
+| Lifecycle | `N` | Block/Restore Network | Block the Network of This VM, or Restore It |
 | Lifecycle | `d` | Remove | Remove the Saved VM and Keep Its Storage |
 | Manage | `c` | Clone | Same Image and Policy, New Empty Storage |
 | Manage | `R` | Edit Label | Change the Label. The Hostname Stays |

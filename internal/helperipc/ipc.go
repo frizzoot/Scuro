@@ -87,6 +87,10 @@ const (
 	// refuses with proto.CodeInstanceChanged. A daemon that does not know it
 	// refuses it, so the constraint is never ignored.
 	OpForwardBound = "forward-bound"
+	// OpForwardLogin is OpForwardBound for an SSH login that scuro ssh or
+	// scuro cp opens without any tunnel. It goes on while the network of this one
+	// VM is blocked. Only policy.LoginPorts qualify.
+	OpForwardLogin = "forward-login"
 	// OpExec is answered by the daemon, never the helper: the rest of that
 	// connection carries exec frames (proto.ExecRequest in Exec) to the guest
 	// agent of the VM called Name, when its policy has host_exec.
@@ -492,6 +496,10 @@ type VMInfo struct {
 	// ChecksOff names the image checks this VM's policy switched off:
 	// CheckDiskHash, CheckRollback. Empty when none is. The daemon fills it in.
 	ChecksOff []string `json:"checks_off,omitempty"`
+	// NetworkBlocks are the blocks of scuro control on the network of the VM
+	// now: NetworkBlockHost, NetworkBlockUser, NetworkBlockVM. Empty when it is
+	// not blocked. The daemon fills it in, for the VM's owner and root.
+	NetworkBlocks []string `json:"network_blocks,omitempty"`
 	// State is StateRunning, StatePaused, or StateStopped ("" from an older
 	// helper means running).
 	State string `json:"state,omitempty"`

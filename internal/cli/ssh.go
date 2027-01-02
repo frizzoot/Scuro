@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +21,7 @@ import (
 	"scuro/internal/app"
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
+	"scuro/internal/policy"
 	"scuro/internal/proto"
 	"scuro/internal/term"
 )
@@ -40,6 +43,7 @@ type sshArgs struct {
 	forget, noPin   bool
 	pinned, noWait  bool
 	child           bool     // run ssh as a child even when the terminal check fails
+	plain           []string // ssh options of a login without tunnels; nil for any other session
 	rest            []string // the remote command, passed to ssh unchanged
 }
 
@@ -165,7 +169,11 @@ func sshArgv(self string, a sshArgs, port int, known string) []string {
 	if a.instance != "" {
 		proxy = fmt.Sprintf("%s forward -stdio -instance %s %s %d", shellQuote(self), a.instance, a.name, port)
 	}
+	if a.plain != nil {
+		proxy = loginProxy(self, a.name, a.instance, port)
+	}
 	argv := append([]string{"ssh"}, sshOpts(proxy, known)...)
+	argv = append(argv, a.plain...)
 	if a.user != "" {
 		argv = append(argv, "-l", a.user)
 	}
@@ -175,6 +183,86 @@ func sshArgv(self string, a sshArgs, port int, known string) []string {
 	// The host is NAME.scuro, so that a Host entry for it in ~/.ssh/config applies.
 	argv = append(argv, a.name+vmDomain)
 	return append(argv, a.rest...)
+}
+
+// loginProxy is the ProxyCommand of a login without tunnels to one boot of a VM.
+func loginProxy(self, name, instance string, port int) string {
+	return fmt.Sprintf("%s forward -stdio -login -instance %s %s %d", shellQuote(self), instance, name, port)
+}
+
+// loginOpts keep a connection to itself: no other ssh of the user joins it
+// later and opens a tunnel through it.
+var loginOpts = []string{"-o", "ControlMaster=no", "-o", "ControlPath=none"}
+
+// noTunnelOpts switch off every way in which ssh carries other traffic.
+var noTunnelOpts = []string{"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "Tunnel=no"}
+
+// sshLogin returns the options with which the session a is a login and nothing
+// more: no tunnel, and no forwarded agent or display. Such a login goes on while
+// the network of the VM is blocked. more says that the settings of the user ask
+// for one of these, or that this ssh always has a command line in a session, where
+// ~C opens tunnels. Without a block they win: the session is then a forward like
+// any other, and a block ends it. The options are nil when a cannot be a login.
+func sshLogin(ssh string, a sshArgs, port int) (opts []string, more bool) {
+	if a.instance == "" || !slices.Contains(policy.LoginPorts, port) {
+		return nil, true
+	}
+	for _, arg := range a.rest {
+		if !strings.HasPrefix(arg, "-") || arg == "--" {
+			break // the command starts here
+		}
+		if strings.Trim(arg[1:], "tTqvnCxa46") != "" {
+			return nil, true // an option of ssh that can open a tunnel, or takes a value
+		}
+	}
+	args := append([]string{"-G"}, loginOpts...)
+	if a.user != "" {
+		args = append(args, "-l", a.user)
+	}
+	settings, err := sshSettings(ssh, append(args, a.name+vmDomain))
+	commandLine, known := sshSetting(settings, "enableescapecommandline")
+	noCommandLine := "EnableEscapeCommandline=no"
+	if err != nil || !known {
+		// An ssh before 9.2 does not know this option. It has no command line
+		// without an escape character.
+		noCommandLine = "EscapeChar=none"
+	}
+	return slices.Concat(loginOpts, noTunnelOpts, []string{"-o", noCommandLine}), err != nil || commandLine != "no" || !onlyLogin(settings)
+}
+
+// sshSettings prints the settings that ssh takes from the files of the user.
+// Tests replace it.
+var sshSettings = func(ssh string, args []string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ssh, args...).Output()
+	return string(out), err
+}
+
+// sshSetting returns a setting from the output of ssh -G.
+func sshSetting(settings, name string) (value string, ok bool) {
+	for line := range strings.Lines(settings) {
+		if key, value, _ := strings.Cut(strings.TrimSpace(line), " "); strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+	return "", false
+}
+
+// onlyLogin reports whether the output of ssh -G asks for no tunnel, and for no
+// forwarded agent or display.
+func onlyLogin(settings string) bool {
+	for _, name := range []string{"localforward", "remoteforward", "dynamicforward"} {
+		if _, set := sshSetting(settings, name); set {
+			return false
+		}
+	}
+	for _, name := range []string{"forwardagent", "forwardx11", "tunnel"} {
+		if value, _ := sshSetting(settings, name); value != "no" && value != "false" {
+			return false
+		}
+	}
+	return true
 }
 
 var osExecutable = os.Executable
@@ -324,7 +412,7 @@ func sshCmd(args []string, stdout, stderr io.Writer) int {
 		if !ok {
 			return 1
 		}
-		return forwardStdio(a.name, a.instance, strconv.Itoa(port), stderr)
+		return forwardStdio(a.name, a.instance, strconv.Itoa(port), false, stderr)
 	}
 	v, ok := sshVM(a.name, stderr)
 	if !ok {
@@ -372,6 +460,14 @@ func sshSession(self string, a sshArgs, v helperipc.VMInfo, stderr io.Writer) (r
 			term.UIErr(stderr, term.ErrText(err))
 			return 1, false
 		}
+	}
+	blocked := slices.Contains(v.NetworkBlocks, helperipc.NetworkBlockVM)
+	opts, more := sshLogin(ssh, a, port)
+	if !more || blocked {
+		a.plain = opts
+	}
+	if more && blocked && opts != nil {
+		uiProgress(stderr, "The network of %s is blocked. SSH opens no tunnels and does not forward your keys", v.Name)
 	}
 	argv := sshArgv(self, a, port, known)
 	if len(a.rest) == 0 && (a.child || term.IsTTY(stderr) && term.IsTTY(os.Stdin)) {
@@ -507,7 +603,7 @@ func sshIsStarting(err error) bool {
 // written by the guest, so it is cut short and stripped of anything that is
 // not plain text before it is shown.
 func sshBanner(name, instance string, port int) (string, error) {
-	c, err := dialForwardTo(app.DaemonSocket, name, instance, port)
+	c, err := dialForwardTo(app.DaemonSocket, name, instance, port, instance != "" && slices.Contains(policy.LoginPorts, port))
 	if err != nil {
 		return "", err
 	}

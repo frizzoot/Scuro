@@ -6,21 +6,41 @@ import (
 )
 
 type dataOperation struct {
-	from, to  *VM
-	close     func()
-	cut       bool
-	bootstrap bool // no workload traffic yet; see dataContext
+	from, to *VM
+	close    func()
+	cut      bool
+	kind     operationKind
 }
 type dataOperationKey struct{}
+
+type operationKind int
+
+const (
+	workloadOperation operationKind = iota
+	// bootstrapOperation carries no workload traffic yet; see dataContext.
+	bootstrapOperation
+	// managementOperation is a command, a copy or a login from this host. The
+	// block of one VM leaves it open. The blocks of a user or the host do not.
+	managementOperation
+)
+
+// blocked reports whether the safety controls refuse a stream of vm now.
+func (r *Router) blocked(vm *VM, kind operationKind) bool {
+	if vm == nil {
+		return false
+	}
+	return r.TrafficBlocked != nil && r.TrafficBlocked(vm.Owner) ||
+		kind != managementOperation && r.VMBlocked != nil && r.VMBlocked(vm.Instance)
+}
 
 // dataContext registers before any workload dial. The initial protocol exchange
 // may remain available while blocked, solely to serve authenticated bootstrap.
 // A stream registers once: when it goes on to workload traffic, the same
 // operation loses its exception, or is cut.
-func (r *Router) dataContext(parent context.Context, c net.Conn, from, to *VM, bootstrap bool) (context.Context, func(), bool) {
-	if op, _ := parent.Value(dataOperationKey{}).(*dataOperation); op != nil && op.from == from && to == nil && !bootstrap {
+func (r *Router) dataContext(parent context.Context, c net.Conn, from, to *VM, kind operationKind) (context.Context, func(), bool) {
+	if op, _ := parent.Value(dataOperationKey{}).(*dataOperation); op != nil && op.from == from && to == nil && kind != bootstrapOperation {
 		r.dataMu.Lock()
-		op.bootstrap = false
+		op.kind = kind
 		allowed := !op.cut && !r.dataBlocked(op)
 		if !allowed {
 			op.cut = true
@@ -32,13 +52,13 @@ func (r *Router) dataContext(parent context.Context, c net.Conn, from, to *VM, b
 		return parent, func() {}, allowed
 	}
 	ctx, cancel := context.WithCancel(parent)
-	op := &dataOperation{from: from, to: to, bootstrap: bootstrap, close: func() { cancel(); c.Close() }}
+	op := &dataOperation{from: from, to: to, kind: kind, close: func() { cancel(); c.Close() }}
 	r.dataMu.Lock()
 	if r.data == nil {
 		r.data = map[*dataOperation]struct{}{}
 	}
 	r.data[op] = struct{}{}
-	allowed := bootstrap || !r.dataBlocked(op)
+	allowed := kind == bootstrapOperation || !r.dataBlocked(op)
 	if !allowed {
 		op.cut = true
 	}
@@ -50,14 +70,14 @@ func (r *Router) dataContext(parent context.Context, c net.Conn, from, to *VM, b
 	return context.WithValue(ctx, dataOperationKey{}, op), done, allowed
 }
 func (r *Router) dataBlocked(op *dataOperation) bool {
-	return r.TrafficBlocked != nil && ((op.from != nil && r.TrafficBlocked(op.from.Owner)) || (op.to != nil && r.TrafficBlocked(op.to.Owner)))
+	return r.blocked(op.from, op.kind) || r.blocked(op.to, op.kind)
 }
 func (r *Router) bindDataTarget(ctx context.Context, target *VM) bool {
 	r.dataMu.Lock()
 	defer r.dataMu.Unlock()
 	op, _ := ctx.Value(dataOperationKey{}).(*dataOperation)
 	if op == nil {
-		return r.TrafficBlocked == nil || !r.TrafficBlocked(target.Owner)
+		return !r.blocked(target, workloadOperation)
 	}
 	op.to = target
 	return !op.cut && !r.dataBlocked(op) && ctx.Err() == nil
@@ -70,7 +90,7 @@ func (r *Router) CutBlocked() int {
 	r.dataMu.Lock()
 	var cut []func()
 	for op := range r.data {
-		if !op.cut && !op.bootstrap && r.dataBlocked(op) {
+		if !op.cut && op.kind != bootstrapOperation && r.dataBlocked(op) {
 			op.cut = true
 			cut = append(cut, op.close)
 		}
