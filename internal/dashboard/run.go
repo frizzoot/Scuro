@@ -334,6 +334,9 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 	defer live.follow("", "")
 	liveLog := time.NewTicker(liveLogEvery)
 	defer liveLog.Stop()
+	terminal := newTerminalHost()
+	defer terminal.close()
+	var drawnAt time.Time
 	// poll is a timer read: skipped while the last one of the same source is
 	// still outstanding, so a slow daemon is not asked again and again.
 	call0 := call
@@ -371,14 +374,18 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 			prev, prevBase = nil, base
 		}
 		writeAll(out, frameWith(rows, prev, base, m.caret, prevCur))
-		prev, prevCur = rows, m.caret
+		prev, prevCur, drawnAt = rows, m.caret, time.Now()
 	}
 	apply := func(r dashResult) {
 		if !gate.accept(r.act) {
 			return // an older answer than the one already shown
 		}
+		typing := m.terminalTyping()
 		if a := m.result(r); a != nil {
 			call(*a)
+		}
+		if typing && m.mode != modeInfo {
+			m.deafUntil = time.Now().Add(deafFor)
 		}
 		if m.vmsMoved {
 			m.vmsMoved = false
@@ -405,7 +412,10 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 			if !ok {
 				return nil
 			}
-			m.inputBatch(b, call)
+			m.now = time.Now()
+			if !m.inputBatch(b, call) {
+				continue // the terminal in Live View shows what comes of it
+			}
 		case r := <-results:
 			apply(r)
 		case <-tick.C:
@@ -429,6 +439,16 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 			}
 			poll(*a)
 			continue // its answer draws
+		case a := <-terminal.opened:
+			terminal.answer(m, a)
+		case <-terminal.changed:
+			if !terminal.due(drawnAt) {
+				continue
+			}
+			m.terminalNews()
+		case <-terminal.later.C:
+			terminal.waiting = false
+			m.terminalNews()
 		case <-resize:
 			m.w, m.h = term.TermSize(int(out.Fd()))
 			writeAll(out, "\033[2J")
@@ -452,10 +472,15 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 		}
 		if !m.quit {
 			draw()
+			terminal.follow(m.terminal)
 		}
 	}
 	return nil
 }
+
+// deafFor is how long keys do nothing after a question came up by itself while
+// the person typed in the terminal of Live View.
+const deafFor = time.Second
 
 // writeAll writes s to the terminal, retrying when the terminal is not ready
 // (a non-blocking stdout shared with another process), so the sequence that

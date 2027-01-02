@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"strings"
 	"syscall"
@@ -14,27 +13,17 @@ import (
 	"scuro/internal/cli"
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
+	"scuro/internal/pty"
 	"scuro/internal/term"
 )
 
 func openPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	master, slave, err := pty.Open(80, 24)
 	if err != nil {
-		t.Skipf("PTY unavailable: %v", err)
+		t.Skip(err)
 	}
 	t.Cleanup(func() { master.Close() })
-	var unlock, number uint32
-	if err := term.Ioctl(int(master.Fd()), syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err != nil {
-		t.Fatal(err)
-	}
-	if err := term.Ioctl(int(master.Fd()), syscall.TIOCGPTN, unsafe.Pointer(&number)); err != nil {
-		t.Fatal(err)
-	}
-	slave, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", number), os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { slave.Close() })
 	return master, slave
 }

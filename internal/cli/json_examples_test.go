@@ -549,6 +549,7 @@ func (x *examples) lists(t *testing.T) {
 	x.execChecks(t)
 	x.session(t)
 	x.watch(t)
+	x.terminal(t)
 
 	was := listForwards
 	t.Cleanup(func() { listForwards = was })
@@ -614,6 +615,49 @@ func (x *examples) watch(t *testing.T) {
 	x.run(t, "watch", 0, "watch", "-json", "-instance", webInstance, "@web")
 	x.answers(t, map[string]helperipc.Response{helperipc.OpWatch: {Error: "web is not running. Only a running VM has a status stream"}})
 	x.run(t, "watch-stopped", 1, "watch", "-json", "@web")
+}
+
+// terminal is a shell that prints some text in colors and ends, and one in a VM
+// that is stopped.
+func (x *examples) terminal(t *testing.T) {
+	for _, name := range []string{"terminal", "terminal-lost"} {
+		vaultCLIBackend(t, func(c net.Conn, _ helperipc.Request) {
+			proto.WriteMax(c, daemon.TypeResponse, helperipc.Response{}, helperipc.MaxFrame)
+			in := proto.ExecFrameReader{R: c}
+			in.ReadFrame() // the first key
+			proto.WriteExecFrame(c, proto.ExecStdout, []byte("\x1b[1;2;3;4;7;9;32;48;2;1;2;3mann@web\x1b[0m:\x1b[38;5;12m~\x1b[0m$ 日 "+strings.Repeat("x", 25)))
+			if in.ReadFrame(); name == "terminal" {
+				proto.WriteExecFrame(c, proto.ExecStdout, []byte("\r\nexit"))
+				proto.WriteExecFrame(c, proto.ExecExit, proto.ExecStatus(0))
+			}
+		})
+		args := []string{"terminal", "-json", "-cols", "30", "-rows", "3", "-instance", webInstance, "@web"}
+		x.compare(t, name, 0, args, func(stdout, stderr io.Writer) int {
+			in, requests := io.Pipe()
+			out := &eachRecord{seen: make(chan bool, 9)}
+			go func() {
+				for _, key := range []string{`{"key":"Enter"}`, `{"key":"d","ctrl":true}`} {
+					<-out.seen
+					io.WriteString(requests, key+"\n")
+				}
+			}()
+			defer requests.Close()
+			status := terminalCmd(args[1:], in, out, stderr)
+			io.WriteString(stdout, out.String())
+			return status
+		})
+	}
+}
+
+// eachRecord reports each record. A record is one Write.
+type eachRecord struct {
+	bytes.Buffer
+	seen chan bool
+}
+
+func (w *eachRecord) Write(b []byte) (int, error) {
+	defer func() { w.seen <- true }()
+	return w.Buffer.Write(b)
 }
 
 // session runs a command that prints, makes a file and asks for a command that a

@@ -461,6 +461,44 @@ VM, and turning it off ends open sessions.
 - A VM needs a workload that keeps running, since it stops when the workload exits.
   The `workbench` image has one for general use.
 
+### VM terminal in other programs
+
+`scuro terminal -json NAME` opens a terminal in a VM for a program that shows it, such as Scuro Desktop.
+It opens the same shell as `scuro exec -tty NAME`, or runs a command after NAME. With `-ssh`, it logs in as
+`scuro ssh NAME` does. For your own work, use those two commands.
+
+Scuro interprets the control sequences of the guest itself, and sends the other program only characters, colors and the
+position of the cursor. The guest therefore cannot write to the clipboard, change a window title or type into the
+terminal. The text still comes from the guest, so the program must not trust it.
+
+Scuro prints one JSON object in each line. `record` is `screen`, or `end` at the end.
+
+| Field of `screen` | Meaning |
+|---|---|
+| `cols`, `rows` | The size. `-cols` and `-rows` set the size at the start (default 80 by 24). The largest size is 500 by 200 |
+| `lines` | The lines that changed. The first record, and the first record after a change of the size, have all lines. Each line has its `row`, its `runs`, and `wraps` when its text continues in the next line |
+| `runs` | Parts of a line with one style: `text`, its width in `cols`, `fg` and `bg`, and `bold`, `dim`, `italic`, `underline`, `inverse` and `strike`. A wide character has a separate run |
+| `fg`, `bg` | A color: a number of the terminal palette from 0 to 255, or `#rrggbb`. Without this field, use the default color of your program |
+| `cursor` | `row`, `col` and `visible`, which is false when the cursor is below the view |
+| `history`, `back` | `history` is the number of earlier lines that Scuro keeps, at most 5000. `back` is the number of lines between the view and the newest lines |
+| `full_screen` | True if the program uses the whole screen, such as an editor. Such a program has no history |
+
+`end` has the `exit` status of the program, or a `message` when Scuro does not know it. The exit status of
+`scuro terminal` is then 0. When the terminal cannot open, there is no record, and the exit status is 1.
+
+Your program writes one JSON object in each line to the standard input:
+
+| Input | Meaning |
+|---|---|
+| `{"text":"ls"}` | Text that the user types. Control characters are removed |
+| `{"key":"Enter"}` | A key, with the names of key events in a browser. `ctrl`, `alt` and `shift` are true or false |
+| `{"paste":"one\ntwo"}` | Text from the clipboard. Ask the user first if it has more than one line, because a shell can run each one at once |
+| `{"scroll":3}` | Show earlier lines. A negative number shows later lines. A full-screen program gets arrow keys instead |
+| `{"size":{"cols":120,"rows":40}}` | A new size |
+
+The terminal and its programs end when the standard input closes. One line of input has at most 1 MiB. Scuro sends at most
+thirty `screen` records in a second. A program that reads slowly gets fewer records, and the next record has all changes.
+
 Use `scuro cp -transport agent` to require the guest agent and the
 `network.host_exec` permission. Use `-transport ssh` to require SSH and
 an allowed guest SSH port. The default `-transport auto` tries the

@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
 	"scuro/internal/proto"
+	"scuro/internal/pty"
 	"scuro/internal/term"
 )
 
@@ -73,33 +73,13 @@ func TestExecFiltersOutputOnlyForATerminal(t *testing.T) {
 // openPTY is a terminal of 90x20 for a command, and the side that a person sees.
 func openPTY(t *testing.T) (master, tty *os.File) {
 	t.Helper()
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	master, tty, err := pty.Open(90, 20)
 	if err != nil {
-		t.Skipf("PTY unavailable: %v", err)
+		t.Skip(err)
 	}
 	t.Cleanup(func() { master.Close() })
-	var n, unlock uint32
-	if err := term.Ioctl(int(master.Fd()), syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err != nil {
-		t.Fatal(err)
-	}
-	if err := term.Ioctl(int(master.Fd()), syscall.TIOCGPTN, unsafe.Pointer(&n)); err != nil {
-		t.Fatal(err)
-	}
-	setPTYSize(t, master, 90, 20)
-	tty, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { tty.Close() })
 	return master, tty
-}
-
-func setPTYSize(t *testing.T, master *os.File, cols, rows uint16) {
-	t.Helper()
-	ws := [4]uint16{rows, cols}
-	if err := term.Ioctl(int(master.Fd()), syscall.TIOCSWINSZ, unsafe.Pointer(&ws)); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func ptySettings(t *testing.T, tty *os.File) (s syscall.Termios) {
@@ -217,7 +197,9 @@ func TestExecTerminal(t *testing.T) {
 	next(proto.ExecResize, string(proto.ExecSize{Cols: 90, Rows: 20}.Payload()))
 	// The line feed goes straight down, and the clipboard is out of reach.
 	screen.until("\x1b[?1049h\x1b[2;19rone\ntwo.")
-	setPTYSize(t, master, 120, 40)
+	if err := pty.Resize(master, 120, 40); err != nil {
+		t.Fatal(err)
+	}
 	syscall.Kill(os.Getpid(), syscall.SIGWINCH) // the PTY is not this process's own terminal
 	next(proto.ExecResize, string(proto.ExecSize{Cols: 120, Rows: 40}.Payload()))
 	for _, key := range []string{"\x03", "\x1d", "x"} {

@@ -34,7 +34,7 @@ The commands follow the screens of the dashboard, in the same order as `scuro he
 | Host | Block the network of VMs or pause them | `control` (`status`, `network`, `vms`) | [Running VMs](running-vms.md) |
 | Other | Terminal dashboard | `dashboard` | [Dashboard](dashboard.md) |
 | Other | AI agents | `mcp` | [AI agents](agents.md) |
-| Other | Programs that show a VM | `watch` | [Running VMs](running-vms.md#vm-status-for-other-programs) |
+| Other | Programs that show a VM | `watch`, `terminal` | [Status](running-vms.md#vm-status-for-other-programs), [terminal](running-vms.md#vm-terminal-in-other-programs) |
 | Other | Programs that manage this host | `session` | [Many commands over one connection](#many-commands-over-one-connection) |
 | Other | Release downloads | `release verify`, `sign` (maintainers) | [Verify a release](release.md) |
 | Other | This program | `daemon`, `version`, `completion`, `help`, `uninstall` | [Getting started](getting-started.md) |
@@ -167,6 +167,7 @@ Lists and checks take `-json` (or `--json`):
 | `scuro disk ls -json` | `disks`, each with `id` for `scuro disk rm -id`. |
 | `scuro net activity -json NAME` | `name`, `supported`, `instance` (this start of the VM), `epoch`, `seq`, `since`, `dropped` (rows removed because a list was full), `vm_events` (`too_many_streams`, `rate_limited`, `malformed`) and `entries`, newest first, each with `host` (empty for an invalid name), `port`, `kind`, `code`, `count`, `first_seen`, `last_seen`, `last_seq` and `can_allow_read` (`scuro policy apply -allow-read` can add a rule for it now). [The codes](running-vms.md#check-which-sites-a-vm-uses). When the running service is older than this command, `supported` is false, the other fields are missing and the exit status is 1. |
 | `scuro watch -json NAME` | One object in each line, each with `schema_version`, until the VM stops. [The records](running-vms.md#vm-status-for-other-programs). |
+| `scuro terminal -json NAME` | One object in each line, each with `schema_version`, until the program in the terminal ends. [The records](running-vms.md#vm-terminal-in-other-programs). |
 | `scuro session -json` | One object in each line, each with `schema_version`, until standard input closes. [Many commands over one connection](#many-commands-over-one-connection). |
 | `scuro forward ls -json` | `forwards`. `listen` and `key_file` are `-` when systemd did not say how the forward was started. A warning gives the reason. |
 | `scuro forward check -json NAME PORT` | `name`, `port`, `code`. Reports `ok`, `denied`, `connect_failed` (guest transport), `service_unavailable` (guest socket), `unconfirmed` (guest did not report a result), or `rate_limited`. Exit status 0 on `ok` and 1 on other outcomes. |
@@ -258,6 +259,7 @@ again after the `end` record.
 | `{"id":1,"run":["ps","-json"]}` | Run `scuro ps -json`. The command has an empty standard input |
 | `{"id":2,"run":["watch","-json","-stdin-cancel","@web"],"input":true}` | Keep the standard input of the command open until `close` |
 | `{"id":3,"run":["stop","-json","@web"],"keep":true}` | Let the command finish when the connection ends. Use it for a command that changes something |
+| `{"id":2,"data":"bHMK"}` | Send this to the standard input of the command. `data` is base64 |
 | `{"id":2,"close":true}` | Close the standard input of the command |
 | `{"id":1,"kill":true}` | End the command at once |
 | `{"id":4,"file":{"name":"policy.json","data":"e30K"}}` | Make a file for a later command. `data` is base64. Only the account can read the file, and `close` deletes it |

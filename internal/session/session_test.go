@@ -461,3 +461,29 @@ func TestBadRequests(t *testing.T) {
 		}
 	}
 }
+
+// Input comes in parts. A command that does not read it delays no other one.
+func TestInput(t *testing.T) {
+	c := connect(t, self(t))
+	c.ask(Request{ID: 1, Run: []string{"sleep"}, Input: true})
+	if r := c.next(); r.ID != 1 || string(r.Stdout) != "asleep" {
+		t.Fatalf("%+v", r)
+	}
+	c.ask(Request{ID: 1, Data: make([]byte, 1<<20)})
+	c.ask(Request{ID: 2, Run: []string{"read"}, Input: true})
+	c.ask(Request{ID: 2, Data: []byte("ab")})
+	c.ask(Request{ID: 2, Data: make([]byte, 1<<20)})
+	c.ask(Request{ID: 2, Close: true})
+	c.ask(Request{ID: 2, Data: []byte("late")})
+	if a := c.ends(1)[2]; a == nil || a.stdout != "end after 1048578" {
+		t.Fatalf("%+v", a)
+	}
+	// Too much waits for the first one, so the session ends it.
+	for range 5 {
+		c.ask(Request{ID: 1, Data: make([]byte, 1<<20)})
+	}
+	if a := c.ends(1)[1]; a == nil || a.exit != -1 {
+		t.Fatalf("%+v", a)
+	}
+	c.end(nil)
+}

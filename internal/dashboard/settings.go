@@ -555,11 +555,14 @@ func (m *dashModel) checkIdle(now time.Time) {
 		m.text.buf = nil
 		m.mode = m.text.back
 	case modeConfirm:
-		m.mode, m.confirm = m.confirmBack, nil
+		m.mode, m.confirm, m.confirmDo = m.confirmBack, nil, nil
 	case modeTypeConfirm:
 		m.mode = modeStorage
 	case modeMenu:
 		m.mode = m.menu.back
+	}
+	if m.terminal != nil {
+		m.terminal.typing = false
 	}
 	m.idleLocked = true
 	m.applySettings()

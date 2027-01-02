@@ -281,19 +281,16 @@ func TestOpenShell(t *testing.T) {
 	}
 }
 
-// A session or a menu opened from Live View comes back to it.
+// A login that starts the VM first, or a menu, opened from Live View comes back
+// to it.
 func TestSessionsReturnToLiveView(t *testing.T) {
 	m := shellModel()
 	m.selectVM("bench")
 	press(m, "w")
 	m.liveTarget()
-	check := press(m, "O")
-	a := m.result(dashResult{act: *check, resp: &helperipc.Response{}})
-	if a == nil || !m.liveShown() {
-		t.Fatalf("the shell: %+v, mode %v", a, m.mode)
-	}
-	if m.result(dashResult{act: *a, resp: &helperipc.Response{Log: "0"}}); m.mode != modeInfo || m.infoSec != detLive {
-		t.Errorf("after the shell: mode %v", m.mode)
+	a := app.DashAction{Req: helperipc.Request{Op: opConnect, Name: "bench"}, Local: true, Argv: []string{"x"}}
+	if m.result(dashResult{act: a, resp: &helperipc.Response{Log: "0"}}); m.mode != modeInfo || m.infoSec != detLive {
+		t.Errorf("after the login: mode %v", m.mode)
 	}
 	press(m, "a")
 	if m.mode != modeMenu || !m.liveShown() {

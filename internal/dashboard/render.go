@@ -392,6 +392,9 @@ func (m *dashModel) render() string {
 		add(m.fit([]seg{{" " + text, style}}, w, false, ""))
 	}
 	m.caret = caretPos{}
+	if m.terminalTyping() {
+		m.caret = m.terminal.caret
+	}
 	switch {
 	case m.mode == modeText:
 		text, col := m.textPrompt(w)

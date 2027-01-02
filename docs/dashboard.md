@@ -181,7 +181,7 @@ Press `w` on a running VM to monitor it. Live View updates automatically, and it
 - **DATA BUDGET** shows each data limit of the VM, how much of it is used, and when it resets. This part appears only if the policy sets a limit.
 - **CONSOLE LOG** shows the console output since the VM started, and follows new lines. PgUp scrolls back, and the text then stays in place until you press End.
 
-Press `L` to use the whole window for the network lists, which then also show the reason for each result. Press `L` again to use it for the console log, and once more to show both parts. `+` and `-` change how much space each part has.
+Press `L` to use the whole window for the network lists, which then also show the reason for each result. Press `L` again to use it for the console log, and once more to show both parts. `+` and `-` change how much space each part has. With a [terminal](#terminal-in-live-view) open, `L` first shows only the terminal.
 
 Select a request with Up and Down. While a request is selected, the rows stay in place, and the title counts the new requests, for example **2 New**. Press Home to show the new requests, or Esc to end the selection and follow the list again.
 
@@ -189,13 +189,25 @@ Press Enter on a request to read an explanation of its result. If a site was blo
 
 When the VM stops, the last values stay on the screen. If the VM starts again, press Enter to monitor the new start.
 
+#### Terminal in Live View
+
+Press `O` for a shell through the guest agent, or `o` to log in over SSH. The terminal replaces the console log, and the requests and the resource use of the VM stay visible next to it. Both need the same permissions as on Machines: the shell needs a policy that lets this host run commands in the VM, and the login needs host access to SSH. If one of them is not possible, the dashboard states the reason.
+
+While the title shows **Active**, all keys go to the VM, including Ctrl-C and Esc. Press Ctrl-] to use the keys of Live View again, such as `N` to block the network. The programs in the terminal continue. Press Tab, or click the terminal, to type in it again. To send Ctrl-] to the VM, press it twice. On a keyboard without a `]` key, press Ctrl-5 in most terminals.
+
+The dashboard asks for confirmation before it pastes more than one line, because a shell can run each line as a command. This requires a terminal that supports bracketed paste, which all common terminals do.
+
+The output of the VM cannot change the clipboard, the window title or the screen around the terminal. The terminal shows no images and no clickable links, and programs in it cannot use the mouse. If you need these, press `o` or `O` on Machines. The session then uses the whole window.
+
+If you leave Live View or quit the dashboard, the terminal closes and its programs stop, so the dashboard asks for confirmation first. If the connection to the VM is lost, the last screen stays visible with a message. Scuro does not open the terminal again or restart its programs.
+
 [VM status for other programs](running-vms.md#vm-status-for-other-programs) describes how another program can get the same information.
 
 <!-- keys: Live View -->
 | Where | Key | Action | What it does |
 | --- | --- | --- | --- |
-| View | `L` | Layout | Balanced, Network Only or Console Log Only |
-| View | `+, -` | Divider | More Room for the Log or for the Network |
+| View | `L` | Layout | Balanced, Terminal Only, Network Only or Console Log Only |
+| View | `+, -` | Divider | More Room for the Left Side or for the Network |
 | View | `←→, [ ]` | Sections | The Other Sections of This VM |
 | View | `<, >` | Switch VM | Previous or Next VM |
 | Network | `↑↓, j k` | Select | Select a Row. The List Stops and Counts New Rows |
@@ -205,8 +217,12 @@ When the VM stops, the last values stay on the screen. If the VM starts again, p
 | Console Log | `PgUp/PgDn` | Scroll | Older and Newer Lines |
 | Console Log | `End` | Latest | Follow the Newest Lines Again |
 | Manage | `a` | Actions | Menu of Everything That Fits This VM |
-| Connect | `o` | Open Terminal | Log In Over SSH. Live View Returns After It |
-| Connect | `O` | Open Shell | A Shell Without SSH. Live View Returns After It |
+| Terminal | `o` | Open Terminal | Log In Over SSH, in Place of the Console Log |
+| Terminal | `O` | Open Shell | A Shell Through the Guest Agent, in Place of the Console Log |
+| Terminal | `Ctrl-]` | Live View Keys | The Keys Act on Live View Again. Twice Sends Ctrl-] to the VM |
+| Terminal | `Tab` | Use Terminal | The Keys Go to the Terminal Again |
+| Terminal | `Shift-PgUp/PgDn` | Scroll | Older and Newer Lines While the Keys Go to the Terminal |
+| Terminal | `x` | Close Terminal | Stop the Programs in It (Asks First) |
 | Lifecycle | `b` | Start | Start a Stopped Saved VM |
 | Lifecycle | `p` | Pause/Resume | Pause a Running VM or Resume a Paused VM |
 | Lifecycle | `s` | Stop | Request Shutdown, Power Off if It Fails |

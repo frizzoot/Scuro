@@ -31,6 +31,7 @@
       "net.activity",
       "policy.allow.read",
       "remote.session",
+      "terminal.screen",
       "upgrade.portable",
       "vault.backup.json",
       "watch.json"

@@ -38,7 +38,7 @@ var stopWait = 15 * time.Second
 const Schema = 1
 
 // Request is one line of the client. Run starts a command with this ID, File makes
-// a file and Directory makes an empty directory. Close and Kill act on what has this ID.
+// a file and Directory makes an empty directory. Data, Close and Kill act on what has this ID.
 type Request struct {
 	ID   int64    `json:"id"`
 	Run  []string `json:"run,omitempty"`
@@ -51,6 +51,8 @@ type Request struct {
 	// Keep lets the command finish when the connection ends. Use it for a command
 	// that changes something. A file with it also outlives the session.
 	Keep bool `json:"keep,omitempty"`
+	// Data is for the standard input of a command with Input.
+	Data []byte `json:"data,omitempty"`
 	// Close closes the standard input of a command, or deletes a file or a directory.
 	Close bool `json:"close,omitempty"`
 	Kill  bool `json:"kill,omitempty"`
@@ -139,7 +141,7 @@ type server struct {
 
 type command struct {
 	cmd   *exec.Cmd
-	input io.Closer // nil without Input
+	input *input // nil without Input
 	keep  bool
 }
 
@@ -173,7 +175,11 @@ func (s *server) read(in io.Reader) error {
 		case c != nil && q.Kill:
 			s.kill(c)
 		case c != nil && q.Close && c.input != nil:
-			c.input.Close()
+			c.input.end()
+		case c != nil && len(q.Data) > 0 && c.input != nil:
+			if !c.input.add(q.Data) {
+				s.kill(c)
+			}
 		case folder != "" && q.Close:
 			os.RemoveAll(folder)
 			s.mu.Lock()
@@ -273,20 +279,26 @@ func (s *server) start(q Request) string {
 	// Scuro starts other programs, such as scp. Kill ends them too.
 	c.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if q.Input {
-		input, err := c.cmd.StdinPipe()
+		pipe, err := c.cmd.StdinPipe()
 		if err != nil {
 			return err.Error()
 		}
-		c.input = input
+		c.input = newInput(pipe)
 	}
 	if err := c.cmd.Start(); err != nil {
 		return err.Error()
 	}
 	s.running[q.ID] = c
+	if c.input != nil {
+		go c.input.copy()
+	}
 	s.all.Add(1)
 	go func() {
 		defer s.all.Done()
 		_ = c.cmd.Wait()
+		if c.input != nil {
+			c.input.stop()
+		}
 		exit := c.cmd.ProcessState.ExitCode()
 		s.mu.Lock()
 		delete(s.running, q.ID)
@@ -303,7 +315,7 @@ func (s *server) hangUp() {
 	s.over = true
 	for _, c := range s.running {
 		if c.input != nil {
-			c.input.Close()
+			c.input.stop()
 		}
 		if !c.keep {
 			if c.input == nil { // the end of its input tells the others

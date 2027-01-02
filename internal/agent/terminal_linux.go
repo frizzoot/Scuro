@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"unsafe"
 
 	"scuro/internal/proto"
+	"scuro/internal/pty"
 )
 
 // ttyGroup is the group of terminals, as in the options of the devpts mount.
@@ -17,63 +17,19 @@ const ttyGroup = 5
 // openTerminal makes a terminal of the given size for uid. The agent reads and
 // writes master, and a command gets slave as its input and output.
 func openTerminal(size proto.ExecSize, uid int) (master, slave *os.File, err error) {
-	master, err = os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open a terminal: %w", err)
-	}
-	defer func() {
-		if err != nil {
-			master.Close()
-			if slave != nil {
-				slave.Close()
-			}
-			err = fmt.Errorf("open a terminal: %w", err)
-		}
-	}()
-	var number, locked int32
-	if err = ioctl(master, syscall.TIOCGPTN, unsafe.Pointer(&number)); err != nil {
-		return nil, nil, err
-	}
-	if err = ioctl(master, syscall.TIOCSPTLCK, unsafe.Pointer(&locked)); err != nil {
-		return nil, nil, err
-	}
-	if err = resizeTerminal(master, size); err != nil {
-		return nil, nil, err
-	}
-	slave, err = os.OpenFile("/dev/pts/"+strconv.Itoa(int(number)), os.O_RDWR|syscall.O_NOCTTY, 0)
+	master, slave, err = pty.Open(size.Cols, size.Rows)
 	if err != nil {
 		return nil, nil, err
 	}
 	// Programs such as tmux open their terminal again by its name.
 	if os.Geteuid() == 0 {
 		if err = slave.Chown(uid, ttyGroup); err != nil {
-			return nil, slave, err
+			master.Close()
+			slave.Close()
+			return nil, nil, fmt.Errorf("open a terminal: %w", err)
 		}
 	}
 	return master, slave, nil
-}
-
-// resizeTerminal sets the size of a terminal. The kernel then sends SIGWINCH to
-// the program in its foreground.
-func resizeTerminal(master *os.File, size proto.ExecSize) error {
-	ws := struct{ row, col, x, y uint16 }{row: size.Rows, col: size.Cols}
-	return ioctl(master, syscall.TIOCSWINSZ, unsafe.Pointer(&ws))
-}
-
-// ioctl does not use f.Fd, which would make a read of f block the close of f.
-func ioctl(f *os.File, req uintptr, arg unsafe.Pointer) error {
-	c, err := f.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var errno syscall.Errno
-	if err := c.Control(func(fd uintptr) { _, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(arg)) }); err != nil {
-		return err
-	}
-	if errno != 0 {
-		return errno
-	}
-	return nil
 }
 
 // terminalInput is the input side of a terminal. Closing it does nothing,

@@ -21,11 +21,24 @@
   command. [Many commands over one connection](docs/cli.md#many-commands-over-one-connection)
   describes the format.
 
+- `scuro terminal -json NAME` lets another program, such as Scuro Desktop, display a terminal of a
+  VM in its own window. Scuro interprets the control sequences from the VM and sends the program
+  only text and colors. This prevents the VM from using control sequences to manipulate the program
+  or the clipboard. [VM terminal in other
+  programs](docs/running-vms.md#vm-terminal-in-other-programs) describes the format.
+
 - The dashboard has a new page, Live View (key `w`), which displays one running VM and updates
   automatically. It shows the CPU, memory and disk use of the VM, its allowed and blocked
   connections, the remaining part of its data limit, and its console log. A blocked site can be
   given read-only access directly from this page, after a review of the policy change. [Live
   View](docs/dashboard.md#live-view) describes the page.
+
+- Live View can also display a terminal in the VM next to its connections, so the effect of a
+  program on the network is visible while it runs. `O` opens a shell through the guest agent, and
+  `o` logs in over SSH. All keys then go to the VM until Ctrl-] returns them to the dashboard. Scuro
+  asks for confirmation before it pastes more than one line, and before it closes the terminal,
+  because this stops the programs that run in it. [Terminal in Live
+  View](docs/dashboard.md#terminal-in-live-view) describes the keys.
 
 - The dashboard can open a shell in a VM that has no SSH server, such as Workbench, with the key
   `O`. Previously, the dashboard could only log in over SSH.

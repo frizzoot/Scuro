@@ -52,15 +52,11 @@ func (m *dashModel) openTerminal(v helperipc.VMInfo) *app.DashAction {
 			return nil
 		}
 	}
+	if why := noLogin(v); why != "" {
+		m.say(why, true)
+		return nil
+	}
 	name, st := term.Clean(v.Name), app.State(v)
-	if app.PortsHidden(v) {
-		m.say(name+" belongs to "+app.Dash(term.Clean(v.Owner))+". Only its owner or root can open a terminal on it", true)
-		return nil
-	}
-	if sshPortFor(v.HostPorts) == 0 {
-		m.say(name+" cannot take an SSH login. Its policy does not let this host reach SSH", true)
-		return nil
-	}
 	switch st {
 	case helperipc.StateRunning:
 		if !sshClient() {
@@ -88,6 +84,18 @@ func (m *dashModel) openTerminal(v helperipc.VMInfo) *app.DashAction {
 	return nil
 }
 
+// noLogin is why this user cannot log in to v over SSH, or "".
+func noLogin(v helperipc.VMInfo) string {
+	name := term.Clean(v.Name)
+	switch {
+	case app.PortsHidden(v):
+		return name + " belongs to " + app.Dash(term.Clean(v.Owner)) + ". Only its owner or root can open a terminal on it"
+	case sshPortFor(v.HostPorts) == 0:
+		return name + " cannot take an SSH login. Its policy does not let this host reach SSH"
+	}
+	return ""
+}
+
 // connectLabel is the actions menu's name for o on v.
 func connectLabel(v helperipc.VMInfo) string {
 	if app.State(v) == helperipc.StateStopped {
@@ -110,24 +118,30 @@ func canShell(v helperipc.VMInfo) bool {
 // openShell is O on Machines. The guest agent is asked first whether it can
 // give a terminal, so a VM that cannot says why here.
 func (m *dashModel) openShell(v helperipc.VMInfo) *app.DashAction {
-	name, st := term.Clean(v.Name), app.State(v)
-	no := func(format string, args ...any) *app.DashAction {
-		m.say(fmt.Sprintf(format, args...), true)
+	if why := noShell(v); why != "" {
+		m.say(why, true)
 		return nil
 	}
-	switch {
-	case st != helperipc.StateRunning:
-		return no("Open Shell needs a running VM. %s is %s", name, st)
-	case v.NoAgent || v.ExecState == "unavailable":
-		return no("%s has no guest agent, which a shell needs", name)
-	case app.PortsHidden(v):
-		return no("%s belongs to %s. Only its owner or root can open a shell in it", name, app.Dash(term.Clean(v.Owner)))
-	case v.ExecState == "disabled":
-		return no("The policy of %s does not let this host run commands in it", name)
-	}
+	name, st := term.Clean(v.Name), app.State(v)
 	return m.start(&app.DashAction{Req: helperipc.Request{Op: helperipc.OpExec, Name: v.Name, ExpectedInstance: v.Instance,
 		Exec: &proto.ExecRequest{Kind: proto.ExecCheck, Size: &proto.ExecSize{Cols: 80, Rows: 24}}},
 		Busy: "opening a shell in " + name, Tgt: app.Target{Name: v.Name, State: st, Pid: v.PID}})
+}
+
+// noShell is why the guest agent of v gives this user no shell, or "".
+func noShell(v helperipc.VMInfo) string {
+	name, st := term.Clean(v.Name), app.State(v)
+	switch {
+	case st != helperipc.StateRunning:
+		return fmt.Sprintf("Open Shell needs a running VM. %s is %s", name, st)
+	case v.NoAgent || v.ExecState == "unavailable":
+		return name + " has no guest agent, which a shell needs"
+	case app.PortsHidden(v):
+		return fmt.Sprintf("%s belongs to %s. Only its owner or root can open a shell in it", name, app.Dash(term.Clean(v.Owner)))
+	case v.ExecState == "disabled":
+		return "The policy of " + name + " does not let this host run commands in it"
+	}
+	return ""
 }
 
 // shellChecked takes the guest agent's answer and opens the shell.

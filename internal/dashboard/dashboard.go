@@ -50,8 +50,9 @@ const (
 	keyRight
 	keyWheelUp
 	keyWheelDown
-	keyClick // a press of the left mouse button at x, y
-	keyPaste // text pasted with the terminal's bracketed paste
+	keyClick  // a press of the left mouse button at x, y
+	keyPaste  // text pasted with the terminal's bracketed paste
+	keySwitch // Ctrl-], between the terminal in Live View and its other keys
 )
 
 // opForwards is not a daemon request: it asks the loop to list this user's
@@ -185,6 +186,11 @@ type dashModel struct {
 	// the session.
 	live                  liveView
 	liveLayout, liveSplit int
+	// terminal is the terminal in Live View, or nil (live_terminal.go).
+	terminal *liveTerminal
+	// deafUntil: the answer to an earlier action opened a question while the
+	// person typed in the terminal, so the next keys were not for it.
+	deafUntil time.Time
 	// attests is the last attestation of each VM in this session.
 	attests       map[string]attestNote
 	projects      []app.ProjectResult
@@ -209,6 +215,7 @@ type dashModel struct {
 	doctorProblems bool // Doctor: show warnings and errors only
 	infoErr        string
 	confirm        *app.DashAction
+	confirmDo      func() *app.DashAction // in place of confirm (askDo)
 	prompt         string
 	// promptDanger: the question is about something that cannot be undone
 	// (shown in red).
@@ -704,6 +711,13 @@ func (m *dashModel) pageGlobalKey(k dashKey) (*app.DashAction, bool) {
 
 // key handles one key press and returns a daemon call to make, if any.
 func (m *dashModel) key(k dashKey) *app.DashAction {
+	if m.terminalRuns() && m.liveShown() {
+		return m.keyBesideTerminal(k)
+	}
+	return m.press(k)
+}
+
+func (m *dashModel) press(k dashKey) *app.DashAction {
 	if k.code == keyQuit {
 		m.in.wipe()
 		m.quit = true
@@ -711,6 +725,14 @@ func (m *dashModel) key(k dashKey) *app.DashAction {
 	}
 	m.lastKey = m.clockNow()
 	m.pendingJump = nil // a key before the list arrives keeps the user's place
+	if t := m.terminal; t != nil {
+		again := t.switched
+		t.switched = false
+		if k.code == keySwitch {
+			m.switchTerminal(again)
+			return nil
+		}
+	}
 	if k.code == keyPaste {
 		return m.pasteKey(k)
 	}
@@ -752,10 +774,13 @@ func (m *dashModel) key(k dashKey) *app.DashAction {
 		if _, fits := m.questionLines(); yes && !fits {
 			return nil
 		}
-		act := m.confirm
-		m.mode, m.confirm, m.confirmBack = m.confirmBack, nil, modeList
-		if yes {
+		act, do := m.confirm, m.confirmDo
+		m.mode, m.confirm, m.confirmDo, m.confirmBack = m.confirmBack, nil, nil, modeList
+		switch {
+		case yes && act != nil:
 			return m.start(act)
+		case yes && do != nil:
+			return do()
 		}
 		m.say("Cancelled", false)
 		return nil

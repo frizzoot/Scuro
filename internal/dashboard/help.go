@@ -550,8 +550,8 @@ var helpTopics = map[string][]helpEntry{
 		{"Manage", "t", "Attest", "Verify Measured Boot (Security)"},
 	}...),
 	"Live View": append([]helpEntry{
-		{"View", "L", "Layout", "Balanced, Network Only or Console Log Only"},
-		{"View", "+, -", "Divider", "More Room for the Log or for the Network"},
+		{"View", "L", "Layout", "Balanced, Terminal Only, Network Only or Console Log Only"},
+		{"View", "+, -", "Divider", "More Room for the Left Side or for the Network"},
 		{"View", "←→, [ ]", "Sections", "The Other Sections of This VM"},
 		{"View", "<, >", "Switch VM", "Previous or Next VM"},
 		{"Network", "↑↓, j k", "Select", "Select a Row. The List Stops and Counts New Rows"},
@@ -561,8 +561,12 @@ var helpTopics = map[string][]helpEntry{
 		{"Console Log", "PgUp/PgDn", "Scroll", "Older and Newer Lines"},
 		{"Console Log", "End", "Latest", "Follow the Newest Lines Again"},
 		{"Manage", "a", "Actions", "Menu of Everything That Fits This VM"},
-		{"Connect", "o", "Open Terminal", "Log In Over SSH. Live View Returns After It"},
-		{"Connect", "O", "Open Shell", "A Shell Without SSH. Live View Returns After It"},
+		{"Terminal", "o", "Open Terminal", "Log In Over SSH, in Place of the Console Log"},
+		{"Terminal", "O", "Open Shell", "A Shell Through the Guest Agent, in Place of the Console Log"},
+		{"Terminal", "Ctrl-]", "Live View Keys", "The Keys Act on Live View Again. Twice Sends Ctrl-] to the VM"},
+		{"Terminal", "Tab", "Use Terminal", "The Keys Go to the Terminal Again"},
+		{"Terminal", "Shift-PgUp/PgDn", "Scroll", "Older and Newer Lines While the Keys Go to the Terminal"},
+		{"Terminal", "x", "Close Terminal", "Stop the Programs in It (Asks First)"},
 	}, helpMachineActions()...),
 	"New VM": {
 		{"Settings", "↑↓", "Setting", "Choose a Setting, a Group or the Actions"},
@@ -749,7 +753,7 @@ func (m *dashModel) footerLine(w int) string {
 				at += 2
 			}
 			start := at
-			key, label, _ := strings.Cut(e, " ")
+			key, label := cutEntry(e)
 			if label == "" || strings.HasSuffix(key, ":") || key == "Any" {
 				tw := textCells(e)
 				segs = append(segs, seg{e, ""})
@@ -796,9 +800,19 @@ func (m *dashModel) footerLine(w int) string {
 	return m.fit(segs, w, false, "")
 }
 
+// cutEntry splits an entry of the key line into its key and its label. A key
+// that is pressed after Ctrl-] belongs to the key.
+func cutEntry(entry string) (key, label string) {
+	key, label, _ = strings.Cut(entry, " ")
+	if second, rest, ok := strings.Cut(label, " "); key == "Ctrl-]" && ok && len(second) == 1 {
+		return key + " " + second, rest
+	}
+	return key, label
+}
+
 // keySegs draws the key line: each key bold and light, its action in the
 // normal colour, so the keys can be found at a glance. Entries are separated
-// by two spaces; the key is the first word of an entry. Actions that delete
+// by two spaces (cutEntry). Actions that delete
 // or turn something off are red.
 func (m *dashModel) keySegs(line string) []seg {
 	segs := []seg{{" ", ""}}
@@ -809,7 +823,7 @@ func (m *dashModel) keySegs(line string) []seg {
 		if i > 0 {
 			segs = append(segs, seg{"  ", ""})
 		}
-		key, label, _ := strings.Cut(e, " ")
+		key, label := cutEntry(e)
 		if label == "" || strings.HasSuffix(key, ":") || key == "Any" {
 			// "Any key: Back" style entries have no separate key.
 			segs = append(segs, seg{e, ""})

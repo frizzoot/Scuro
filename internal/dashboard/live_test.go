@@ -367,7 +367,7 @@ func TestLiveViewSizes(t *testing.T) {
 	blocked := st
 	blocked.rec.Controls = &helperipc.WatchControls{NetworkBlocks: []string{helperipc.NetworkBlockVM}}
 	for _, s := range []liveStatus{st, {}, over, blocked, {phase: liveLost}, {phase: liveRefused, why: "no"}} {
-		for layout := range numLiveLayouts {
+		for _, layout := range []int{liveBalanced, liveFocusNetwork, liveFocusLog} {
 			for _, depth := range []int{depthTrue, depth16} {
 				for w := 20; w <= 180; w += 16 {
 					for _, h := range []int{6, 10, 14, 18, 24, 40} {

@@ -1,13 +1,12 @@
 package cli
 
 import (
-	"fmt"
-	"os"
 	"syscall"
 	"testing"
 	"time"
 	"unsafe"
 
+	"scuro/internal/pty"
 	"scuro/internal/term"
 )
 
@@ -30,22 +29,11 @@ func TestHiddenSecretTerminalRestored(t *testing.T) {
 		{"cancel", "\x03", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+			master, slave, err := pty.Open(80, 24)
 			if err != nil {
-				t.Skipf("PTY unavailable: %v", err)
+				t.Skip(err)
 			}
 			defer master.Close()
-			var n, unlock uint32
-			if err := term.Ioctl(int(master.Fd()), syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err != nil {
-				t.Fatal(err)
-			}
-			if err := term.Ioctl(int(master.Fd()), syscall.TIOCGPTN, unsafe.Pointer(&n)); err != nil {
-				t.Fatal(err)
-			}
-			slave, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
 			defer slave.Close()
 			settings := func() syscall.Termios {
 				t.Helper()

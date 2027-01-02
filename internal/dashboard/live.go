@@ -21,12 +21,12 @@ import (
 // After a restart the view stays on the boot that ended until the person asks
 // for the new one, so a choice made for one boot is never applied to another.
 
-// The layouts, in the order of the L key.
+// The layouts. L goes from one to the next (nextLiveLayout).
 const (
-	liveBalanced     = iota // log and network side by side, or one above the other
-	liveFocusNetwork        // the network in full
-	liveFocusLog            // the log in full
-	numLiveLayouts
+	liveBalanced      = iota // log and network side by side, or one above the other
+	liveFocusNetwork         // the network in full
+	liveFocusLog             // the log in full
+	liveFocusTerminal        // the terminal in full, while there is one
 )
 
 // The divider between the log and the network, in percent of the width.
@@ -69,7 +69,7 @@ type liveHit struct {
 }
 
 // liveShown reports that Live View is on screen, also under a question, a
-// menu or the help that was opened from it.
+// menu, the help or the messages that were opened from it.
 func (m *dashModel) liveShown() bool {
 	v := m.mode
 	for range 4 {
@@ -82,6 +82,8 @@ func (m *dashModel) liveShown() bool {
 			v = m.menu.back
 		case modeHelp:
 			v = m.helpBack
+		case modeMessages:
+			v = m.msgBack
 		}
 	}
 	return v == modeInfo && m.infoSec == detLive && m.infoVM != ""
@@ -89,6 +91,7 @@ func (m *dashModel) liveShown() bool {
 
 // liveTarget is the boot whose stream Live View needs now, or nothing.
 func (m *dashModel) liveTarget() (name, instance string) {
+	defer m.keepTerminal()
 	l := &m.live
 	if !m.liveShown() {
 		if l.name != "" {
@@ -209,6 +212,25 @@ func (m *dashModel) liveLogRead(r dashResult) {
 	}
 }
 
+// nextLiveLayout is L. With a terminal, the layout that shows only the
+// terminal comes before the one of the network.
+func (m *dashModel) nextLiveLayout() {
+	next := map[int]int{liveBalanced: liveFocusNetwork, liveFocusTerminal: liveFocusNetwork, liveFocusNetwork: liveFocusLog, liveFocusLog: liveBalanced}[m.liveLayout]
+	if m.liveLayout == liveBalanced && m.terminal != nil {
+		next = liveFocusTerminal
+	}
+	m.liveLayout = next
+}
+
+// liveScrollLeft scrolls the terminal when it shows, else the log.
+func (m *dashModel) liveScrollLeft(by int) *app.DashAction {
+	if m.terminalShown() {
+		m.scrollTerminal(by)
+		return nil
+	}
+	return m.liveScroll(by)
+}
+
 // liveScroll moves the log back (positive) or forward. The first step back
 // asks for all the lines that one read gives.
 func (m *dashModel) liveScroll(by int) *app.DashAction {
@@ -324,13 +346,21 @@ func (m *dashModel) liveKey(k dashKey) (act *app.DashAction, done bool) {
 	case k.code == keyEsc && l.sel != "":
 		l.sel, l.held = "", nil
 	case k.code == keyPgUp:
-		return m.liveScroll(page), true
+		return m.liveScrollLeft(page), true
 	case k.code == keyPgDn:
-		return m.liveScroll(-page), true
+		return m.liveScrollLeft(-page), true
+	case k.code == keyEnd && m.terminalShown():
+		m.scrollTerminal(-m.terminal.frame.Back)
 	case k.code == keyEnd:
 		return m.liveScroll(-l.logOff), true
+	case k.code == keyTab && m.terminalRuns() && !m.readOnly:
+		m.typeInTerminal()
+	case r == 'x' && m.terminal != nil:
+		m.closeTerminal()
+	case r == 'O' || r == 'o' && m.liveRuns():
+		m.openLiveTerminal(r == 'o')
 	case r == 'L':
-		m.liveLayout = (m.liveLayout + 1) % numLiveLayouts
+		m.nextLiveLayout()
 	case r == '+' || r == '-':
 		if m.liveSplit == 0 {
 			m.liveSplit = liveSplitUsual
@@ -385,9 +415,9 @@ func (m *dashModel) liveClick(y, x int) *app.DashAction {
 func (m *dashModel) liveWheel(up bool, x int) *app.DashAction {
 	if x >= m.live.logFrom && x < m.live.logTo {
 		if up {
-			return m.liveScroll(3)
+			return m.liveScrollLeft(3)
 		}
-		return m.liveScroll(-3)
+		return m.liveScrollLeft(-3)
 	}
 	code := keyDown
 	if up {
@@ -401,7 +431,10 @@ func (m *dashModel) liveWheel(up bool, x int) *app.DashAction {
 func (m *dashModel) livePageKeys() []hk {
 	l := &m.live
 	rows, more := m.liveRows()
-	var out []hk
+	out := m.terminalKeys()
+	if m.terminalTyping() {
+		return out
+	}
 	switch {
 	case m.liveNewBoot():
 		out = append(out, hk{text: "Enter Watch New Start", short: "Enter Watch"})
@@ -413,8 +446,12 @@ func (m *dashModel) livePageKeys() []hk {
 	case len(rows) > 0:
 		out = append(out, hk{text: "↑↓ Select"})
 	}
-	out = append(out, hk{text: "←→ Section"}, hk{text: "PgUp/PgDn Log", prio: 2})
-	if l.logOff > 0 {
+	if m.terminalShown() {
+		out = append(out, hk{text: "PgUp/PgDn Scroll", prio: 2})
+	} else {
+		out = append(out, hk{text: "←→ Section"}, hk{text: "PgUp/PgDn Log", prio: 2})
+	}
+	if m.terminalShown() && m.terminal.frame.Back > 0 || !m.terminalShown() && l.logOff > 0 {
 		out = append(out, hk{text: "End Latest"})
 	}
 	out = append(out, hk{text: "L Layout", prio: 1})
@@ -428,10 +465,12 @@ func (m *dashModel) livePageKeys() []hk {
 				out = append(out, hk{text: "N Block Network", short: "N Block"})
 			}
 		}
-		if sshPortFor(v.HostPorts) != 0 && app.State(v) == helperipc.StateRunning {
-			out = append(out, hk{text: "o " + connectLabel(v), prio: 2})
+		if m.terminalRuns() {
+			// It is one of these already.
+		} else if sshPortFor(v.HostPorts) != 0 && app.State(v) == helperipc.StateRunning {
+			out = append(out, hk{text: "o " + connectLabel(v), prio: 1})
 		} else if canShell(v) {
-			out = append(out, hk{text: "O Open Shell", prio: 2})
+			out = append(out, hk{text: "O Open Shell", prio: 1})
 		}
 		out = append(out, vmKeys(3, 4, app.State(v))...)
 	}

@@ -87,7 +87,7 @@ func TestBrailleGraph(t *testing.T) {
 
 func TestMouseKeys(t *testing.T) {
 	keys := parseKeys([]byte("\033[<64;10;5M\033[<65;10;5M\033[<0;7;9M\033[<0;7;9mx"))
-	want := []dashKey{{code: keyWheelUp}, {code: keyWheelDown}, {code: keyClick, x: 7, y: 9}, {code: keyRune, r: 'x'}}
+	want := []dashKey{{code: keyWheelUp, x: 10, y: 5}, {code: keyWheelDown, x: 10, y: 5}, {code: keyClick, x: 7, y: 9}, {code: keyRune, r: 'x'}}
 	if len(keys) != len(want) {
 		t.Fatalf("keys = %+v", keys)
 	}

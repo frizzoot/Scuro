@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"scuro/internal/proto"
+	"scuro/internal/pty"
 	"scuro/internal/workload"
 )
 
@@ -37,7 +38,7 @@ func spawnProcess(s execSpec) (*execProc, error) {
 		opened = []*os.File{slave, master}
 		theirs = [3]*os.File{slave, slave, slave}
 		p.stdin, p.stdout = terminalInput{master}, master
-		p.resize = func(size proto.ExecSize) { resizeTerminal(master, size) }
+		p.resize = func(size proto.ExecSize) { pty.Resize(master, size.Cols, size.Rows) }
 	} else {
 		var ours [3]*os.File
 		for i := range ours {

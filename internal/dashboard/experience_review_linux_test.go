@@ -9,10 +9,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
-	"unsafe"
 
 	"scuro/internal/helperipc"
-	"scuro/internal/term"
+	"scuro/internal/pty"
 )
 
 // The dashboard re-execs this test binary as scuro ssh. Simulate a wait
@@ -44,27 +43,12 @@ func TestExperienceReviewInterrupt(t *testing.T) {
 		}
 		return
 	}
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	master, slave, err := pty.Open(140, 32)
 	if err != nil {
-		t.Skipf("PTY unavailable: %v", err)
+		t.Skip(err)
 	}
 	defer master.Close()
-	var unlock, number uint32
-	if err := term.Ioctl(int(master.Fd()), syscall.TIOCSPTLCK, unsafe.Pointer(&unlock)); err != nil {
-		t.Fatal(err)
-	}
-	if err := term.Ioctl(int(master.Fd()), syscall.TIOCGPTN, unsafe.Pointer(&number)); err != nil {
-		t.Fatal(err)
-	}
-	slave, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", number), os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer slave.Close()
-	ws := struct{ Row, Col, X, Y uint16 }{Row: 32, Col: 140}
-	if err := term.Ioctl(int(slave.Fd()), syscall.TIOCSWINSZ, unsafe.Pointer(&ws)); err != nil {
-		t.Fatal(err)
-	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

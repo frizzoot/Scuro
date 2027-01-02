@@ -153,9 +153,9 @@ const (
 func mouseEvent(btn, x, y int, press bool) (dashKey, bool) {
 	switch {
 	case btn&^(4|8|16) == 64:
-		return dashKey{code: keyWheelUp}, true
+		return dashKey{code: keyWheelUp, x: x, y: y}, true
 	case btn&^(4|8|16) == 65:
-		return dashKey{code: keyWheelDown}, true
+		return dashKey{code: keyWheelDown, x: x, y: y}, true
 	case btn == 0 && press:
 		return dashKey{code: keyClick, x: x, y: y}, true
 	}
@@ -167,6 +167,14 @@ func mouseEvent(btn, x, y int, press bool) (dashKey, bool) {
 // typed characters. full says the read filled its buffer. A lone ESC stays the
 // Esc key.
 func pendingInput(b []byte, full bool) int {
+	for i := len(b) - 1; i >= 0 && i >= len(b)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(b[i]) {
+			if !utf8.FullRune(b[i:]) {
+				return len(b) - i // a character cut in two
+			}
+			break
+		}
+	}
 	for i := len(b) - 1; i >= 0 && i >= len(b)-24; i-- {
 		if b[i] != 0x1b {
 			continue
@@ -209,10 +217,13 @@ func csiParams(b []byte) bool {
 // Pasted text, between the marks of a bracketed paste, is one key however
 // many reads it spans, and none of it is read as keys. What follows the end
 // mark is keys again.
-func (m *dashModel) inputBatch(b []byte, call func(app.DashAction)) {
+//
+// What a person types in the terminal of Live View changes nothing else, so
+// acted is then false and the screen needs no drawing.
+func (m *dashModel) inputBatch(b []byte, call func(app.DashAction)) (acted bool) {
 	feed := func(k dashKey) bool {
 		a := m.key(k)
-		m.drawn = nil
+		m.drawn, acted = nil, true
 		if a != nil {
 			call(*a)
 		}
@@ -229,7 +240,7 @@ func (m *dashModel) inputBatch(b []byte, call func(app.DashAction)) {
 					wipeBytes(m.paste[:len(m.paste)-keep])
 					m.paste, m.pasteLong = append(m.paste[:0], m.paste[len(m.paste)-keep:]...), true
 				}
-				return
+				return acted
 			}
 			rest := append([]byte(nil), m.paste[end+len(pasteEnd):]...)
 			m.pasted = m.paste[:end] // what keyPaste takes
@@ -237,7 +248,7 @@ func (m *dashModel) inputBatch(b []byte, call func(app.DashAction)) {
 			wipeBytes(m.paste)
 			m.paste, m.pasted, m.pasting, m.pasteLong = m.paste[:0], nil, false, false
 			if !more {
-				return
+				return acted
 			}
 			b = rest
 			continue
@@ -247,17 +258,28 @@ func (m *dashModel) inputBatch(b []byte, call func(app.DashAction)) {
 		if start >= 0 {
 			keys = b[:start]
 		}
-		for _, k := range parseKeys(keys) {
-			if !feed(k) {
-				return
+		for len(keys) > 0 {
+			var k dashKey
+			n := 0
+			if m.terminalTyping() {
+				status := m.status
+				k, n = m.typed(keys)
+				acted = acted || m.status != status // why it was not sent
+			} else if k, n = nextKey(keys); m.now.Before(m.deafUntil) {
+				k = dashKey{}
+			}
+			keys = keys[n:]
+			if k.code != keyNone && !feed(k) {
+				return acted
 			}
 		}
 		if start < 0 {
-			return
+			return acted
 		}
 		m.pasting = true
 		b = b[start+len(pasteStart):]
 	}
+	return acted
 }
 
 // wipeBytes overwrites b: pasted text can be a secret.
@@ -277,6 +299,9 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 	switch m.mode {
 	case modeInput, modeText, modeTypeConfirm, modeConfirm:
 		typing = true
+	}
+	if k.code == keyClick && m.clickTerminal(k.y-1, k.x-1) {
+		return nil
 	}
 	// The key line answers a press anywhere: a press on "n New" is the key n,
 	// on "y Confirm" the key y. It is the only part that works while text is
@@ -525,6 +550,10 @@ func frameWith(rows, prev []string, base string, cur, was caretPos) string {
 // read as keys. The text is used as bytes and never kept as a string, since
 // it can be a secret.
 func (m *dashModel) pasteKey(k dashKey) *app.DashAction {
+	if m.terminalTyping() {
+		m.pasteInTerminal()
+		return nil
+	}
 	switch m.mode {
 	case modeText, modeInput:
 	case modeTypeConfirm:

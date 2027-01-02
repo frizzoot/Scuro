@@ -222,7 +222,7 @@ func (d *demoHost) press(m *dashModel, name string) bool {
 			return false
 		}
 	}
-	if m.quit {
+	if m.quit || m.terminal != nil {
 		return false
 	}
 	d.poll(m)

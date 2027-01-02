@@ -24,6 +24,9 @@ func (m *dashModel) liveScreen(w, room int) []string {
 	m.liveTarget()
 	l := &m.live
 	l.hits, l.logFrom, l.logTo = nil, 0, 0
+	if m.terminal != nil {
+		m.terminal.caret, m.terminal.box.right = caretPos{}, 0
+	}
 	say := func(s, style string) []string {
 		var out []string
 		for _, t := range wrapText(s, w-2) {
@@ -65,25 +68,28 @@ func (m *dashModel) liveScreen(w, room int) []string {
 	switch {
 	case layout == liveFocusNetwork:
 		return append(out, m.liveNetTable(w, h, top)...)
+	case layout == liveFocusTerminal, m.terminalShown() && !wide && h < 24:
+		l.logTo = w
+		return append(out, m.liveTerminalBox(w, h, top, 0)...)
 	case layout == liveFocusLog || !wide && h < 8:
 		l.logTo = w
 		return append(out, m.liveLogBox(w, h)...)
 	case !wide:
 		rows, _ := m.liveRows()
-		// The network gets what it needs, up to half.
+		// The network gets what it needs, up to half. Beside a terminal it
+		// keeps its height, because programs draw again when theirs changes.
 		nh := min(max(len(rows)+2, 4), h/2)
+		if m.terminalShown() {
+			nh = h / 4
+		}
 		out = append(out, m.liveNetBoxes(w, nh, top, 0)...)
 		l.logTo = w
-		return append(out, m.liveLogBox(w, h-nh)...)
+		return append(out, m.liveLeftBox(w, h-nh, top+nh)...)
 	}
-	split := m.liveSplit
-	if split == 0 {
-		split = liveSplitUsual
-	}
-	lw := (w - 2) * split / 100
+	lw := m.liveLeftWidth(w)
 	rw := w - 2 - lw
 	l.logTo = lw
-	left := m.liveLogBox(lw, h)
+	left := m.liveLeftBox(lw, h, top)
 	var right []string
 	if b := m.liveBudgetRows(3); len(b) > 0 && h >= len(b)+2+10 {
 		right = m.box("DATA BUDGET", "", b, rw, len(b)+m.boxEdge(rw))
@@ -93,6 +99,28 @@ func (m *dashModel) liveScreen(w, room int) []string {
 		out = append(out, left[i]+"  "+right[i])
 	}
 	return out
+}
+
+// liveLeftBox draws the terminal, or the console log without one.
+func (m *dashModel) liveLeftBox(w, h, top int) []string {
+	if m.terminalShown() {
+		return m.liveTerminalBox(w, h, top, 0)
+	}
+	return m.liveLogBox(w, h)
+}
+
+// liveLeftWidth is where the divider is. Until the person moves it, a terminal
+// gets the 80 columns that most programs expect, if the network keeps a third.
+func (m *dashModel) liveLeftWidth(w int) int {
+	split := m.liveSplit
+	if split == 0 {
+		split = liveSplitUsual
+	}
+	lw := (w - 2) * split / 100
+	if m.liveSplit == 0 && m.terminalShown() {
+		lw = max(lw, min(80+2*(m.boxEdge(w)-1), (w-2)*2/3))
+	}
+	return lw
 }
 
 // boxRow is one row of a box. key names a row that can be selected.
@@ -113,6 +141,11 @@ func (m *dashModel) boxEdge(w int) int {
 // box draws a titled block in exactly w columns and h rows, with the look of
 // the panels (panelLines). note is at the right of the title.
 func (m *dashModel) box(title, note string, rows []boxRow, w, h int) []string {
+	return m.boxWith(title, note, rows, w, h, term.AnsiDim)
+}
+
+// boxWith is box with another style for its frame.
+func (m *dashModel) boxWith(title, note string, rows []boxRow, w, h int, line string) []string {
 	edge := m.boxEdge(w)
 	framed := edge == 2
 	inner := w
@@ -132,9 +165,9 @@ func (m *dashModel) box(title, note string, rows []boxRow, w, h int) []string {
 		}
 		return m.fit(segs, w, true, "")
 	}
-	head := []seg{{" " + title + " ", term.AnsiBold + term.AnsiBrightBlue}, {strings.Repeat("─", rule), term.AnsiDim}, {note, term.AnsiDim}}
+	head := []seg{{" " + title + " ", term.AnsiBold + term.AnsiBrightBlue}, {strings.Repeat("─", rule), line}, {note, line}}
 	if framed {
-		head = []seg{{"╭─ ", term.AnsiDim}, {title, term.AnsiBold + term.AnsiBrightBlue}, {" " + strings.Repeat("─", rule), term.AnsiDim}, {note, term.AnsiDim}, {"╮", term.AnsiDim}}
+		head = []seg{{"╭─ ", line}, {title, term.AnsiBold + term.AnsiBrightBlue}, {" " + strings.Repeat("─", rule), line}, {note, line}, {"╮", line}}
 	}
 	out := []string{draw(head)}
 	for i := range max(h-edge, 0) {
@@ -156,12 +189,12 @@ func (m *dashModel) box(title, note string, rows []boxRow, w, h int) []string {
 			}
 		}
 		if framed {
-			segs = append(append([]seg{{"│", term.AnsiDim}}, segs...), seg{"│", term.AnsiDim})
+			segs = append(append([]seg{{"│", line}}, segs...), seg{"│", line})
 		}
 		out = append(out, draw(segs))
 	}
 	if framed {
-		out = append(out, draw([]seg{{"╰" + strings.Repeat("─", inner) + "╯", term.AnsiDim}}))
+		out = append(out, draw([]seg{{"╰" + strings.Repeat("─", inner) + "╯", line}}))
 	}
 	return out[:min(len(out), h)]
 }

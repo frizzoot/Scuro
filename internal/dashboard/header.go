@@ -509,10 +509,14 @@ func (m *dashModel) sectionBarLayout(g, cur, indent, w int, reserve []seg, keepR
 	return compact, hits
 }
 
-// headerMode is the mode the header describes: help shows where it was opened.
+// headerMode is the mode the header describes: help and a question show where
+// they were opened.
 func (m *dashModel) headerMode() dashMode {
-	if m.mode == modeHelp {
+	switch m.mode {
+	case modeHelp:
 		return m.helpBack
+	case modeConfirm:
+		return m.confirmBack
 	}
 	return m.mode
 }

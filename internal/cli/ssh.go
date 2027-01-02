@@ -470,7 +470,7 @@ func sshSession(self string, a sshArgs, v helperipc.VMInfo, stderr io.Writer) (r
 		uiProgress(stderr, "The network of %s is blocked. SSH opens no tunnels and does not forward your keys", v.Name)
 	}
 	argv := sshArgv(self, a, port, known)
-	if len(a.rest) == 0 && (a.child || term.IsTTY(stderr) && term.IsTTY(os.Stdin)) {
+	if len(a.rest) == 0 && os.Getenv(embeddedTerminal) == "" && (a.child || term.IsTTY(stderr) && term.IsTTY(os.Stdin)) {
 		// An interactive login looks like the host's own shell when the
 		// account name matches, so say where the session starts and ends.
 		host, _ := os.Hostname()

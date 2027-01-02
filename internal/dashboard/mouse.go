@@ -129,7 +129,7 @@ func (m *dashModel) clickKeyLine(x int) *app.DashAction {
 
 // keyOfEntry is the key a key-line entry names.
 func (m *dashModel) keyOfEntry(entry string) (dashKey, bool) {
-	tok := strings.Fields(entry)[0]
+	tok := strings.Fields(strings.TrimPrefix(entry, "Ctrl-] "))[0]
 	switch {
 	case tok == "Any" || tok == "Other:":
 		// "Any other key: Cancel" on a question, "... Back" on the help.
