@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -128,14 +129,21 @@ func hostSetup(t *testing.T, root, script string, env ...string) (string, error)
 		t.Fatal(err)
 	}
 	sudo, cli := filepath.Join(root, "sudo"), filepath.Join(root, "scuro")
-	writeTestFile(t, sudo, fakeSudo)
-	// setup_firewall gets the rules from the scuro command.
-	writeTestFile(t, cli, `#!/bin/sh
+	// No process starts while the two programs are open for writing. It would
+	// inherit the open file, and Linux then refuses to run the program with
+	// "Text file busy". These tests run in parallel, so this did happen.
+	func() {
+		syscall.ForkLock.RLock()
+		defer syscall.ForkLock.RUnlock()
+		writeTestFile(t, sudo, fakeSudo)
+		// setup_firewall gets the rules from the scuro command.
+		writeTestFile(t, cli, `#!/bin/sh
 printf '%s\n' "$*" > "$SCURO_TEST_ROOT/firewall-args"
 while [ "$1" != -settings-out ]; do shift; done
 echo '{"new": "settings"}' > "$2"
 echo 'new rules'
 `)
+	}()
 	for _, p := range []string{sudo, cli} {
 		if err := os.Chmod(p, 0o755); err != nil {
 			t.Fatal(err)
