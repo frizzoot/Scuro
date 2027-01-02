@@ -171,6 +171,7 @@ func demoVMs() []demoVM {
 	for i := range vms {
 		v := &vms[i]
 		if v.info.State != helperipc.StateStopped {
+			v.info.Instance = "demo-" + v.info.Name
 			demoSecure(&v.info)
 		} else {
 			v.info.Owner = "demo"
@@ -391,6 +392,32 @@ func demoActivity(name string) *helperipc.NetActivity {
 			row("pypi.org", 443, router.Opened, 9, 12*time.Minute, false)}
 	}
 	return a
+}
+
+// demoLive is what the status stream says of a demo VM.
+func demoLive(v demoVM) liveStatus {
+	disk := func(mib int) (used, total int64) { return int64(mib) * 18 / 100, int64(mib) }
+	r := helperipc.WatchRecord{Record: helperipc.WatchSnapshot, Name: v.info.Name, Instance: v.info.Instance,
+		VM: &helperipc.WatchVM{Label: v.info.Label, State: v.info.State, Health: v.info.Health, Started: time.Unix(v.info.Started, 0)},
+		Resources: &helperipc.WatchResources{Reason: helperipc.WatchPaused, Allocated: helperipc.WatchAllocated{VCPUs: v.detail.VCPUs,
+			MemoryMiB: v.detail.MemoryMiB, ScratchMiB: v.detail.ScratchMiB, VaultMiB: v.detail.VaultMiB}},
+		Network:  &helperipc.WatchNetwork{NetActivity: *demoActivity(v.info.Name), Refused: v.detail.Denied},
+		Budget:   &helperipc.WatchBudget{},
+		Controls: &helperipc.WatchControls{},
+	}
+	if s := v.info.Stats; s != nil {
+		r.Resources.Reason = ""
+		u := &helperipc.WatchUsed{SampledAt: demoNow, CPUPercent: &s.CPUPercent, MemoryMiB: s.MemUsedMiB, MemoryTotalMiB: s.MemTotalMiB}
+		u.ScratchMiB, u.ScratchTotalMiB = disk(v.detail.ScratchMiB)
+		u.VaultMiB, u.VaultTotalMiB = disk(v.detail.VaultMiB)
+		r.Resources.Used = u
+	}
+	if v.info.Name == "analysis" {
+		used, midnight := uint64(1229)<<20, demoNow.Truncate(24*time.Hour).Add(24*time.Hour)
+		*r.Budget = helperipc.WatchBudget{Limited: true, State: "ok", Period: "day", ResetsAt: &midnight,
+			Counters: []helperipc.WatchCounter{{Scope: "vm", Direction: "upload", UsedBytes: &used, LimitBytes: 5 << 30}}}
+	}
+	return liveStatus{phase: liveOn, rec: r, at: demoNow}
 }
 
 // demoBackend answers the daemon's requests for the demo host.

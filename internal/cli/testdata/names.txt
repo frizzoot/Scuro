@@ -342,6 +342,7 @@ scuro logs
 scuro logs -f
 scuro logs -instance
 scuro logs -n
+scuro logs -stdin-cancel
 scuro mcp
 scuro mcp -allow-run
 scuro mcp -any-vm
@@ -585,3 +586,4 @@ scuro version -json
 scuro watch
 scuro watch -instance
 scuro watch -json
+scuro watch -stdin-cancel

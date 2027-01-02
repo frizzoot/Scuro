@@ -274,15 +274,24 @@ func logsCmd(args []string, stdout, stderr io.Writer) int {
 	n := fs.Int("n", 40, "number of lines from the end")
 	follow := fs.Bool("f", false, "go on with new text until the VM stops (Ctrl-C ends it too)")
 	instance := fs.String("instance", "", "read only the log of the VM instance with this ID")
+	stdinCancel := fs.Bool("stdin-cancel", false, "with -f, end when standard input closes")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 || *n < 1 || *n > helperipc.MaxLogLines || flagGiven(fs, "instance") && !validInstance(*instance) {
-		fmt.Fprintf(stderr, "Usage: scuro logs [-f] [-n 1-%d] [-instance ID] NAME\n", helperipc.MaxLogLines)
+	if fs.NArg() != 1 || *n < 1 || *n > helperipc.MaxLogLines || *stdinCancel && !*follow || flagGiven(fs, "instance") && !validInstance(*instance) {
+		fmt.Fprintf(stderr, "Usage: scuro logs [-f [-stdin-cancel]] [-n 1-%d] [-instance ID] NAME\n", helperipc.MaxLogLines)
 		return 2
 	}
 	if *follow || *instance != "" {
-		return followLogs(fs.Arg(0), *instance, *n, *follow, stdout, stderr)
+		// Ctrl-C ends the follower, but the terminal gets a complete last line.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if *stdinCancel {
+			var cancel context.CancelFunc
+			ctx, cancel = untilStdinCloses(ctx)
+			defer cancel()
+		}
+		return followLogs(ctx, fs.Arg(0), *instance, *n, *follow, stdout, stderr)
 	}
 	return callDaemon(helperipc.Request{Op: helperipc.OpLogs, Name: fs.Arg(0), Lines: *n}, false, stdout, stderr)
 }
@@ -293,8 +302,8 @@ var logPause, logPauseMore = 500 * time.Millisecond, 50 * time.Millisecond
 
 // followLogs prints the last lines of a console log, of the boot instance when
 // it is not empty. With follow it goes on with what the VM adds until this boot
-// ends.
-func followLogs(name, instance string, lines int, follow bool, stdout, stderr io.Writer) int {
+// or ctx ends.
+func followLogs(ctx context.Context, name, instance string, lines int, follow bool, stdout, stderr io.Writer) int {
 	req := helperipc.Request{Op: helperipc.OpLogs, Name: name, Lines: lines, Follow: &helperipc.LogPosition{Instance: instance}}
 	lineOpen := false // the text so far does not end with a line end
 	endLine := func() {
@@ -303,9 +312,6 @@ func followLogs(name, instance string, lines int, follow bool, stdout, stderr io
 		}
 		lineOpen = false
 	}
-	// Ctrl-C ends the follower, but the terminal gets a complete last line.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	tooOld := func() int {
 		term.UIErr(stderr, "The running Scuro services are older than this command and cannot follow a log", "Stop the VMs, then restart the services: sudo systemctl restart scuro-helper.service scuro.service")
 		return 1

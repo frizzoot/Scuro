@@ -1,24 +1,21 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
-	"time"
 
 	"scuro/internal/app"
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
-	"scuro/internal/proto"
 	"scuro/internal/term"
 )
 
-// watchSilence is how long watch waits for a record. The service sends one at
-// least every helperipc.WatchHeartbeatEvery.
-var watchSilence = 4 * helperipc.WatchHeartbeatEvery
+// watchSilence is how long watch waits for a record. Tests make it shorter.
+var watchSilence = daemon.WatchSilence
 
 // watchCmd prints the status of a running VM for another program, one JSON
 // object in each line, until this boot of the VM ends.
@@ -28,6 +25,7 @@ func watchCmd(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = flagUsage(fs, stderr)
 	instance := fs.String("instance", "", "watch only the VM instance with this ID")
 	asJSON := fs.Bool("json", false, "write one JSON object in each line (required)")
+	stdinCancel := fs.Bool("stdin-cancel", false, "end when standard input closes")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -36,18 +34,27 @@ func watchCmd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	name := vmName(fs.Arg(0))
-	c, err := openWatch(helperipc.Request{Op: helperipc.OpWatch, Name: name, ExpectedInstance: *instance}, stderr)
+	w, err := daemon.OpenWatch(app.DaemonSocket, name, *instance, watchSilence)
 	if err != nil {
+		watchRefused(err, name, *instance, stderr)
 		return 1
 	}
-	defer c.Close()
+	defer w.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	if *stdinCancel {
+		ctx, cancel = untilStdinCloses(ctx)
+	}
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { w.Close() })()
 	enc := json.NewEncoder(stdout)
 	for {
-		c.SetReadDeadline(time.Now().Add(watchSilence))
-		var rec helperipc.WatchRecord
-		if err := proto.ReadMax(c, daemon.TypeWatch, &rec, helperipc.MaxFrame); err != nil {
+		rec, err := w.Next()
+		if ctx.Err() != nil {
+			return 130
+		}
+		if err != nil {
 			why := "The connection to the Scuro service was lost"
-			if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() {
+			if daemon.WatchTimedOut(err) {
 				why = "The Scuro service does not answer any more"
 			}
 			term.UIErr(stderr, fmt.Sprintf("%s. %s may still be running", why, name))
@@ -65,33 +72,18 @@ func watchCmd(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// openWatch asks the service for a status stream. It says why there is none.
-func openWatch(req helperipc.Request, stderr io.Writer) (net.Conn, error) {
-	c, err := net.DialTimeout("unix", app.DaemonSocket, 5*time.Second)
-	if err != nil {
-		app.DaemonUnreachable(stderr, err)
-		return nil, err
-	}
-	var resp helperipc.Response
-	c.SetDeadline(time.Now().Add(time.Minute)) // a start of another VM can hold up the answer
-	if err = proto.WriteMax(c, daemon.TypeRequest, req, helperipc.MaxFrame); err == nil {
-		err = daemon.ReadCLIResponse(c, &resp)
-	}
+// watchRefused says why there is no status stream.
+func watchRefused(err error, name, instance string, stderr io.Writer) {
+	req := helperipc.Request{Op: helperipc.OpWatch, Name: name, ExpectedInstance: instance}
+	var no *daemon.WatchRefusedError
 	switch {
-	case err != nil:
+	case !errors.As(err, &no):
 		app.DaemonUnreachable(stderr, err)
-	case helperipc.IsOldDaemon(req.Op, resp.Error):
-		err = errors.New(resp.Error)
+	case helperipc.IsOldDaemon(req.Op, no.Msg):
 		term.UIErr(stderr, "The running Scuro service is older than this command and has no status stream",
 			"Stop the VMs, then restart the services: "+restartServices)
-	case resp.Error != "":
-		err = errors.New(resp.Error)
-		msg := helperipc.PlainError(resp.Error)
-		term.UIErr(stderr, msg, opHint(req, msg))
 	default:
-		c.SetDeadline(time.Time{})
-		return c, nil
+		msg := helperipc.PlainError(no.Msg)
+		term.UIErr(stderr, msg, opHint(req, msg))
 	}
-	c.Close()
-	return nil, err
 }

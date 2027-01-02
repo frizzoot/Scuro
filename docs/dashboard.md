@@ -97,13 +97,16 @@ The VM list shows each VM with its state, health, uptime, processor and memory u
 
 Press `o` to log in to the selected VM over SSH in this terminal: **Open Terminal** on a running VM, **Start and Connect** on a stopped one. If the VM restarted or was replaced after the dashboard read the list, the login stops with an error. When the session ends, the dashboard comes back, and the VM keeps running.
 
+Press `O` for a shell in a running VM without an SSH server, such as Workbench. The guest agent runs the shell, so the policy needs `network.host_exec`, and the image needs the guest agent of this version. The shell has the same user and rights as `scuro exec`. **Open Terminal** is for SSH only: if one of the two is not possible, the dashboard does not use the other one instead. [Run commands and copy files](running-vms.md#run-commands-and-copy-files) describes both.
+
 Press `a` to see every action for the selected VM, with its key. Press `/` to filter the list by label, hostname, image, state or owner. Press `l` to see the console log, even for a stopped VM.
 
 <!-- keys: Machines -->
 | Where | Key | Action | What it does |
 | --- | --- | --- | --- |
 | Show | `←→, [ ]` | Active, All, Stopped | Which Machines the List Shows (Active Is Running and Paused) |
-| View | `Enter, i` | Details | Overview, Reach, Security, Resources and Logs |
+| View | `Enter, i` | Details | Overview, Live View, Reach, Security, Resources and Logs |
+| View | `w` | Live View | Use, Requests and Console Log of a Running VM While They Change |
 | View | `a` | Actions | Menu of Everything That Fits the Selected VM |
 | View | `l` | Console Log | Recent Console Output of a Running or Stopped VM |
 | View | `/` | Filter | By Label, Hostname, Image, State or Owner (Esc Clears) |
@@ -116,6 +119,7 @@ Press `a` to see every action for the selected VM, with its key. Press `/` to fi
 | Lifecycle | `N` | Block/Restore Network | Block the Network of This VM, or Restore It |
 | Lifecycle | `d` | Remove | Remove the Saved VM and Keep Its Storage |
 | Connect | `o` | Open Terminal | Log In Over SSH in This Terminal. A Stopped VM Starts First |
+| Connect | `O` | Open Shell | A Shell Through the Guest Agent, for a VM Without SSH |
 | Manage | `n` | New | Create a VM. The Form Is Already Filled In |
 | Manage | `c` | Clone | Same Image and Policy, New Empty Storage |
 | Manage | `R` | Edit Label | Change the Label. The Hostname Stays |
@@ -130,9 +134,10 @@ storage. [Projects](projects.md)
 
 ### Details
 
-Press Enter or `i` to open the details of the selected VM. The details have five sections:
+Press Enter or `i` to open the details of the selected VM. The details have six sections:
 
 - **Overview**: four panels. STATUS shows the state, health, uptime, image and owner. SECURITY shows each protection now, next to what the policy asks for. RESOURCES and NETWORK show what the VM got and its network rules.
+- **[Live View](#live-view)**: the resource use, network requests and console log of the VM, which update automatically.
 - **Reach**: first an ACCESS summary, one row for each kind of access: Internet destinations, VM routes, incoming connections, host exec, storage and what a stop clears, credentials by name, what changes at the next start, and what is not known yet. An imported disk keeps changes after a stop unless its policy asks for a fresh copy each run. On Restart says No Change only when the saved and running policies are both known and the same. The summary does not say if the access is safe. A read-only web rule still sends data in request addresses and headers. Then the details: what the VM can reach (other VMs, internet destinations, host ports) and who can reach it, in plain words, with the connections that were recently blocked or failed.
 - **Security**: each protection (secure channel, measured boot, end-to-end encryption, scratch encryption) as the VM reports it now, and the reason if it is off.
 - **Resources**: vCPUs, memory, scratch disk, vault and GPU.
@@ -143,7 +148,8 @@ Press Enter or `i` to open the details of the selected VM. The details have five
 <!-- keys: Machine Details -->
 | Where | Key | Action | What it does |
 | --- | --- | --- | --- |
-| View | `←→, [ ]` | Sections | Overview, Reach, Security, Resources and Logs |
+| View | `←→, [ ]` | Sections | Overview, Live View, Reach, Security, Resources and Logs |
+| View | `w` | Live View | Use, Requests and Console Log of a Running VM While They Change |
 | View | `↑↓, j k` | Scroll | Scroll Any Detail Section or Console Logs |
 | View | `PgUp/PgDn, Home/End` | Page | Scroll by Page or Jump to Top or Bottom |
 | View | `<, >` | Switch VM | Previous or Next VM, Same Section |
@@ -151,6 +157,7 @@ Press Enter or `i` to open the details of the selected VM. The details have five
 | Manage | `a` | Actions | Menu of Everything That Fits This VM |
 | Reach | `A` | Net Activity | Open Network Activity Filtered to This VM |
 | Connect | `o` | Open Terminal | Log In Over SSH in This Terminal. A Stopped VM Starts First |
+| Connect | `O` | Open Shell | A Shell Through the Guest Agent, for a VM Without SSH |
 | Lifecycle | `b` | Start | Start a Stopped Saved VM |
 | Lifecycle | `p` | Pause/Resume | Pause a Running VM or Resume a Paused VM |
 | Lifecycle | `s` | Stop | Request Shutdown, Power Off if It Fails |
@@ -163,6 +170,50 @@ Press Enter or `i` to open the details of the selected VM. The details have five
 | Manage | `P` | Apply Policy File | Choose a Policy File, Review the Changes, Then Apply |
 | Manage | `v` | VM Rules | What This VM Can Do Now, in Access › VM Rules |
 | Manage | `t` | Attest | Verify Measured Boot (Security) |
+<!-- end of keys -->
+
+### Live View
+
+Press `w` on a running VM to monitor it. Live View updates automatically, and it only displays information: it starts nothing in the VM and changes no policy, unless you select an action. The VM keeps running when you leave the page.
+
+- The top rows show the state of the VM, its use of vCPUs, memory, scratch disk, vault and data budget, and whether its network is open or blocked. A narrow window shows fewer values. The line **● Live** below them means that the values are current. If the connection to the Scuro service is lost, this line changes to **Not Connected**. The last values stay on the screen while the dashboard tries to connect again.
+- **BLOCKED REQUESTS** lists the connections that Scuro refused, with the newest first. **RECENT ACTIVITY** lists the allowed and the failed connections. If the window is too small for both lists, a single list with the title **NETWORK** shows all connections, with the blocked ones first.
+- **DATA BUDGET** shows each data limit of the VM, how much of it is used, and when it resets. This part appears only if the policy sets a limit.
+- **CONSOLE LOG** shows the console output since the VM started, and follows new lines. PgUp scrolls back, and the text then stays in place until you press End.
+
+Press `L` to use the whole window for the network lists, which then also show the reason for each result. Press `L` again to use it for the console log, and once more to show both parts. `+` and `-` change how much space each part has.
+
+Select a request with Up and Down. While a request is selected, the rows stay in place, and the title counts the new requests, for example **2 New**. Press Home to show the new requests, or Esc to end the selection and follow the list again.
+
+Press Enter on a request to read an explanation of its result. If a site was blocked because the policy has no rule for it, **Allow Read-Only** can add one. The dashboard first shows the exact change of the policy and how long it applies, and asks for confirmation. Afterwards, run the request in the VM again, because Scuro does not repeat it.
+
+When the VM stops, the last values stay on the screen. If the VM starts again, press Enter to monitor the new start.
+
+[VM status for other programs](running-vms.md#vm-status-for-other-programs) describes how another program can get the same information.
+
+<!-- keys: Live View -->
+| Where | Key | Action | What it does |
+| --- | --- | --- | --- |
+| View | `L` | Layout | Balanced, Network Only or Console Log Only |
+| View | `+, -` | Divider | More Room for the Log or for the Network |
+| View | `←→, [ ]` | Sections | The Other Sections of This VM |
+| View | `<, >` | Switch VM | Previous or Next VM |
+| Network | `↑↓, j k` | Select | Select a Row. The List Stops and Counts New Rows |
+| Network | `Enter` | Details | What the Result Means, and Allow Read-Only |
+| Network | `Home` | Newest | Show the New Rows and Select the First |
+| Network | `Esc` | Clear | End the Selection. Again: Leave Live View |
+| Console Log | `PgUp/PgDn` | Scroll | Older and Newer Lines |
+| Console Log | `End` | Latest | Follow the Newest Lines Again |
+| Manage | `a` | Actions | Menu of Everything That Fits This VM |
+| Connect | `o` | Open Terminal | Log In Over SSH. Live View Returns After It |
+| Connect | `O` | Open Shell | A Shell Without SSH. Live View Returns After It |
+| Lifecycle | `b` | Start | Start a Stopped Saved VM |
+| Lifecycle | `p` | Pause/Resume | Pause a Running VM or Resume a Paused VM |
+| Lifecycle | `s` | Stop | Request Shutdown, Power Off if It Fails |
+| Lifecycle | `S` | Force Stop | Power Off Immediately Without a Clean Shutdown |
+| Lifecycle | `r` | Restart | Stop and Start Again (Asks First) |
+| Lifecycle | `N` | Block/Restore Network | Block the Network of This VM, or Restore It |
+| Lifecycle | `d` | Remove | Remove the Saved VM and Keep Its Storage |
 <!-- end of keys -->
 
 ### New VM
@@ -380,7 +431,7 @@ The dashboard asks before it changes something. Press `y` to confirm. Press any 
 
 **Change what a VM may reach.** On Access › Policy Files, press `n` for a new file or `e` to edit one. Then press `a` and choose the VM. Read the review to its end, select **Apply Now** (**Save for Next Start** for a stopped VM) and press Enter.
 
-**Find why a connection failed.** On Network › Network Activity, select the row and press Enter. The details show the rule that is missing, the limit that was reached or the route, if there is one.
+**Find why a connection failed.** On Network › Network Activity, select the row and press Enter. The details show the rule that is missing, the limit that was reached or the route, if there is one. To monitor the requests while a program in the VM makes them, press `w` to open [Live View](#live-view) instead.
 
 **See which policy allows a connection.** A route between two VMs needs a rule in the policy of each VM. On Access › VM Rules, select a VM: the rows under the list count what its own policy allows (outgoing and incoming routes, Internet, host access). Press `o` to see its routes in Network, or `P` to apply another policy file to it.
 

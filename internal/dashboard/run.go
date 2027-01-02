@@ -140,15 +140,19 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 			own = append(own, dashResult{act: a, resp: &helperipc.Response{}, err: errors.New("Read-only mode. Changes are disabled")})
 			return
 		}
-		if a.Req.Op == opFirewallEdit || a.Req.Op == opPolicyEdit || a.Req.Op == opGPUHandoff || a.Req.Op == opConnect {
+		if a.Req.Op == opFirewallEdit || a.Req.Op == opPolicyEdit || a.Req.Op == opGPUHandoff || a.Req.Op == opConnect || a.Req.Op == opShell {
 			// Needs the real terminal (a password prompt, an editor, an SSH
-			// session): runs here, not beside the loop.
+			// session, a shell): runs here, not beside the loop.
 			resp := &helperipc.Response{}
-			wait := a.Req.Op != opPolicyEdit && a.Req.Op != opConnect
+			wait := a.Req.Op != opPolicyEdit && a.Req.Op != opConnect && a.Req.Op != opShell
 			err := suspend(out, in, keys, &restore, wait, func() error {
 				switch a.Req.Op {
 				case opConnect:
 					rc, err := runConnect(a.Req.Name, a.Argv[0])
+					resp.Log = strconv.Itoa(rc)
+					return err
+				case opShell:
+					rc, err := runShell(a.Req.Name, a.Argv[0])
 					resp.Log = strconv.Itoa(rc)
 					return err
 				case opPolicyEdit:
@@ -324,6 +328,12 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 	// a list loading); otherwise this ticker draws nothing.
 	spin := time.NewTicker(app.SpinEvery)
 	defer spin.Stop()
+	// Live View reads its stream beside this loop, and its log more often than
+	// the lists.
+	live := newLiveReader(openLiveStream)
+	defer live.follow("", "")
+	liveLog := time.NewTicker(liveLogEvery)
+	defer liveLog.Stop()
 	// poll is a timer read: skipped while the last one of the same source is
 	// still outstanding, so a slow daemon is not asked again and again.
 	call0 := call
@@ -406,6 +416,19 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 				continue
 			}
 			m.spin++
+		case <-live.changed:
+			if st, ok := live.status(); ok {
+				if a := m.liveNews(st); a != nil {
+					poll(*a)
+				}
+			}
+		case <-liveLog.C:
+			a := m.liveLogAction()
+			if a == nil {
+				continue
+			}
+			poll(*a)
+			continue // its answer draws
 		case <-resize:
 			m.w, m.h = term.TermSize(int(out.Fd()))
 			writeAll(out, "\033[2J")
@@ -420,6 +443,12 @@ func runDashboard(be app.Backend, in, out *os.File, every time.Duration, readOnl
 		if d := m.refreshEvery(); d != every { // changed on the Settings screen
 			every = d
 			tick.Reset(d)
+		}
+		if name, instance := m.liveTarget(); name != live.name || instance != live.instance {
+			live.follow(name, instance)
+			if a := m.liveLogAction(); a != nil {
+				poll(*a)
+			}
 		}
 		if !m.quit {
 			draw()
@@ -634,9 +663,12 @@ func (m *dashModel) pollActions() []app.DashAction {
 			add(app.DashAction{Req: helperipc.Request{Op: opPeerList}, Local: true})
 		}
 	}
+	if a := m.liveLogAction(); a != nil {
+		add(*a)
+	}
 	if m.mode == modeInfo && m.infoVM != "" {
 		add(app.DashAction{Req: helperipc.Request{Op: helperipc.OpInfo, Name: m.infoVM}})
-		if m.infoSec == detReach {
+		if m.infoSec == detReach || m.infoSec == detLive {
 			add(app.DashAction{Req: helperipc.Request{Op: helperipc.OpNetwork}}) // routes, joined from both ends
 		}
 	}

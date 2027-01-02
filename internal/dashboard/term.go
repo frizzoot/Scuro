@@ -314,6 +314,9 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 	}
 	switch k.code {
 	case keyWheelUp, keyWheelDown:
+		if m.mode == modeInfo && m.infoSec == detLive {
+			return m.liveWheel(k.code == keyWheelUp, k.x-1)
+		}
 		return m.wheel(k.code == keyWheelUp)
 	}
 	row := k.y - 1
@@ -365,6 +368,9 @@ func (m *dashModel) mouseKey(k dashKey) *app.DashAction {
 		}
 		m.nv.sel = item
 		return nil
+	}
+	if m.mode == modeInfo && m.infoSec == detLive {
+		return m.liveClick(row, k.x-1)
 	}
 	sel, top, bottom := selectionBlock(m.drawn)
 	if sel < 0 || row < top || row > bottom {

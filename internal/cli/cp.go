@@ -207,12 +207,8 @@ func cpCmd(args []string, stdout, stderr io.Writer) int {
 	context.AfterFunc(ctx, stop) // a second Ctrl-C ends the process
 	if a.stdinCancel {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithCancel(ctx)
+		ctx, cancel = untilStdinCloses(ctx)
 		defer cancel()
-		go func() {
-			io.Copy(io.Discard, cpStdin)
-			cancel()
-		}()
 	}
 	if a.transport != "ssh" {
 		// Through the VM's agent when its policy allows (no sshd needed).
@@ -276,8 +272,19 @@ func cpCmd(args []string, stdout, stderr io.Writer) int {
 	return 1
 }
 
-// cpStdin is where -stdin-cancel waits for the end. Tests replace it.
-var cpStdin io.Reader = os.Stdin
+// cancelStdin is where -stdin-cancel waits for the end. Tests replace it.
+var cancelStdin io.Reader = os.Stdin
+
+// untilStdinCloses is -stdin-cancel: a context that ends when standard input
+// closes, so a command ends with the program that started it.
+func untilStdinCloses(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		io.Copy(io.Discard, cancelStdin)
+		cancel()
+	}()
+	return ctx, cancel
+}
 
 // copyResult reports a copy that ended and returns its exit status.
 func copyResult(a cpArgs, vm, transport string, rc int, stdout, stderr io.Writer) int {

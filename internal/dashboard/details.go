@@ -15,7 +15,8 @@ import (
 )
 
 // The detail screen of one VM has sections, as a screen has: Overview (the
-// four panels, dashinfo.go), Reach, Security, Resources and Logs. Left and
+// four panels, dashinfo.go), Live View (live.go), Reach, Security, Resources
+// and Logs. Left and
 // Right move between them and Up and Down go to the previous or next VM, so
 // the same section of two VMs can be compared. Overview stays the summary;
 // the other sections show everything, unfolded, and say where each fact
@@ -23,6 +24,7 @@ import (
 
 const (
 	detOverview = iota
+	detLive     // Live View
 	detReach
 	detSecurity
 	detResources
@@ -30,7 +32,7 @@ const (
 	numDetails
 )
 
-var detailNames = [numDetails]string{"Overview", "Reach", "Security", "Resources", "Logs"}
+var detailNames = [numDetails]string{"Overview", "Live View", "Reach", "Security", "Resources", "Logs"}
 
 // attestNote is the outcome of the last attestation of a VM in this session.
 type attestNote struct {
@@ -132,6 +134,21 @@ func (m *dashModel) infoKey(k dashKey) *app.DashAction {
 	r := rune(0)
 	if k.code == keyRune {
 		r = k.r
+	}
+	if m.infoSec == detLive {
+		if act, done := m.liveKey(k); done {
+			return act
+		}
+		if !m.selectVM(m.infoVM) {
+			// The VM left the list. No other VM takes its place for a key.
+			sel := m.sel
+			m.sel = -1
+			defer func() {
+				if m.sel < 0 {
+					m.sel = sel
+				}
+			}()
+		}
 	}
 	page := max(m.h-8, 1)
 	switch {
@@ -253,6 +270,9 @@ func (m *dashModel) detailTabs() []seg {
 func (m *dashModel) infoLines(w, room int) []string {
 	if m.monitor || m.infoSec == detOverview {
 		return m.overviewLines(w, room)
+	}
+	if m.infoSec == detLive {
+		return m.liveScreen(w, room)
 	}
 	v, ok := m.selected()
 	if !ok {

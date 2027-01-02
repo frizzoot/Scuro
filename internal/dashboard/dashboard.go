@@ -181,6 +181,10 @@ type dashModel struct {
 	infoVM   string
 	infoSec  int // section of the detail screen (detOverview ...)
 	infoTop  int // scroll position of a section longer than the window
+	// live is Live View. Its layout and the place of its divider stay for
+	// the session.
+	live                  liveView
+	liveLayout, liveSplit int
 	// attests is the last attestation of each VM in this session.
 	attests       map[string]attestNote
 	projects      []app.ProjectResult
@@ -522,7 +526,7 @@ const (
 // shows the state of every member, so the list request asks for the saved
 // ones too.
 func (m *dashModel) wantAll() bool {
-	return m.listSec != listRunning || m.viewSec == viewProjects && (m.mode == modeView || m.mode == modeMenu || m.mode == modeText)
+	return m.listSec != listRunning || m.liveShown() || m.viewSec == viewProjects && (m.mode == modeView || m.mode == modeMenu || m.mode == modeText)
 }
 
 // visible is what the current section shows of a list from the daemon.
@@ -531,7 +535,15 @@ func (m *dashModel) visible(vms []helperipc.VMInfo) []helperipc.VMInfo {
 		return vms
 	}
 	var out []helperipc.VMInfo
+	live := ""
+	if m.liveShown() {
+		live = m.infoVM // listed also when it stops, so its keys keep working
+	}
 	for _, v := range vms {
+		if v.Name == live {
+			out = append(out, v)
+			continue
+		}
 		if m.listSec != listAll && (app.State(v) == helperipc.StateStopped) != (m.listSec == listStopped) {
 			continue
 		}
@@ -871,6 +883,9 @@ func (m *dashModel) rune(r rune) *app.DashAction {
 		m.mode, m.logsVM, m.logs, m.logOff = modeLogs, v.Name, "", 0
 		return &app.DashAction{Req: helperipc.Request{Op: helperipc.OpLogs, Name: v.Name, Lines: m.logLines()}}
 	}
+	if r == 'w' {
+		return m.openLive()
+	}
 	if a, handled := m.vmMoreKey(r, v); handled {
 		return a
 	}
@@ -976,6 +991,10 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		return m.policyKept(r)
 	case opConnect:
 		return m.connected(r)
+	case helperipc.OpExec:
+		return m.shellChecked(r)
+	case opShell:
+		return m.shellEnded(r)
 	case helperipc.OpApply:
 		if r.act.Req.DryRun {
 			return m.policyPreviewed(r)
@@ -1024,7 +1043,7 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 			m.setVMs(r.resp.VMs)
 			m.listFull = r.act.Req.All
 			m.settleRetry(true)
-			if v, ok := m.selected(); m.mode == modeInfo && ok && v.Name != m.infoVM {
+			if v, ok := m.selected(); m.mode == modeInfo && ok && v.Name != m.infoVM && !m.liveShown() {
 				return m.openInfo() // the selected VM changed under us
 			}
 		}
@@ -1223,6 +1242,10 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		}
 		return nil
 	case helperipc.OpLogs:
+		if r.act.Req.Follow != nil {
+			m.liveLogRead(r)
+			return nil
+		}
 		if m.mode == modeLogs && m.logsVM == r.act.Req.Name {
 			switch {
 			case r.err != nil:

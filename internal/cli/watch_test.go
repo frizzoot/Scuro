@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +19,7 @@ func TestWatchNeedsItsOptions(t *testing.T) {
 	})
 	for _, args := range [][]string{{"web"}, {"-json"}, {"-json", "web", "db"}, {"-json", "-instance", "", "web"}, {"-json", "-instance", "a b", "web"}} {
 		var out, errs bytes.Buffer
-		if code := run(append([]string{"watch"}, args...), &out, &errs); code != 2 || out.Len() != 0 || !strings.Contains(errs.String(), "scuro watch -json [-instance ID] VM") {
+		if code := run(append([]string{"watch"}, args...), &out, &errs); code != 2 || out.Len() != 0 || !strings.Contains(errs.String(), "scuro watch -json [-stdin-cancel] [-instance ID] VM") {
 			t.Errorf("%q: exit %d, %q, %q", args, code, &out, &errs)
 		}
 	}
@@ -58,3 +60,49 @@ func TestWatchReaderGone(t *testing.T) {
 type goneWriter struct{ n int }
 
 func (w *goneWriter) Write([]byte) (int, error) { w.n++; return 0, errors.New("broken pipe") }
+
+// With -stdin-cancel the command ends with the program that started it, also
+// while the VM has nothing to report.
+func TestStdinCancel(t *testing.T) {
+	watchRecords, watchOpen = []helperipc.WatchRecord{{Record: helperipc.WatchSnapshot, Name: "web"}}, make(chan struct{})
+	defer func(in io.Reader) { close(watchOpen); watchRecords, watchOpen, cancelStdin = nil, nil, in }(cancelStdin)
+	scriptedDaemon(t, func(req helperipc.Request) helperipc.Response {
+		if req.Op == helperipc.OpLogs {
+			return helperipc.Response{Log: "login: ", Follow: &helperipc.LogFollow{LogPosition: helperipc.LogPosition{Instance: "a", Offset: 7}}}
+		}
+		return helperipc.Response{}
+	})
+	for _, args := range [][]string{{"watch", "-json", "-stdin-cancel", "web"}, {"logs", "-f", "-stdin-cancel", "web"}} {
+		in, end := io.Pipe()
+		cancelStdin = in
+		out, done := &firstWrite{seen: make(chan struct{})}, make(chan int, 1)
+		var errs bytes.Buffer
+		go func() { done <- run(args, out, &errs) }()
+		<-out.seen
+		end.Close()
+		select {
+		case code := <-done:
+			if code != 130 || errs.Len() != 0 {
+				t.Errorf("%q: exit %d, %q", args, code, &errs)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%q does not end", args)
+		}
+	}
+	// A log that is not followed ends by itself.
+	var out, errs bytes.Buffer
+	if code := run([]string{"logs", "-stdin-cancel", "web"}, &out, &errs); code != 2 {
+		t.Errorf("without -f: exit %d, %q", code, &errs)
+	}
+}
+
+// firstWrite closes seen at the first write.
+type firstWrite struct {
+	once sync.Once
+	seen chan struct{}
+}
+
+func (w *firstWrite) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.seen) })
+	return len(p), nil
+}

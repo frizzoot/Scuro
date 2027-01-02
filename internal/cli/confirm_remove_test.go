@@ -26,6 +26,9 @@ func scriptedDaemon(t *testing.T, answer func(helperipc.Request) helperipc.Respo
 // watchRecords are what the scripted daemon sends after it accepts OpWatch.
 var watchRecords []helperipc.WatchRecord
 
+// watchOpen, when it is not nil, keeps that stream open until it is closed.
+var watchOpen chan struct{}
+
 // hangUp as the error closes the connection without an answer.
 const hangUp = "hang up"
 
@@ -46,6 +49,7 @@ func scriptedDaemonLists(t *testing.T, answer func(helperipc.Request) helperipc.
 	t.Cleanup(func() { app.DaemonSocket = old; l.Close(); os.RemoveAll(dir) })
 	var mu sync.Mutex
 	var ops []string
+	open := watchOpen
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -74,6 +78,9 @@ func scriptedDaemonLists(t *testing.T, answer func(helperipc.Request) helperipc.
 				if req.Op == helperipc.OpWatch && resp.Error == "" {
 					for _, r := range watchRecords {
 						proto.WriteMax(c, daemon.TypeWatch, r, helperipc.MaxFrame)
+					}
+					if open != nil {
+						<-open
 					}
 				}
 			}()

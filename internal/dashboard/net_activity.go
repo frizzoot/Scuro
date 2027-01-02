@@ -88,40 +88,53 @@ func siteRow(vm, instance string, e helperipc.NetActivityRow, d *helperipc.VMDet
 func (m *dashModel) allNetRows() []netRow {
 	var out []netRow
 	for name, d := range m.details {
-		a := m.netAct[name]
-		if a != nil {
-			for _, e := range a.Entries {
-				out = append(out, siteRow(name, a.Instance, e, d))
-			}
-		}
-		// The short list of recent refusals has the routes and the ports of
-		// this host too. Its sites are in the list above already, unless the
-		// service is older and has only this one.
-		routes := m.routesOf(name)
-		at := map[string]int{}
-		for _, x := range d.Denied {
-			if a != nil && (x.Kind == "egress" || x.Kind == "inspection") {
-				continue
-			}
-			x.Dest, x.Reason = term.Clean(x.Dest), term.Clean(x.Reason)
-			k := x.Dest + "\x00" + x.Reason
-			if i, ok := at[k]; ok {
-				out[i].count++
-				out[i].at = max(out[i].at, x.At)
-				continue
-			}
-			at[k] = len(out)
-			r := netRow{vm: name, dest: x.Dest, result: resultBlocked, reason: x.Reason, count: 1, at: x.At,
-				what: explainDenial(x, d, name, routes, m.netLoaded)}
-			r.host, r.port = splitDest(x.Dest)
-			switch x.Code {
-			case proto.CodeResolveFailed, proto.CodeConnectFailed, proto.CodeServiceUnavailable, proto.CodeUnconfirmed:
-				r.result = resultNoGo
-			}
-			out = append(out, r)
+		out = append(out, m.vmNetRows(name, m.netAct[name], d.Denied, d)...)
+	}
+	sortNetRows(out)
+	return out
+}
+
+// vmNetRows are the rows of one VM: a is what the router keeps of its sites
+// (nil from an older service), and denied its last refusals. d is its policy,
+// or nil when it is not read yet.
+func (m *dashModel) vmNetRows(name string, a *helperipc.NetActivity, denied []helperipc.DeniedInfo, d *helperipc.VMDetail) []netRow {
+	var out []netRow
+	if a != nil {
+		for _, e := range a.Entries {
+			out = append(out, siteRow(name, a.Instance, e, d))
 		}
 	}
-	slices.SortFunc(out, func(x, y netRow) int {
+	// The short list of recent refusals has the routes and the ports of
+	// this host too. Its sites are in the list above already, unless the
+	// service is older and has only this one.
+	routes := m.routesOf(name)
+	at := map[string]int{}
+	for _, x := range denied {
+		if a != nil && (x.Kind == "egress" || x.Kind == "inspection") {
+			continue
+		}
+		x.Dest, x.Reason = term.Clean(x.Dest), term.Clean(x.Reason)
+		k := x.Dest + "\x00" + x.Reason
+		if i, ok := at[k]; ok {
+			out[i].count++
+			out[i].at = max(out[i].at, x.At)
+			continue
+		}
+		at[k] = len(out)
+		r := netRow{vm: name, dest: x.Dest, result: resultBlocked, reason: x.Reason, count: 1, at: x.At,
+			what: explainDenial(x, d, name, routes, m.netLoaded)}
+		r.host, r.port = splitDest(x.Dest)
+		switch x.Code {
+		case proto.CodeResolveFailed, proto.CodeConnectFailed, proto.CodeServiceUnavailable, proto.CodeUnconfirmed:
+			r.result = resultNoGo
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func sortNetRows(rs []netRow) {
+	slices.SortFunc(rs, func(x, y netRow) int {
 		if c := cmp.Compare(y.at, x.at); c != 0 {
 			return c
 		}
@@ -133,7 +146,6 @@ func (m *dashModel) allNetRows() []netRow {
 		}
 		return cmp.Compare(x.key(), y.key())
 	})
-	return out
 }
 
 // netRows are the rows that the filter shows.
@@ -243,27 +255,33 @@ func (m *dashModel) netNotes() []string {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		a := m.netAct[n]
-		var parts []string
-		for _, e := range []struct {
-			cause router.Cause
-			count uint64
-		}{
-			{router.TooManyStreams, a.Events.TooManyStreams},
-			{router.RateLimited, a.Events.RateLimited},
-			{router.Malformed, a.Events.Malformed},
-		} {
-			if e.count > 0 {
-				parts = append(parts, e.cause.Text()+" "+strconv.FormatUint(e.count, 10))
-			}
+		for _, t := range activityNotes(m.netAct[n]) {
+			out = append(out, term.Clean(n)+": "+t)
 		}
-		if len(parts) > 0 {
-			out = append(out, term.Clean(n)+": Also blocked: "+strings.Join(parts, " · "))
+	}
+	return out
+}
+
+// activityNotes are the facts of one VM that have no row.
+func activityNotes(a *helperipc.NetActivity) []string {
+	var out, parts []string
+	for _, e := range []struct {
+		cause router.Cause
+		count uint64
+	}{
+		{router.TooManyStreams, a.Events.TooManyStreams},
+		{router.RateLimited, a.Events.RateLimited},
+		{router.Malformed, a.Events.Malformed},
+	} {
+		if e.count > 0 {
+			parts = append(parts, e.cause.Text()+" "+strconv.FormatUint(e.count, 10))
 		}
-		if a.Dropped > 0 {
-			out = append(out, fmt.Sprintf("%s: The list was full. %d older %s removed", term.Clean(n), a.Dropped,
-				term.Plural(int(min(a.Dropped, 2)), "row was", "rows were")))
-		}
+	}
+	if len(parts) > 0 {
+		out = append(out, "Also blocked: "+strings.Join(parts, " · "))
+	}
+	if a.Dropped > 0 {
+		out = append(out, fmt.Sprintf("The list was full. %d older %s removed", a.Dropped, term.Plural(int(min(a.Dropped, 2)), "row was", "rows were")))
 	}
 	return out
 }
@@ -371,8 +389,17 @@ func (m *dashModel) netDetailFor(r netRow) *app.DashAction {
 	if r.what != "" {
 		info = append(info, infoLine{"", infoPlain}, infoLine{r.what, infoWarn})
 	}
+	back := m.mode
 	items := []menuItem{{label: "Back", note: "Return to Network Activity"}}
-	if r.allow && !m.readOnly {
+	if back == modeInfo {
+		items[0].note = "Return to Live View"
+	}
+	allow := r.allow && !m.readOnly
+	if allow && back == modeInfo && m.liveNoAllow() != "" {
+		info = append(info, infoLine{"", infoPlain}, infoLine{m.liveNoAllow(), infoPlain})
+		allow = false
+	}
+	if allow {
 		items = append(items, menuItem{label: "Allow Read-Only", note: "Review a Rule for This Site First"})
 	}
 	items = append(items, menuItem{label: "View VM Rules", note: "What " + r.vm + " Can Do Now"})
@@ -385,21 +412,29 @@ func (m *dashModel) netDetailFor(r netRow) *app.DashAction {
 	if route != "" {
 		items = append(items, menuItem{label: "View Route", note: r.vm + " → " + r.dest + " in Network"})
 	}
-	items = append(items, menuItem{label: "Only This VM", note: "Filter to " + r.vm}, menuItem{label: "Only This Destination", note: "Filter to " + r.dest})
-	m.askMenuStyled("Network Activity Details", info, items, 0, modeView, func(j int) *app.DashAction {
+	if back == modeInfo {
+		items = append(items, menuItem{label: "View in Network Activity", note: "All Connections to " + r.dest})
+	} else {
+		items = append(items, menuItem{label: "Only This VM", note: "Filter to " + r.vm}, menuItem{label: "Only This Destination", note: "Filter to " + r.dest})
+	}
+	m.askMenuStyled("Network Activity Details", info, items, 0, back, func(j int) *app.DashAction {
 		switch items[j].label {
 		case "Allow Read-Only":
 			return m.allowReadPreview(r)
 		case "View VM Rules":
 			return m.openVMRules(r.vm)
 		case "View Route":
-			act := m.showRoutesOf(r.vm, modeView)
+			act := m.showRoutesOf(r.vm, back)
 			for k, x := range m.routeRows() {
 				if routeKey(x) == route {
 					m.netSel[secRoutes] = k
 				}
 			}
 			return act
+		case "View in Network Activity":
+			m.pushBack()
+			m.showNetOnly("", r.dest, false)
+			return m.gotoSection(screenNetwork, sectionIndex(screenNetwork, "net-activity"))
 		case "Only This VM":
 			m.showNetOnly(r.vm, m.actDest, m.actStopped)
 		case "Only This Destination":
@@ -464,7 +499,6 @@ func (m *dashModel) netFilter() {
 // allowReadPreview asks the daemon what a read-only rule for the site of r
 // changes. The daemon makes the rule, for the boot of the VM that r is from.
 func (m *dashModel) allowReadPreview(r netRow) *app.DashAction {
-	m.mode = modeView
 	m.allowSeq++
 	m.allowRow = r
 	return m.start(&app.DashAction{Req: helperipc.Request{Op: helperipc.OpAllowRead, Name: r.vm, AllowRead: r.dest, ExpectedInstance: r.instance, DryRun: true},
@@ -474,7 +508,11 @@ func (m *dashModel) allowReadPreview(r netRow) *app.DashAction {
 // allowReadBack returns from Review Read-Only Access to the event's details
 // if that exact boot/event is still present; otherwise returns to the list.
 func (m *dashModel) allowReadBack(orig netRow) *app.DashAction {
-	for _, r := range m.allNetRows() {
+	rows := m.allNetRows
+	if m.mode == modeInfo {
+		rows = m.allLiveRows
+	}
+	for _, r := range rows() {
 		if r.key() == orig.key() {
 			return m.netDetailFor(r)
 		}
@@ -503,29 +541,35 @@ func (m *dashModel) allowReadPreviewed(r dashResult) *app.DashAction {
 		m.say("The daemon did not return a preview of the change. Nothing was changed", true)
 		return nil
 	}
-	if m.mode != modeView || m.viewSec != viewNetActivity {
+	back := m.mode
+	if !(back == modeView && m.viewSec == viewNetActivity || back == modeInfo && m.infoSec == detLive && m.infoVM == req.Name) {
 		return nil
 	}
 	a := r.resp.Apply
 	saveOnly := len(a.Changes) == 0 && len(a.SavedChanges) > 0
-	when, action := "Now, and at the next start", "Allow Read-Only"
+	// The question names the site, the access and for how long. note says why
+	// it is not both now and later.
+	when, note, action := "now and on future starts", "", "Allow Read-Only"
 	switch {
 	case saveOnly:
-		when, action = "At the next start. The running VM already has this rule", "Save for Next Start"
+		when, note, action = "on future starts", "The running VM already has this rule.", "Save for Next Start"
 	case a.LiveOnly:
-		when = "Now. It cannot be saved for the next start, because this VM has no saved policy of its owner"
+		when, note = "until this VM stops", "It cannot be saved for the next start, because this VM does not use a saved policy of its owner."
 	case len(a.SavedChanges) == 0:
-		when = "Now. The policy for the next start already allows it"
+		when, note = "now", "The policy for the next start already allows it."
 	}
 	info := []infoLine{
+		{"Allow read-only access to " + req.AllowRead + " " + when + "?", infoHeading},
 		{"VM: " + vm, infoMeta},
-		{"Site: " + req.AllowRead, infoMeta},
-		{"Applies: " + when, infoMeta},
-		{"", infoPlain},
 	}
+	if note != "" {
+		info = append(info, infoLine{note, infoPlain})
+	}
+	info = append(info, infoLine{"", infoPlain})
 	items := []menuItem{{label: "Back", note: "Return to Event Details"}}
 	if len(a.Changes) == 0 && !saveOnly {
-		info = append(info, infoLine{"The policy of this VM already allows this. There is nothing to change.", infoPlain})
+		info = []infoLine{{"VM: " + vm, infoMeta}, {"Site: " + req.AllowRead, infoMeta}, {"", infoPlain},
+			{"The policy of this VM already allows this. There is nothing to change.", infoPlain}}
 	} else {
 		if len(a.Changes) > 0 {
 			info = append(info, infoLine{"Changes:", infoHeading})
@@ -543,7 +587,7 @@ func (m *dashModel) allowReadPreviewed(r dashResult) *app.DashAction {
 		items = append(items, menuItem{label: action, note: "Exactly the Changes Shown"})
 	}
 	orig := m.allowRow
-	m.askMenuStyled("Review Read-Only Access", info, items, 0, modeView, func(i int) *app.DashAction {
+	m.askMenuStyled("Review Read-Only Access", info, items, 0, back, func(i int) *app.DashAction {
 		if i == 0 {
 			return m.allowReadBack(orig)
 		}
@@ -573,17 +617,20 @@ func (m *dashModel) allowReadOutcome(r dashResult) (string, bool) {
 	}
 	switch {
 	case a != nil && a.LiveOnly:
-		return vm + " can read " + site + " until it stops", false
+		return "Rule applied. " + vm + " can read " + site + " until it stops. Retry the request", false
 	case a != nil && len(a.Changes) == 0:
 		return "Saved read-only access to " + site + " for the next start of " + vm, false
 	}
-	return vm + " can read " + site + " now", false
+	return "Rule applied. " + vm + " can read " + site + " now. Retry the request", false
 }
 
 // explainSite says what a result means for this VM: which rule is missing,
 // which limit was reached, or what did not work. "" when there is nothing to
-// add to the reason.
+// add to the reason, or when the policy d is not known yet.
 func explainSite(code router.Cause, host string, port int, d *helperipc.VMDetail) string {
+	if d == nil {
+		return ""
+	}
 	rules := egressRules(d.Egress)
 	var rule *egressRule
 	for i := range rules {

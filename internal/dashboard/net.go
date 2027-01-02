@@ -391,15 +391,8 @@ func (m *dashModel) table(cols []tcol, rows [][]tcell, sel, w, room int) []strin
 		m.fit([]seg{{" " + strings.Join(head, "  "), term.AnsiBold + term.AnsiBrightBlue}}, w, false, ""),
 		m.fit([]seg{{" " + strings.Repeat("─", max(0, w-2)), term.AnsiDim}}, w, false, ""),
 	}
-	body := room - 2
-	foot := len(rows) > body && body >= 2 // say where the window is in a longer list
-	if foot {
-		body--
-	}
-	start := 0
-	if sel >= body {
-		start = sel - body + 1
-	}
+	start, body := tableWindow(len(rows), sel, room)
+	foot := body < room-2
 	for ri := start; ri < len(rows) && len(lines) < 2+body; ri++ {
 		segs := []seg{{" ", ""}}
 		if ri == sel {
@@ -426,6 +419,19 @@ func (m *dashModel) table(cols []tcol, rows [][]tcell, sel, w, room int) []strin
 		lines = append(lines, m.fit([]seg{{fmt.Sprintf(" Rows %d to %d of %d", start+1, end, len(rows)), term.AnsiDim}}, w, false, ""))
 	}
 	return lines
+}
+
+// tableWindow says which of n rows table shows in room lines: the first one
+// and how many there is room for. One line is kept to say so when not all fit.
+func tableWindow(n, sel, room int) (start, body int) {
+	body = room - 2
+	if n > body && body >= 2 {
+		body--
+	}
+	if sel >= body {
+		start = sel - body + 1
+	}
+	return start, body
 }
 
 // netScreen draws the Network screen in room lines.

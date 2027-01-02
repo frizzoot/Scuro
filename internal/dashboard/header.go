@@ -681,10 +681,27 @@ func (m *dashModel) machineFilterLayout(cur, indent, w int, withCounts bool) ([]
 	return segs, hits
 }
 
+// detailTabsWithHits is detailTabs in w columns. When all sections do not
+// fit, the row names the current one, with an arrow to each neighbour.
 func (m *dashModel) detailTabsWithHits(indent, w int) ([]seg, []hitSpan) {
 	segs := m.detailTabs()
 	var hits []hitSpan
 	at := indent
+	if indent+segWidth(segs)-2 > w {
+		segs = append(segs[:2:2], seg{"←", term.AnsiDim + term.AnsiCyan}, seg{" ", ""},
+			seg{"[" + detailNames[m.detailSec()] + "]", term.AnsiBold + term.AnsiBrightCyan}, seg{" ", ""}, seg{"→", term.AnsiDim + term.AnsiCyan})
+		for _, sg := range segs {
+			tw := textCells(sg.s)
+			switch sg.s {
+			case "←":
+				hits = append(hits, hitSpan{start: at, end: at + tw + 1, idx: -1})
+			case "→":
+				hits = append(hits, hitSpan{start: at - 1, end: at + tw, idx: -2})
+			}
+			at += tw
+		}
+		return segs, hits
+	}
 	for _, sg := range segs {
 		tw := textCells(sg.s)
 		trimmed := strings.TrimSpace(strings.Trim(sg.s, "[]"))

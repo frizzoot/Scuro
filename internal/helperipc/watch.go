@@ -36,6 +36,13 @@ const (
 // works. A reader that waits much longer has lost it.
 const WatchHeartbeatEvery = 5 * time.Second
 
+// NoWatchText is the end of the refusal of OpWatch for a VM that does not run.
+// The one for a boot that has ended has OtherBootText before the instance.
+const (
+	NoWatchText   = " is not running. Only a running VM has a status stream"
+	OtherBootText = " has restarted or was replaced since instance "
+)
+
 // WatchVM is the state of the VM.
 type WatchVM struct {
 	Label string `json:"label"`
@@ -120,6 +127,18 @@ type WatchBudget struct {
 	PerDestination bool           `json:"per_destination,omitempty"`
 	Counters       []WatchCounter `json:"counters"`       // the largest use first
 	More           int            `json:"more,omitempty"` // destinations that are not in Counters
+}
+
+// ResetText says when the counters begin again: "15:04 UTC", "Midnight UTC" or
+// "VM start".
+func (b *WatchBudget) ResetText() string {
+	switch {
+	case b.ResetsAt == nil:
+		return "VM start"
+	case b.ResetsAt.UTC().Format("15:04") == "00:00":
+		return "Midnight UTC"
+	}
+	return b.ResetsAt.UTC().Format("15:04") + " UTC"
 }
 
 // WatchCounter is the use of one budget in one direction. UsedBytes is nil when

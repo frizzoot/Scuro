@@ -60,13 +60,7 @@ func addLive(d *helperipc.VMDetail, v *router.VM) {
 	if !b.Limited {
 		return
 	}
-	d.BudgetState, d.BudgetResets = b.State, "VM start"
-	if b.ResetsAt != nil {
-		d.BudgetResets = b.ResetsAt.Format("15:04") + " UTC"
-		if b.Period == policy.BudgetDay {
-			d.BudgetResets = "Midnight UTC"
-		}
-	}
+	d.BudgetState, d.BudgetResets = b.State, b.ResetText()
 	if b.State == "unknown" {
 		d.Budget = []string{"The daemon restarted, so the used byte budget is unknown. Limited traffic is blocked until the next budget period or until the VM is restarted"}
 		return

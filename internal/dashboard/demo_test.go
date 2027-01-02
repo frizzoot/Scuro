@@ -43,7 +43,7 @@ var demoKeys = []struct{ name, seq string }{
 	{"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"},
 	{"ArrowDown", "\x1b[B"}, {"ArrowUp", "\x1b[A"}, {"ArrowRight", "]"}, {"ArrowLeft", "["},
 	{"Enter", "\r"}, {"Escape", "\x1b"}, {"?", "?"}, {"a", "a"}, {"i", "i"}, {"p", "p"}, {"m", "m"}, {"!", "!"},
-	{"n", "n"},
+	{"n", "n"}, {"w", "w"},
 }
 
 // demoTour is the key path the demo plays by itself, with how long each
@@ -195,6 +195,10 @@ func (d *demoHost) history(m *dashModel) {
 }
 
 func (d *demoHost) poll(m *dashModel) {
+	if name, instance := m.liveTarget(); instance != "" {
+		i := slices.IndexFunc(d.vms, func(v demoVM) bool { return v.info.Name == name })
+		d.feed(m, m.liveNews(demoLive(d.vms[i])))
+	}
 	for _, a := range m.pollActions() {
 		d.feed(m, &a)
 	}

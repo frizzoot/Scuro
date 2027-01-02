@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"net"
 	"reflect"
@@ -101,10 +100,10 @@ func (d *Daemon) watched(uid int, name, expected string) (*router.VM, error) {
 	}
 	v, ok := d.VMs.ByName(name)
 	if err != nil || instance == "" || !ok || v.Pol() == nil {
-		return nil, fmt.Errorf("%s is not running. Only a running VM has a status stream", name)
+		return nil, errors.New(name + helperipc.NoWatchText)
 	}
 	if expected != "" && expected != instance {
-		return nil, fmt.Errorf("%s has restarted or was replaced since instance %s", name, expected)
+		return nil, errors.New(name + helperipc.OtherBootText + expected)
 	}
 	return v, nil
 }

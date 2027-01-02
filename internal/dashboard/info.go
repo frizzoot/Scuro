@@ -69,6 +69,11 @@ func (m *dashModel) summaryStrip(tiles []summaryTile, w int) []string {
 	if colW < 14 {
 		return nil
 	}
+	return m.tileRows(tiles, w, colW)
+}
+
+// tileRows draws the tiles in columns of colW cells.
+func (m *dashModel) tileRows(tiles []summaryTile, w, colW int) []string {
 	padCell := func(s string, width int) string {
 		r := clipRunes([]rune(term.Clean(s)), width, false)
 		return string(r) + strings.Repeat(" ", max(width-runesCells(r), 0))

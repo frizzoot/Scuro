@@ -8,10 +8,13 @@ import (
 	"os/exec"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/proto"
 	"scuro/internal/term"
 )
 
@@ -21,6 +24,12 @@ import (
 // the session ends, so the session is the same one the command line opens:
 // the same wait, login name, host key checks and messages.
 const opConnect = "dashboard-connect"
+
+// opShell is a shell in one boot of a VM through its guest agent, for a VM
+// without an SSH server: a.Req.Name and a.Argv as for opConnect. It is an
+// action of its own and never takes the place of an SSH login, which may have
+// another user and other rights.
+const opShell = "dashboard-shell"
 
 // connectTo opens an SSH session to the boot v names. A session asked for
 // after a start names the boot that started, which the list may not show
@@ -87,11 +96,112 @@ func connectLabel(v helperipc.VMInfo) string {
 	return "Open Terminal"
 }
 
-// runConnect runs the session as a child and returns its exit status. Ctrl-C
-// reaches the child, which cancels a wait or passes it to the guest; the
-// dashboard ignores it. After a failure the output stays on screen until
-// Enter, so the reason can be read. Tests replace it.
+// canShell reports that the guest agent of v may give this user a shell: the
+// VM runs, and its policy lets this host run commands. What the agent can do
+// is checked when the shell is opened.
+func canShell(v helperipc.VMInfo) bool {
+	switch v.ExecState {
+	case "", "disabled", "unavailable", "paused":
+		return false
+	}
+	return app.State(v) == helperipc.StateRunning && !v.NoAgent
+}
+
+// openShell is O on Machines. The guest agent is asked first whether it can
+// give a terminal, so a VM that cannot says why here.
+func (m *dashModel) openShell(v helperipc.VMInfo) *app.DashAction {
+	name, st := term.Clean(v.Name), app.State(v)
+	no := func(format string, args ...any) *app.DashAction {
+		m.say(fmt.Sprintf(format, args...), true)
+		return nil
+	}
+	switch {
+	case st != helperipc.StateRunning:
+		return no("Open Shell needs a running VM. %s is %s", name, st)
+	case v.NoAgent || v.ExecState == "unavailable":
+		return no("%s has no guest agent, which a shell needs", name)
+	case app.PortsHidden(v):
+		return no("%s belongs to %s. Only its owner or root can open a shell in it", name, app.Dash(term.Clean(v.Owner)))
+	case v.ExecState == "disabled":
+		return no("The policy of %s does not let this host run commands in it", name)
+	}
+	return m.start(&app.DashAction{Req: helperipc.Request{Op: helperipc.OpExec, Name: v.Name, ExpectedInstance: v.Instance,
+		Exec: &proto.ExecRequest{Kind: proto.ExecCheck, Size: &proto.ExecSize{Cols: 80, Rows: 24}}},
+		Busy: "opening a shell in " + name, Tgt: app.Target{Name: v.Name, State: st, Pid: v.PID}})
+}
+
+// shellChecked takes the guest agent's answer and opens the shell.
+func (m *dashModel) shellChecked(r dashResult) *app.DashAction {
+	m.busy = ""
+	name, why := term.Clean(r.act.Req.Name), ""
+	switch {
+	case r.err != nil:
+		why = r.err.Error()
+	case r.resp == nil:
+		why = "no answer"
+	case r.resp.Error != "":
+		why = strings.TrimPrefix(r.resp.Error, "exec in "+r.act.Req.Name+": ")
+	}
+	if why != "" {
+		m.say("Cannot open a shell in "+name+". "+term.Sentence(term.Clean(why)), true)
+		return nil
+	}
+	return m.start(&app.DashAction{Req: helperipc.Request{Op: opShell, Name: r.act.Req.Name}, Local: true,
+		Argv: []string{r.act.Req.ExpectedInstance}, Busy: r.act.Busy, Done: "Shell ended in " + name, Tgt: r.act.Tgt})
+}
+
+// shellEnded reports how the shell ended, where the person was before it.
+func (m *dashModel) shellEnded(r dashResult) *app.DashAction {
+	m.busy = ""
+	name, rc := term.Clean(r.act.Req.Name), 0
+	if r.resp != nil {
+		rc, _ = strconv.Atoi(r.resp.Log)
+	}
+	switch {
+	case r.err != nil:
+		m.say("Cannot open a shell in "+name+". "+term.Sentence(term.Clean(r.err.Error())), true)
+	case rc == 0:
+		m.sayResult("Shell ended in "+name, false)
+	default: // also the status of the last command in the shell
+		m.sayResult(fmt.Sprintf("Shell ended in %s with status %d. Nothing was stopped", name, rc), false)
+	}
+	return &app.DashAction{Req: helperipc.Request{Op: helperipc.OpList, All: m.wantAll()}}
+}
+
+// runConnect runs the SSH session as a child and returns its exit status.
+// After a failure the output stays on screen until Enter, so the reason can
+// be read. Tests replace it.
 var runConnect = func(name, instance string) (int, error) {
+	rc, err := runSession("ssh", "-instance", instance, "@"+name)
+	if err == nil && rc != 0 && rc != 130 {
+		waitForEnter()
+	}
+	return rc, err
+}
+
+// shortShell is how long a shell lasts at least when a person used it. One
+// that failed sooner most likely has its reason on the screen.
+const shortShell = 2 * time.Second
+
+// runShell is runConnect for a shell through the guest agent. Its status is
+// the one of the last command in it, so it does not say whether it worked.
+var runShell = func(name, instance string) (int, error) {
+	began := time.Now()
+	rc, err := runSession("exec", "-tty", "-instance", instance, name)
+	if err == nil && rc != 0 && time.Since(began) < shortShell {
+		waitForEnter()
+	}
+	return rc, err
+}
+
+func waitForEnter() {
+	fmt.Print("\nPress Enter to return to the dashboard. ")
+	bufio.NewReader(os.Stdin).ReadString('\n')
+}
+
+// runSession runs scuro with args on this terminal. Ctrl-C reaches the child,
+// which cancels a wait or passes it to the guest; the dashboard ignores it.
+func runSession(args ...string) (int, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return 0, err
@@ -99,7 +209,7 @@ var runConnect = func(name, instance string) (int, error) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGQUIT)
 	defer signal.Stop(signals)
-	cmd := exec.Command(self, "ssh", "-instance", instance, "@"+name)
+	cmd := exec.Command(self, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	rc := 0
 	if err := cmd.Run(); err != nil {
@@ -111,10 +221,6 @@ var runConnect = func(name, instance string) (int, error) {
 		if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 			rc = 128 + int(status.Signal())
 		}
-	}
-	if rc != 0 && rc != 130 {
-		fmt.Print("\nPress Enter to return to the dashboard. ")
-		bufio.NewReader(os.Stdin).ReadString('\n')
 	}
 	return rc, nil
 }
@@ -170,7 +276,7 @@ func (m *dashModel) connected(r dashResult) *app.DashAction {
 			m.retry = &connectRetry{name: r.act.Req.Name, instance: r.act.Argv[0], lead: lead}
 		}
 	}
-	if m.mode != modeLaunch {
+	if m.mode != modeLaunch && !(m.liveShown() && m.infoVM == r.act.Req.Name) {
 		m.mode = modeList
 	}
 	m.selectVM(r.act.Req.Name)

@@ -16,6 +16,15 @@
   run several commands repeatedly to collect this data. [VM status for other
   programs](docs/running-vms.md#vm-status-for-other-programs) describes the format.
 
+- The dashboard has a new page, Live View (key `w`), which displays one running VM and updates
+  automatically. It shows the CPU, memory and disk use of the VM, its allowed and blocked
+  connections, the remaining part of its data limit, and its console log. A blocked site can be
+  given read-only access directly from this page, after a review of the policy change. [Live
+  View](docs/dashboard.md#live-view) describes the page.
+
+- The dashboard can open a shell in a VM that has no SSH server, such as Workbench, with the key
+  `O`. Previously, the dashboard could only log in over SSH.
+
 - `scuro logs -instance ID NAME` prints the console log only if the VM still has this instance ID. A
   VM gets a new instance ID at each start, so a script can use this option to avoid reading the log
   of a later start.

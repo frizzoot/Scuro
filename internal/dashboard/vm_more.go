@@ -74,7 +74,7 @@ func (m *dashModel) askLabel(v helperipc.VMInfo) *app.DashAction {
 	return nil
 }
 
-// vmMoreKey handles c, R and t on the selected VM. ok is false for any other key.
+// vmMoreKey handles c, o, O, R, P, v and t on the selected VM. ok is false for any other key.
 func (m *dashModel) vmMoreKey(r rune, v helperipc.VMInfo) (act *app.DashAction, ok bool) {
 	name, st := term.Clean(v.Name), app.State(v)
 	switch r {
@@ -82,6 +82,8 @@ func (m *dashModel) vmMoreKey(r rune, v helperipc.VMInfo) (act *app.DashAction, 
 		return m.askClone(v), true
 	case 'o':
 		return m.openTerminal(v), true
+	case 'O':
+		return m.openShell(v), true
 	case 'R':
 		return m.askLabel(v), true
 	case 'P':

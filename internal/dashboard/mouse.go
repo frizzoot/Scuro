@@ -43,6 +43,8 @@ func (m *dashModel) clickSectionRow(x int) (act *app.DashAction, ok bool) {
 		for _, h := range m.secHits {
 			if x >= h.start && x < h.end {
 				switch {
+				case h.idx < 0 && details:
+					return m.stepDetail(-2*h.idx - 3), true
 				case h.idx == -1 && !details && cur > 0:
 					m.dropBack()
 					return m.gotoSection(g, cur-1), true
@@ -146,6 +148,8 @@ func (m *dashModel) keyOfEntry(entry string) (dashKey, bool) {
 		return dashKey{code: keyTab}, true
 	case tok == "End":
 		return dashKey{code: keyEnd}, true
+	case tok == "Home":
+		return dashKey{code: keyHome}, true
 	case tok == "↑":
 		return dashKey{code: keyUp}, true
 	case tok == "↓":

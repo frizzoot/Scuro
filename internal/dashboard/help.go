@@ -307,6 +307,9 @@ func (m *dashModel) pageKeys() []hk {
 		}
 		return []hk{k(0, "Enter Save"), k(0, "Esc Cancel")}
 	case modeInfo:
+		if m.infoSec == detLive {
+			return m.livePageKeys()
+		}
 		v, _ := app.VMOfName(m.vms, m.infoVM)
 		section := k(0, "←→ Section")
 		scroll := k(1, "↑↓ Scroll")
@@ -400,6 +403,8 @@ func (m *dashModel) pageKeys() []hk {
 	out := []hk{sel, k(5, "←→ Show"), k(0, "Enter Details"), k(0, "a Actions"), k(1, "n New")}
 	if sshPortFor(v.HostPorts) != 0 && (app.State(v) == helperipc.StateRunning || app.State(v) == helperipc.StateStopped) {
 		out = append(out, k(2, "o "+connectLabel(v)))
+	} else if canShell(v) {
+		out = append(out, k(2, "O Open Shell"))
 	}
 	out = append(out, vmKeys(2, 3, app.State(v))...)
 	out = appendVMSpecificKeys(append(out, k(4, "c Clone")), v)
@@ -510,13 +515,15 @@ var helpTopics = map[string][]helpEntry{
 	},
 	"Machines": append(append([]helpEntry{
 		{"Show", "←→, [ ]", "Active, All, Stopped", "Which Machines the List Shows (Active Is Running and Paused)"},
-		{"View", "Enter, i", "Details", "Overview, Reach, Security, Resources and Logs"},
+		{"View", "Enter, i", "Details", "Overview, Live View, Reach, Security, Resources and Logs"},
+		{"View", "w", "Live View", "Use, Requests and Console Log of a Running VM While They Change"},
 		{"View", "a", "Actions", "Menu of Everything That Fits the Selected VM"},
 		{"View", "l", "Console Log", "Recent Console Output of a Running or Stopped VM"},
 		{"View", "/", "Filter", "By Label, Hostname, Image, State or Owner (Esc Clears)"},
 		{"View", "f", "Forwards", "Background Forwards on the Network Screen"},
 	}, helpMachineActions()...), []helpEntry{
 		{"Connect", "o", "Open Terminal", "Log In Over SSH in This Terminal. A Stopped VM Starts First"},
+		{"Connect", "O", "Open Shell", "A Shell Through the Guest Agent, for a VM Without SSH"},
 		{"Manage", "n", "New", "Create a VM. The Form Is Already Filled In"},
 		{"Manage", "c", "Clone", "Same Image and Policy, New Empty Storage"},
 		{"Manage", "R", "Edit Label", "Change the Label. The Hostname Stays"},
@@ -525,7 +532,8 @@ var helpTopics = map[string][]helpEntry{
 		{"Manage", "t", "Attest", "Verify Measured Boot of a Running VM"},
 	}...),
 	"Machine Details": append(append([]helpEntry{
-		{"View", "←→, [ ]", "Sections", "Overview, Reach, Security, Resources and Logs"},
+		{"View", "←→, [ ]", "Sections", "Overview, Live View, Reach, Security, Resources and Logs"},
+		{"View", "w", "Live View", "Use, Requests and Console Log of a Running VM While They Change"},
 		{"View", "↑↓, j k", "Scroll", "Scroll Any Detail Section or Console Logs"},
 		{"View", "PgUp/PgDn, Home/End", "Page", "Scroll by Page or Jump to Top or Bottom"},
 		{"View", "<, >", "Switch VM", "Previous or Next VM, Same Section"},
@@ -533,6 +541,7 @@ var helpTopics = map[string][]helpEntry{
 		{"Manage", "a", "Actions", "Menu of Everything That Fits This VM"},
 		{"Reach", "A", "Net Activity", "Open Network Activity Filtered to This VM"},
 		{"Connect", "o", "Open Terminal", "Log In Over SSH in This Terminal. A Stopped VM Starts First"},
+		{"Connect", "O", "Open Shell", "A Shell Through the Guest Agent, for a VM Without SSH"},
 	}, helpMachineActions()...), []helpEntry{
 		{"Manage", "c", "Clone", "Same Image and Policy, New Empty Storage"},
 		{"Manage", "R", "Edit Label", "Change the Label. The Hostname Stays"},
@@ -540,6 +549,21 @@ var helpTopics = map[string][]helpEntry{
 		{"Manage", "v", "VM Rules", "What This VM Can Do Now, in Access › VM Rules"},
 		{"Manage", "t", "Attest", "Verify Measured Boot (Security)"},
 	}...),
+	"Live View": append([]helpEntry{
+		{"View", "L", "Layout", "Balanced, Network Only or Console Log Only"},
+		{"View", "+, -", "Divider", "More Room for the Log or for the Network"},
+		{"View", "←→, [ ]", "Sections", "The Other Sections of This VM"},
+		{"View", "<, >", "Switch VM", "Previous or Next VM"},
+		{"Network", "↑↓, j k", "Select", "Select a Row. The List Stops and Counts New Rows"},
+		{"Network", "Enter", "Details", "What the Result Means, and Allow Read-Only"},
+		{"Network", "Home", "Newest", "Show the New Rows and Select the First"},
+		{"Network", "Esc", "Clear", "End the Selection. Again: Leave Live View"},
+		{"Console Log", "PgUp/PgDn", "Scroll", "Older and Newer Lines"},
+		{"Console Log", "End", "Latest", "Follow the Newest Lines Again"},
+		{"Manage", "a", "Actions", "Menu of Everything That Fits This VM"},
+		{"Connect", "o", "Open Terminal", "Log In Over SSH. Live View Returns After It"},
+		{"Connect", "O", "Open Shell", "A Shell Without SSH. Live View Returns After It"},
+	}, helpMachineActions()...),
 	"New VM": {
 		{"Settings", "↑↓", "Setting", "Choose a Setting, a Group or the Actions"},
 		{"Settings", "Enter", "Change", "Change the Setting, Open or Close a Group, or Run the Selected Action"},
@@ -623,6 +647,9 @@ var helpTopics = map[string][]helpEntry{
 func (m *dashModel) helpTopic() string {
 	switch m.helpBack {
 	case modeInfo, modeLogs:
+		if m.helpBack == modeInfo && m.infoSec == detLive {
+			return "Live View"
+		}
 		return "Machine Details"
 	case modeLaunch:
 		return "New VM"

@@ -6,6 +6,7 @@ import (
 
 	"scuro/internal/app"
 	"scuro/internal/helperipc"
+	"scuro/internal/proto"
 )
 
 func init() {
@@ -179,5 +180,126 @@ func TestConnectedSaysHowTheSessionEnded(t *testing.T) {
 		if next == nil || next.Req.Op != helperipc.OpList || m.vms[m.sel].Name != "dev" {
 			t.Errorf("status %s: %+v", rc, next)
 		}
+	}
+}
+
+// shellModel is a host with a VM that takes commands and no SSH, and others
+// that do not.
+func shellModel() *dashModel {
+	m := testModel()
+	m.setVMs([]helperipc.VMInfo{
+		{Name: "bench", State: helperipc.StateRunning, Instance: "i1", PID: 10, ExecState: "ready", Owner: "agent"},
+		{Name: "dev", State: helperipc.StateRunning, Instance: "i2", PID: 20, ExecState: "ready", HostPorts: []int{22}, Owner: "agent"},
+		{Name: "closed", State: helperipc.StateRunning, Instance: "i3", PID: 30, ExecState: "disabled", Owner: "agent"},
+		{Name: "bare", State: helperipc.StateRunning, Instance: "i4", PID: 40, NoAgent: true, ExecState: "unavailable", Owner: "agent"},
+		{Name: "held", State: helperipc.StatePaused, Instance: "i5", PID: 50, ExecState: "paused", Owner: "agent"},
+		{Name: "idle", State: helperipc.StateStopped, Owner: "agent"},
+	})
+	m.listSec = listAll
+	m.mode = modeList
+	return m
+}
+
+// O asks the guest agent first, and opens the shell in the boot that answered.
+func TestOpenShell(t *testing.T) {
+	menuHas := func(m *dashModel, label string) bool {
+		press(m, "a")
+		defer press(m, "\x1b")
+		for _, it := range m.menu.items {
+			if it.label == label {
+				return true
+			}
+		}
+		return false
+	}
+	m := shellModel()
+	m.selectVM("bench")
+	if !strings.Contains(m.keyHint(200), "O Open Shell") || !menuHas(m, "Open Shell") || menuHas(m, "Open Terminal") {
+		t.Errorf("key line: %q", m.keyHint(200))
+	}
+	check := press(m, "O")
+	if check == nil || check.Req.Op != helperipc.OpExec || check.Req.Exec.Kind != proto.ExecCheck || check.Req.Exec.Size == nil || check.Req.ExpectedInstance != "i1" {
+		t.Fatalf("O: %+v %q", check, m.status)
+	}
+	a := m.result(dashResult{act: *check, resp: &helperipc.Response{}})
+	if a == nil || a.Req.Op != opShell || a.Req.Name != "bench" || a.Argv[0] != "i1" || m.busy == "" {
+		t.Fatalf("after the check: %+v %q", a, m.status)
+	}
+	next := m.result(dashResult{act: *a, resp: &helperipc.Response{Log: "0"}})
+	if next == nil || next.Req.Op != helperipc.OpList || m.status != "Shell ended in bench" || m.busy != "" {
+		t.Errorf("after the shell: %+v %q", next, m.status)
+	}
+	m.result(dashResult{act: *a, resp: &helperipc.Response{Log: "7"}})
+	if m.status != "Shell ended in bench with status 7. Nothing was stopped" {
+		t.Errorf("status 7: %q", m.status)
+	}
+
+	// The agent cannot: its reason is the message, and nothing opens.
+	m = shellModel()
+	m.selectVM("bench")
+	check = press(m, "O")
+	if a = m.result(dashResult{act: *check, resp: &helperipc.Response{Error: "exec in bench: the guest agent is older than this host"}}); a != nil || m.busy != "" ||
+		m.status != "Cannot open a shell in bench. The guest agent is older than this host" {
+		t.Errorf("refused: %+v %q", a, m.status)
+	}
+	// The VM was replaced between the check and the shell.
+	check = press(m, "O")
+	m.setVMs([]helperipc.VMInfo{{Name: "bench", State: helperipc.StateRunning, Instance: "i9", PID: 99, ExecState: "ready"}})
+	if a = m.result(dashResult{act: *check, resp: &helperipc.Response{}}); a != nil || !strings.HasPrefix(m.status, "Nothing was done") {
+		t.Errorf("replaced: %+v %q", a, m.status)
+	}
+
+	// SSH stays what o does, also where both are possible.
+	m = shellModel()
+	m.selectVM("dev")
+	if h := m.keyHint(200); !strings.Contains(h, "o Open Terminal") || strings.Contains(h, "Open Shell") {
+		t.Errorf("key line with SSH: %q", h)
+	}
+	if !menuHas(m, "Open Shell") || !menuHas(m, "Open Terminal") {
+		t.Error("the menu lacks one of them")
+	}
+	for name, why := range map[string]string{
+		"closed": "does not let this host run commands",
+		"bare":   "has no guest agent",
+		"held":   "needs a running VM",
+		"idle":   "needs a running VM",
+	} {
+		m = shellModel()
+		m.selectVM(name)
+		if menuHas(m, "Open Shell") {
+			t.Errorf("%s: the menu offers a shell", name)
+		}
+		if a := press(m, "O"); a != nil || !m.statusE || !strings.Contains(m.status, why) {
+			t.Errorf("O on %s: %+v %q", name, a, m.status)
+		}
+	}
+	m = shellModel()
+	m.readOnly = true
+	m.selectVM("bench")
+	if a := press(m, "O"); a != nil || !strings.Contains(m.status, "Read-only") {
+		t.Errorf("read-only: %+v %q", a, m.status)
+	}
+}
+
+// A session or a menu opened from Live View comes back to it.
+func TestSessionsReturnToLiveView(t *testing.T) {
+	m := shellModel()
+	m.selectVM("bench")
+	press(m, "w")
+	m.liveTarget()
+	check := press(m, "O")
+	a := m.result(dashResult{act: *check, resp: &helperipc.Response{}})
+	if a == nil || !m.liveShown() {
+		t.Fatalf("the shell: %+v, mode %v", a, m.mode)
+	}
+	if m.result(dashResult{act: *a, resp: &helperipc.Response{Log: "0"}}); m.mode != modeInfo || m.infoSec != detLive {
+		t.Errorf("after the shell: mode %v", m.mode)
+	}
+	press(m, "a")
+	if m.mode != modeMenu || !m.liveShown() {
+		t.Errorf("the menu: mode %v, live %v", m.mode, m.liveShown())
+	}
+	if press(m, "\x1b"); m.mode != modeInfo || m.infoSec != detLive {
+		t.Errorf("after the menu: mode %v", m.mode)
 	}
 }

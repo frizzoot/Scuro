@@ -56,8 +56,8 @@ func TestDetailSectionsAndKeys(t *testing.T) {
 	if out := plainRender(m); !strings.Contains(out, "[Overview]") || !strings.Contains(out, "Logs") {
 		t.Errorf("the header lacks the sections:\n%s", out)
 	}
-	for i, want := range []int{detReach, detSecurity, detResources} {
-		if a := press(m, "]"); m.infoSec != want || a == nil || a.Req.Op != helperipc.OpInfo {
+	for i, want := range []int{detLive, detReach, detSecurity, detResources} {
+		if a := press(m, "]"); m.infoSec != want || want != detLive && (a == nil || a.Req.Op != helperipc.OpInfo) {
 			t.Fatalf("] %d: section %d act %+v", i, m.infoSec, a)
 		}
 	}
@@ -98,6 +98,7 @@ func TestDetailSectionsAndKeys(t *testing.T) {
 func TestDetailScrollAndExplicitVMSwitch(t *testing.T) {
 	m := testModel() // web, gpu, old
 	press(m, "\r")
+	press(m, "]")
 	press(m, "]")
 	// Down and j scroll without switching VMs; Enter does not exit Details.
 	if a := press(m, "\x1b[B"); a != nil || m.infoVM != "web" || m.infoSec != detReach {
@@ -457,7 +458,7 @@ func TestDetailKeyLineAndHelp(t *testing.T) {
 		t.Fatalf("? on the details: mode %v, back to %v", hm.mode, hm.helpBack)
 	}
 	help := plainRender(hm)
-	for _, want := range []string{"Overview, Reach, Security, Resources and Logs", "PgUp/PgDn, Home/End"} {
+	for _, want := range []string{"Overview, Live View, Reach, Security, Resources and Logs", "PgUp/PgDn, Home/End"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)
 		}

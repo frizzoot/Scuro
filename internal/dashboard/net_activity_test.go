@@ -190,7 +190,7 @@ func TestAllowReadOnly(t *testing.T) {
 		t.Fatalf("review: %v %s", m.mode, labels())
 	}
 	info := strings.Join(m.menu.info, "\n")
-	if !strings.Contains(info, "Now, and at the next start") || strings.Count(info, rule[0]) != 1 {
+	if !strings.Contains(info, "Allow read-only access to new.example:443 now and on future starts?") || strings.Count(info, rule[0]) != 1 {
 		t.Errorf("review:\n%s", info)
 	}
 	// Back returns one step to Network Activity Details (and Esc returns to the list).

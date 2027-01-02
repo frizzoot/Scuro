@@ -139,7 +139,8 @@ func networkBlocked(v helperipc.VMInfo) bool {
 // actionEntries lists every key on a VM by group. Only the entries that fit
 // the VM's state are shown, so the menu never offers what would be refused.
 var actionEntries = []actionEntry{
-	{"Inspect", "Details", "i", "Overview, Reach, Security, Resources and Logs", nil, false},
+	{"Inspect", "Details", "i", "Overview, Live View, Reach, Security, Resources and Logs", nil, false},
+	{"Inspect", "Live View", "w", "Use, Requests and Console Log While They Change", stateIn(helperipc.StateRunning, helperipc.StatePaused), false},
 	{"Inspect", "Console Log", "l", "Recent Console Output", nil, false},
 	{"Inspect", "Attest", "t", "Verify Measured Boot", canAttest, false},
 	{"Inspect", "VM Rules", "v", "What This VM Can Do Now, in Access", nil, false},
@@ -149,6 +150,7 @@ var actionEntries = []actionEntry{
 	{"Connect", "Start and Connect", "o", "Start, Then Log In Over SSH", func(v helperipc.VMInfo) bool {
 		return app.State(v) == helperipc.StateStopped && sshPortFor(v.HostPorts) != 0
 	}, false},
+	{"Connect", "Open Shell", "O", "A Shell Through the Guest Agent, Without SSH", canShell, false},
 	{"Connect", "Forwards", "f", "Ports Shared With This Host", nil, false},
 	{"Lifecycle", "Start", "b", "Start Saved VM", stateIn(helperipc.StateStopped), false},
 	{"Lifecycle", "Pause", "p", "Pause Running VM", stateIn(helperipc.StateRunning), false},

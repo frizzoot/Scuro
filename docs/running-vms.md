@@ -358,7 +358,7 @@ scuro policy apply -allow-read files.example.org:443 NAME
 
 `scuro watch -json NAME` sends the status of a running VM to another program until the VM stops.
 It prints one JSON object in each line. Only the owner of the VM and root can use it. To look at a VM
-yourself, use `scuro dashboard`.
+yourself, use [Live View](dashboard.md#live-view) in `scuro dashboard`.
 
 | `record` | Meaning |
 |---|---|
@@ -367,9 +367,10 @@ yourself, use `scuro dashboard`.
 | `heartbeat` | Nothing changed for five seconds |
 | `end` | The VM stopped (`end.reason` is `stopped`) or started again (`replaced`, and `end.instance` is the new start) |
 
-Each record has `name`, `instance` (the start of the VM), `seq` (1 more with each record) and `at`. One stream
-never shows two starts of a VM. To follow the next start, run the command again. `-instance ID` fails when the VM has
-started again before the command could.
+Each record has `name`, `instance` (the ID of this start of the VM), `seq` (1 more with each record) and `at`. When the
+VM stops or restarts, the stream ends. To watch the next start, run the command again. With `-instance ID`, the command
+fails if the VM has another ID now, because it started again. With `-stdin-cancel`, the command ends when its standard
+input closes, so it also ends when your program ends. `scuro logs -f` has the same option.
 
 | Part | Content |
 |---|---|

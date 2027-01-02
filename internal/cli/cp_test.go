@@ -258,11 +258,11 @@ func TestCpStdinCancel(t *testing.T) {
 	big := filepath.Join(t.TempDir(), "big")
 	os.WriteFile(big, make([]byte, 64<<20), 0o600)
 	dir := t.TempDir()
-	old := cpStdin
-	t.Cleanup(func() { cpStdin = old })
+	old := cancelStdin
+	t.Cleanup(func() { cancelStdin = old })
 	for _, args := range [][]string{{big, "box:/tmp/"}, {"box:/tmp/big", dir}} {
 		in, hold := io.Pipe()
-		cpStdin = in
+		cancelStdin = in
 		var out, errb bytes.Buffer
 		done := make(chan int)
 		go func() { done <- cpCmd(append([]string{"-stdin-cancel", "-json"}, args...), &out, &errb) }()
@@ -318,9 +318,9 @@ func TestCpForAProgramThroughSSH(t *testing.T) {
 		}
 	}
 	scp("exec sleep 30")
-	old := cpStdin
-	t.Cleanup(func() { cpStdin = old })
-	cpStdin = strings.NewReader("")
+	old := cancelStdin
+	t.Cleanup(func() { cancelStdin = old })
+	cancelStdin = strings.NewReader("")
 	if rc, out, errs := run("-stdin-cancel", "-json", "x", "box:/tmp/"); rc != 1 || out != "" || !strings.Contains(errs, "The copy was cancelled") {
 		t.Errorf("cancel: %d %q %q", rc, out, errs)
 	}
