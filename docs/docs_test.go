@@ -2,6 +2,8 @@ package docs
 
 import (
 	"flag"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -149,6 +151,76 @@ func TestNoHereDocuments(t *testing.T) {
 				t.Errorf("%s:%d: a here-document; write the file with printf instead", f, i+1)
 			}
 		}
+	}
+}
+
+var (
+	mdFence   = regexp.MustCompile("(?ms)^ *```.*?^ *```")
+	mdHeading = regexp.MustCompile(`(?m)^#{1,6} +(.+?) *$`)
+	mdLink    = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	mdNotSlug = regexp.MustCompile(`[^\p{L}\p{N}_\- ]`)
+)
+
+// headings are the link targets that GitHub makes from the headings of a page.
+func headings(md string) map[string]bool {
+	out, seen := map[string]bool{}, map[string]int{}
+	for _, h := range mdHeading.FindAllStringSubmatch(mdFence.ReplaceAllString(md, ""), -1) {
+		text := regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`).ReplaceAllString(h[1], "$1")
+		slug := strings.ReplaceAll(mdNotSlug.ReplaceAllString(strings.ToLower(text), ""), " ", "-")
+		if n := seen[slug]; n > 0 {
+			out[fmt.Sprintf("%s-%d", slug, n)] = true
+		} else {
+			out[slug] = true
+		}
+		seen[slug]++
+	}
+	return out
+}
+
+// TestLinks: every link from a Markdown file to another file of the repository
+// names a file that exists, and a heading that this file has. Without this test,
+// a new title of a section would leave dead links on other pages.
+func TestLinks(t *testing.T) {
+	read := func(file string) string {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	links := 0
+	err := filepath.WalkDir("..", func(file string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && file != ".." && strings.HasPrefix(d.Name(), "."):
+			return filepath.SkipDir
+		case d.IsDir() || filepath.Ext(file) != ".md":
+			return nil
+		}
+		for _, m := range mdLink.FindAllStringSubmatch(mdFence.ReplaceAllString(read(file), ""), -1) {
+			if strings.Contains(m[1], ":") { // a web or mail address
+				continue
+			}
+			to, heading, _ := strings.Cut(m[1], "#")
+			target := file
+			if to != "" {
+				target = filepath.Join(filepath.Dir(file), to)
+			}
+			links++
+			if _, err := os.Stat(target); err != nil {
+				t.Errorf("%s: the link %s names a file that does not exist", file, m[1])
+			} else if heading != "" && filepath.Ext(target) == ".md" && !headings(read(target))[heading] {
+				t.Errorf("%s: the link %s names a heading that does not exist", file, m[1])
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if links < 100 {
+		t.Errorf("only %d links were found, so the test does not read the pages correctly", links)
 	}
 }
 

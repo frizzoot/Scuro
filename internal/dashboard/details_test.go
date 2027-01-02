@@ -265,6 +265,7 @@ func TestExplainDenial(t *testing.T) {
 		{From: "web", To: "up", Port: 3, Status: app.StatusAgreed},
 		{From: "web", To: "ok", Port: 4, Status: app.StatusOpen},
 	}
+	const blocked = "The networking of this VM was blocked"
 	for _, c := range []struct{ dest, reason, want string }{
 		{"api.example.com:80", "Not allowed by the policy", "allows api.example.com on port 443, 8443, not on port 80"},
 		{"other.org:443", "Not allowed by the policy", "No rule of the policy names other.org"},
@@ -277,6 +278,8 @@ func TestExplainDenial(t *testing.T) {
 		{"ok:4", "Route not allowed", "agree now"},
 		{"zz:9", "Route not allowed", "has no route to zz on port 9"},
 		{"-", "Connect rate exceeded", "20/s burst 40"},
+		{"pypi.org:80", "A network block is active for this VM", blocked},
+		{"pypi.org:80", "Workload networking is blocked by host controls", blocked}, // from a v0.1.0-alpha.4 daemon
 		{"-", "Byte budget used up", "resets at: Midnight UTC"},
 		{"pypi.org:80", "Request cap per host reached", "inspection limit (120 per minute)"},
 		{"pypi.org:80", "A request body is not allowed", "pypi.org is read-only"},
