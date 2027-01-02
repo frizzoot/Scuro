@@ -50,6 +50,9 @@ no spec in a terminal and it asks for what is missing.
                    image. Otherwise base, debian and workbench get the policy that Scuro has for
                    them, and another image gets a default one (4 cores, 8 GiB and the detected
                    GPU with an NVIDIA image; 2 cores, 1 GiB otherwise; no network access).
+  -remember        save the recipe of an image of your own with its build, so that it
+                   can be built again later (see scuro image recipe)
+  -no-remember     do not save the recipe. Without this option, Scuro saves the recipes of its own images
   -save            write the answers to images/NAME/spec.json
   -dry-run         check the inputs and show what would be built. Outside a source checkout
                    this uses the recipes and pinned versions installed with Scuro
@@ -129,6 +132,8 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		ask                        = fs.Bool("i", false, "")
 		yes                        = fs.Bool("y", false, "")
 		save                       = fs.Bool("save", false, "")
+		remember                   = fs.Bool("remember", false, "")
+		noRemember                 = fs.Bool("no-remember", false, "")
 		dryRun                     = fs.Bool("dry-run", false, "")
 		asJSON                     = fs.Bool("json", false, "")
 		list                       = fs.Bool("list", false, "")
@@ -202,6 +207,12 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	if *asJSON && (!*dryRun || *save || *downloadOnly || *ask) {
 		return errors.New("-json requires -dry-run without -save, -download-only or -i")
+	}
+	switch {
+	case *remember && *noRemember:
+		return errors.New("choose either -remember or -no-remember")
+	case *remember && *noInstall:
+		return errors.New("-remember needs an installed image, so it does not go with -no-install")
 	}
 	if set["gpu-card"] && set["gpu-device"] {
 		return errors.New("choose either -gpu-card or -gpu-device")
@@ -345,6 +356,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 
 	var portable *imagebuild.Resolved
 	var builderReason string
+	from := snapshotFrom(spec, set)
 	if useBuilder {
 		if *dryRun {
 			portable, err = b.ResolveBuilderPreview(*spec)
@@ -362,6 +374,25 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		} else {
 			builderReason = berr.Error()
 		}
+	}
+
+	// Only the isolated builder makes an image from values alone, so only such a
+	// build can be repeated from a record.
+	var keeper *recipeKeeper
+	if portable != nil && b.Install && !*noRemember {
+		origin, err := buildOrigin(root, path, set)
+		if err != nil {
+			return err
+		}
+		if *remember || !origin.Custom() {
+			if keeper, err = newRecipeKeeper(portable, origin, from, *compress, *keyPath, stderr); err != nil {
+				return err
+			}
+			b.Published = keeper.published
+		}
+	}
+	if *remember && keeper == nil {
+		return errors.New("-remember works only with the isolated builder (-backend builder)")
 	}
 
 	if *downloadOnly {
@@ -423,10 +454,20 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		preview.SavesRecipe = keeper != nil
 		return preview.write(stdout, stderr)
 	}
 	fmt.Fprintf(stdout, "\nThis build:\n%s\n", describeSpec(b.Root, spec))
 	fmt.Fprintf(stdout, "  %-12s %s\n", "compression", compressionPreviewText(resolved, *compress))
+	if portable != nil && b.Install {
+		saved := "not saved. Add -remember to save it"
+		if keeper != nil {
+			saved = "saved with the image"
+		} else if *noRemember {
+			saved = "not saved"
+		}
+		fmt.Fprintf(stdout, "  %-12s %s\n", "recipe", saved)
+	}
 	if portable != nil {
 		term.UINote(stdout, "Isolated builder. Requested archive: %s", portable.BuilderSource)
 		if portable.BuilderSecuritySource != "" {

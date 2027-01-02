@@ -69,6 +69,21 @@ func PinImageUpdate(images, stage, name, from, to, signer string, root bool, key
 	return keepBuild(images, name, old, root)
 }
 
+// CheckReplaced refuses to replace another build of name than the one with the
+// manifest from, and keeps that build if a vault needs it. Call it with the
+// image's exclusive lock held.
+func CheckReplaced(images, vaults, name, from string, root bool) error {
+	data, err := readOwned(filepath.Join(images, name, "manifest.json"), 64<<10, root)
+	if err != nil {
+		return err
+	}
+	if fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != from {
+		return errors.New("another build of this image was installed after the review. Nothing was replaced")
+	}
+	_, err = KeepForVault(images, vaults, name, root)
+	return err
+}
+
 // keepBuild pins a build that no VM uses, so that only a vault that needs it
 // keeps it from being reclaimed.
 func keepBuild(images, name string, img *Image, root bool) (*imagework.Dir, error) {

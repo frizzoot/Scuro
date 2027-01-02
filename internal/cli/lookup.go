@@ -50,6 +50,9 @@ func imagesCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "replace-key" {
 		return imageReplaceKey(args[1:], os.Stdin, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "recipe" {
+		return imageRecipe(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "keygen" {
 		return imageFileCmd(imageKeygen, args[1:], stdout, stderr)
 	}

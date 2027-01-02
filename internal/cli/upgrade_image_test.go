@@ -1,0 +1,229 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"scuro/internal/app"
+	"scuro/internal/helperipc"
+	"scuro/internal/imagebuild"
+	"scuro/internal/imagesig"
+	"scuro/internal/kernelstore"
+	"scuro/internal/recipe"
+	"scuro/internal/upgrade"
+)
+
+const (
+	oldSnapshot = "20261201T000000Z"
+	newSnapshot = "20261227T000000Z"
+)
+
+// rebuildHost is a host with the recipes of Scuro and an installed image that
+// the isolated builder made from the recipe spec.
+func rebuildHost(t *testing.T, change func(*recipe.Record)) (*imageRebuilds, helperipc.ImageInfo) {
+	t.Helper()
+	k, dir, manifest, key, warnings := builtImage(t)
+	root := t.TempDir()
+	write := func(path string, data []byte) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"images/workbench/spec.json", "images/workbench/workload.json"} {
+		data, err := os.ReadFile(filepath.Join("../..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(path, data)
+	}
+	defaults, err := json.Marshal(imagebuild.Defaults{Version: 1, Release: "trixie", Snapshot: newSnapshot, SourceDateEpoch: 1798329600, Packages: []string{"ca-certificates"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(imagebuild.DefaultsFile, defaults)
+
+	b := &imagebuild.Builder{Root: root}
+	shipped, err := imagebuild.LoadSpec(filepath.Join(root, "images/workbench/spec.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipped.Snapshot = oldSnapshot
+	r, err := b.ResolveBuilderPreview(*shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.record.Inputs.Spec = r.Spec
+	if k.record.Inputs.WorkloadSHA256, err = workloadDigest(r); err != nil {
+		t.Fatal(err)
+	}
+	if change != nil {
+		change(&k.record)
+	}
+	k.installed = func(string) (string, error) { return manifest, nil }
+	if k.published(dir, "zstd")(nil); warnings.Len() > 0 {
+		t.Fatal(warnings)
+	}
+	return &imageRebuilds{root: root, store: k.store, keys: []imagesig.PublicKey{key}, signer: key, agent: "agent-2",
+		lookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		kernel: func(*imagebuild.Resolved) *kernelstore.Info {
+			return &kernelstore.Info{Manifest: kernelstore.Manifest{Version: "6.18.71-scuro-cpu", KernelSHA256: "k2"}}
+		},
+		debian: &helperipc.ImageInfo{Name: "debian", Release: 8, MinRelease: 8},
+	}, helperipc.ImageInfo{Name: "workbench", Release: 3, Manifest: manifest, Publisher: key.ID, Kernel: "6.18.60-scuro-cpu", KernelSHA256: "k", AgentSHA256: "a"}
+}
+
+func TestRebuildPlanStates(t *testing.T) {
+	type host = imageRebuilds
+	for name, c := range map[string]struct {
+		saved    func(*recipe.Record)
+		change   func(*host, *helperipc.ImageInfo)
+		packages bool
+		state    upgrade.RebuildState
+		problem  string
+		snapshot string
+		newer    string
+	}{
+		"the saved recipe":               {state: upgrade.Rebuildable, snapshot: oldSnapshot, newer: newSnapshot},
+		"the saved recipe, new packages": {packages: true, state: upgrade.Rebuildable, snapshot: newSnapshot},
+		"an own recipe": {saved: func(r *recipe.Record) {
+			r.Origin = recipe.Origin{Options: []string{"package"}}
+			r.Inputs.Spec.Packages = []string{"vim"}
+		}, state: upgrade.Rebuildable, snapshot: oldSnapshot, newer: newSnapshot},
+		"an own recipe, new packages": {saved: func(r *recipe.Record) {
+			r.Origin = recipe.Origin{Options: []string{"package"}}
+			r.Inputs.Spec.Packages = []string{"vim"}
+		}, packages: true, state: upgrade.Rebuildable, snapshot: newSnapshot},
+		"no saved recipe":            {change: func(h *host, _ *helperipc.ImageInfo) { h.store.Dir = filepath.Join(t.TempDir(), "recipes") }, state: upgrade.NeedsReview, problem: "No recipe is saved", snapshot: newSnapshot},
+		"no recipe at all":           {change: func(_ *host, im *helperipc.ImageInfo) { im.Name = "mine" }, state: upgrade.Blocked, problem: "add -root DIR"},
+		"another build is installed": {change: func(_ *host, im *helperipc.ImageInfo) { im.Manifest = "sha256:" + strings.Repeat("0", 64) }, state: upgrade.NeedsReview, problem: "another build", snapshot: oldSnapshot, newer: newSnapshot},
+		"signed by another key":      {change: func(_ *host, im *helperipc.ImageInfo) { im.Publisher = "other" }, state: upgrade.NeedsReview, problem: "is not signed with the key of this image", snapshot: newSnapshot},
+		"another workload":           {saved: func(r *recipe.Record) { r.Inputs.WorkloadSHA256 = "sha256:" + strings.Repeat("1", 64) }, state: upgrade.NeedsReview, problem: "another version of the workbench workload", snapshot: oldSnapshot, newer: newSnapshot},
+		"no kernel": {change: func(h *host, _ *helperipc.ImageInfo) {
+			h.kernel = func(*imagebuild.Resolved) *kernelstore.Info { return nil }
+		}, state: upgrade.Blocked, problem: "needs the signed CPU kernel", snapshot: oldSnapshot, newer: newSnapshot},
+		"no builder image":             {change: func(h *host, _ *helperipc.ImageInfo) { h.debian = nil }, state: upgrade.Blocked, problem: "needs the installed image debian", snapshot: oldSnapshot, newer: newSnapshot},
+		"the builder image is too old": {change: func(h *host, _ *helperipc.ImageInfo) { h.debian.MinRelease = 9 }, state: upgrade.Blocked, problem: "Its release is 8, and the minimum is 9", snapshot: oldSnapshot, newer: newSnapshot},
+		"a program is missing": {change: func(h *host, _ *helperipc.ImageInfo) {
+			h.lookPath = func(string) (string, error) { return "", errors.New("no") }
+		}, state: upgrade.Blocked, problem: "mkfs.erofs, veritysetup, sudo", snapshot: oldSnapshot, newer: newSnapshot},
+		"the key is not for this name": {change: func(h *host, _ *helperipc.ImageInfo) { h.keys[0].Scope = []string{"other"} }, state: upgrade.Blocked, problem: "scuro image key-status -name workbench", snapshot: newSnapshot},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, im := rebuildHost(t, c.saved)
+			if c.change != nil {
+				c.change(h, &im)
+			}
+			p := h.plan(im, c.packages)
+			if p.State != c.state || !strings.Contains(strings.Join(p.Problems, "\n"), c.problem) || p.Snapshot != c.snapshot || p.NewerSnapshot != c.newer || p.NewPackages != c.packages {
+				t.Fatalf("%+v", p.ImageRebuild)
+			}
+			if p.State == upgrade.Rebuildable && (len(p.Problems) > 0 || p.Signer != im.Publisher || p.KernelSHA256 != "k2" || p.AgentSHA256 != "agent-2" || p.compression != "zstd") {
+				t.Errorf("%+v", p)
+			}
+			if p.resolved == nil {
+				return
+			}
+			want := []string{"vim"} // new packages do not change an own recipe
+			if !p.origin.Custom() {
+				want = []string{"python3", "git"}
+			}
+			for _, name := range want {
+				if !slices.Contains(p.resolved.Spec.Packages, name) {
+					t.Errorf("packages %v", p.resolved.Spec.Packages)
+				}
+			}
+		})
+	}
+}
+
+// Everything that goes into the build changes the digest of its inputs, and
+// nothing else does.
+func TestRebuildInputs(t *testing.T) {
+	h, im := rebuildHost(t, nil)
+	first := h.plan(im, false)
+	if again := h.plan(im, false); again.Inputs == "" || again.Inputs != first.Inputs {
+		t.Fatalf("%q, then %q", first.Inputs, again.Inputs)
+	}
+	seen := []string{first.Inputs}
+	for name, change := range map[string]func() func(){
+		"the agent":  func() func() { h.agent = "agent-3"; return func() { h.agent = "agent-2" } },
+		"the signer": func() func() { old := h.signer.ID; h.signer.ID = "other"; return func() { h.signer.ID = old } },
+		"the kernel": func() func() {
+			old := h.kernel
+			h.kernel = func(*imagebuild.Resolved) *kernelstore.Info {
+				return &kernelstore.Info{Manifest: kernelstore.Manifest{KernelSHA256: "k3"}}
+			}
+			return func() { h.kernel = old }
+		},
+	} {
+		undo := change()
+		if p := h.plan(im, false); slices.Contains(seen, p.Inputs) {
+			t.Errorf("%s does not change the inputs", name)
+		} else {
+			seen = append(seen, p.Inputs)
+		}
+		undo()
+	}
+	if p := h.plan(im, true); slices.Contains(seen, p.Inputs) {
+		t.Error("new packages do not change the inputs")
+	}
+	h.debian.Release++
+	if p := h.plan(im, false); p.Inputs != first.Inputs {
+		t.Error("the release of the builder is no input")
+	}
+}
+
+func TestShowRebuildSaysWhatChanges(t *testing.T) {
+	show := func(packages bool, change func(*imageRebuilds, *helperipc.ImageInfo)) string {
+		h, im := rebuildHost(t, func(r *recipe.Record) {
+			r.Inputs.Spec.Packages = append(slices.Clone(r.Inputs.Spec.Packages[1:]), "tmux")
+		})
+		if change != nil {
+			change(h, &im)
+		}
+		var out bytes.Buffer
+		u := &upgrader{out: &out, rebuilds: h, o: upgradeOptions{packages: packages}, facts: &app.UpgradeFacts{Facts: upgrade.Facts{
+			Machines: []upgrade.Machine{{Name: "web", Image: "workbench"}, {Name: "other-vm", Image: "debian"}}}}}
+		u.rebuild(im)
+		u.showRebuild(upgrade.Item{Name: "workbench"})
+		return strings.Join(strings.Fields(out.String()), " ")
+	}
+	has := func(name, text string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: no %q in\n%s", name, w, text)
+			}
+		}
+	}
+	text := show(false, nil)
+	has("the same packages", text, "Recipe workbench of Scuro", "Kernel 6.18.60-scuro-cpu to 6.18.71-scuro-cpu", "Guest Agent From This Scuro Version",
+		"Packages Debian trixie, archive date 2026-12-01 (no change)", "Newer Archive 2026-12-27. To use it, add -update-packages", "2 vCPUs and 2 GiB", "deb.debian.org and snapshot.debian.org", "Used By web")
+	if strings.Contains(text, "Added") || strings.Contains(text, "Removed") || strings.Contains(text, "other-vm") {
+		t.Errorf("the packages stay the same:\n%s", text)
+	}
+	text = show(true, nil)
+	has("new packages", text, "archive date 2026-12-27", "Added", "Removed tmux")
+	if strings.Contains(text, "(no change)") || strings.Contains(text, "Newer Archive") {
+		t.Errorf("new packages:\n%s", text)
+	}
+	text = show(false, func(h *imageRebuilds, im *helperipc.ImageInfo) {
+		h.store.Dir = filepath.Join(t.TempDir(), "recipes")
+		im.Kernel, im.AgentSHA256 = "6.18.71-scuro-cpu", "agent-2"
+	})
+	has("no saved recipe", text, "Kernel 6.18.71-scuro-cpu (same version, new build)", "From This Scuro Version (no change)", "Package List", "Warning: No recipe is saved for this image")
+	text = show(false, func(_ *imageRebuilds, im *helperipc.ImageInfo) { im.Manifest = "sha256:" + strings.Repeat("0", 64) })
+	has("the recipe of another build", text, "archive date 2026-12-01", "Package List", "tmux", "Warning: The saved recipe is for another build of this image")
+	if strings.Contains(text, "2026-12-01 (no change)") {
+		t.Errorf("nobody knows the packages of the installed build:\n%s", text)
+	}
+}

@@ -93,6 +93,22 @@
   trusts. Previously, the command worked only once for each key, so the key could not be used for
   another image later.
 
+- Scuro now saves how an image was built, so that the image can be built again later, for example
+  with a newer kernel. This applies to the images that are supplied with Scuro and built in the
+  isolated builder. For a custom image, `scuro build -remember` saves the recipe.
+  `scuro image recipe show NAME` displays a recipe, and `scuro image recipe forget NAME` deletes it.
+  In the JSON preview of a build, the field `saves_recipe` reports whether the build saves its
+  recipe. [The saved recipe of an image](docs/images.md#the-saved-recipe-of-an-image) describes the
+  contents.
+
+- `scuro upgrade -image NAME` builds an image again from its saved recipe. Previously, an image kept
+  its old kernel and guest agent until it was built again with all of its original options. The new
+  image has the same packages as the old one, with the current kernel and guest agent.
+  `-update-packages` also updates the packages. Scuro lists the changes and asks for confirmation
+  before the build, and installs nothing if the image changed after the review.
+  `scuro upgrade -check` reports for each image whether Scuro can build it again, with the reason if
+  it cannot. [Image rebuild](docs/upgrade.md#image-rebuild) describes the process.
+
 - `scuro image replace-key` replaces a signing key, for example after the private key was lost or
   may have been copied by someone else. Previously, a key could not be replaced without losing
   access to encrypted vaults, because each vault needs an image with a valid signature. The command

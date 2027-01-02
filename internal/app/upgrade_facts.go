@@ -36,6 +36,10 @@ type UpgradeDeps struct {
 	// images that have a build file in it.
 	Source bool
 	Specs  []string
+	// Rebuild says whether the isolated builder can make an image of this
+	// user again. Images in Specs are built from their build file instead.
+	// nil: this is not asked.
+	Rebuild func(im helperipc.ImageInfo) *upgrade.ImageRebuild
 	// ReleaseDirs hold signed kernels and images that came with Scuro.
 	ReleaseDirs []string
 	// KeyDir is the directory with the user's signing keys.
@@ -343,6 +347,9 @@ func (d UpgradeDeps) images(list []helperipc.ImageInfo, f *UpgradeFacts) []upgra
 		}
 		if im.Publisher != "" {
 			u.Local, u.Scuro = im.Publisher == local, im.Publisher == release
+		}
+		if d.Rebuild != nil && u.Local && !u.Spec && !u.Disk && u.Problem == "" {
+			u.Rebuild = d.Rebuild(im)
 		}
 		for _, kind := range []string{"cpu", "gpu"} {
 			if strings.HasSuffix(im.Kernel, "-scuro-"+kind) {

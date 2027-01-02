@@ -21,11 +21,13 @@ var capabilities = []string{
 	"image.build.builder", // scuro build with the isolated builder VM
 	"image.build.json",    // scuro build -list -json and -dry-run -json
 	"image.key.replace",   // scuro image replace-key
+	"image.recipe",        // scuro image recipe, and scuro build -remember
 	"image.trust.local",   // scuro image key-status and image trust-local
 	"internet.full",       // a policy may give full access to any public site
 	"logs.follow",         // scuro logs -f
 	"net.activity",        // scuro net activity
 	"policy.allow.read",   // scuro policy apply -allow-read
+	"upgrade.portable",    // scuro upgrade -image and -update-packages
 	"vault.backup.json",   // scuro vault backup -json and -id
 }
 

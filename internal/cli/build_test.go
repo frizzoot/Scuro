@@ -261,6 +261,16 @@ func TestDescribeSpec(t *testing.T) {
 	if !strings.Contains(d, "yes, NVIDIA 595.99.02") || !strings.Contains(d, "packages") {
 		t.Error(d)
 	}
+	for want, spec := range map[string]imagebuild.Spec{
+		"no":                              {},
+		"no, the image has no SSH server": {LoginHome: "/scratch", Packages: []string{"git"}},
+		"yes, home /scratch":              {LoginHome: "/scratch", Packages: []string{"openssh-server"}},
+		"yes, home /home/dev":             {LoginHome: "/home/dev", Trees: []string{"/srv/files"}},
+	} {
+		if d := describeSpec("", &spec); !strings.HasSuffix(d, "  ssh login    "+want) {
+			t.Errorf("want %q:\n%s", want, d)
+		}
+	}
 }
 
 func TestBuildFlagsAfterName(t *testing.T) {
@@ -418,6 +428,24 @@ func TestBuildPortableBackendPreview(t *testing.T) {
 		other.Policy.Policy == nil || len(other.Policy.Policy.Network.Egress) != 1 ||
 		other.Policy.Policy.Network.Egress[0].Host != "example.com" || !reflect.DeepEqual(other.BuilderPolicy, vm) {
 		t.Fatalf("output policy changed the builder policy: %d %s %s", rc, changed, errs)
+	}
+	for _, tc := range []struct {
+		args  []string
+		saves bool
+	}{
+		{nil, true},
+		{[]string{"-no-remember"}, false},
+		{[]string{"-no-install"}, false},
+		{[]string{"-name", "mine"}, false},
+		{[]string{"-name", "mine", "-remember"}, true},
+	} {
+		rc, raw, errs := call(append([]string{"base", "-dry-run", "-json", "-no-policy"}, tc.args...)...)
+		var plan struct {
+			Saves *bool `json:"saves_recipe"`
+		}
+		if rc != 0 || json.Unmarshal([]byte(raw), &plan) != nil || plan.Saves == nil || *plan.Saves != tc.saves {
+			t.Errorf("%v: %d %s %s", tc.args, rc, raw, errs)
+		}
 	}
 	for _, tc := range []struct {
 		args []string

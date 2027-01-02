@@ -203,6 +203,20 @@ func TestKeepForVault(t *testing.T) {
 	})
 }
 
+// Only the reviewed build is replaced, and a vault keeps it.
+func TestCheckReplaced(t *testing.T) {
+	s, img := restoredVault(t)
+	check := func(from string) error {
+		return CheckReplaced(s.cfg.ImagesDir, s.cfg.VaultDir, "base", from, false)
+	}
+	if err := check("sha256:" + strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "another build") || keptBuilds(t, s) != 0 {
+		t.Fatalf("another build: %v, %d kept", err, keptBuilds(t, s))
+	}
+	if err := check(img.ManifestDigest); err != nil || keptBuilds(t, s) != 1 {
+		t.Fatalf("the reviewed build: %v, %d kept", err, keptBuilds(t, s))
+	}
+}
+
 // A build that cannot be kept is not replaced, signed again or removed.
 func TestBuildThatCannotBeKeptStays(t *testing.T) {
 	for way, change := range map[string]func(*Server) error{

@@ -26,19 +26,29 @@ const (
 // missing or unverifiable CPU kernel is reported in the plan, so the preview also works on a
 // host without a usable selection. This entry point cannot start or publish an image.
 func (b *Builder) ResolveBuilderPreview(s Spec) (*Resolved, error) {
-	return b.resolveBuilder(s, true)
+	return b.resolveBuilder(s, true, false)
 }
 
 // ResolveBuilder checks the portable subset for a live isolated builder run.
 // Unlike ResolveBuilderPreview, a verified signed CPU kernel is required.
 func (b *Builder) ResolveBuilder(s Spec) (*Resolved, error) {
-	return b.resolveBuilder(s, false)
+	return b.resolveBuilder(s, false, false)
 }
 
-func (b *Builder) resolveBuilder(s Spec, kernelPreview bool) (*Resolved, error) {
+// ResolveSaved checks the complete spec of an earlier build. It adds no defaults
+// of this Scuro to it, so the packages and the archive date stay the same.
+// With kernelPreview, a CPU kernel that cannot be used is only reported.
+func (b *Builder) ResolveSaved(s Spec, kernelPreview bool) (*Resolved, error) {
+	return b.resolveBuilder(s, kernelPreview, true)
+}
+
+func (b *Builder) resolveBuilder(s Spec, kernelPreview, complete bool) (*Resolved, error) {
 	defaults, err := LoadDefaults(b.Root)
 	if err != nil {
 		return nil, err
+	}
+	if complete {
+		defaults = Defaults{}
 	}
 	if b.Unpinned {
 		return nil, errors.New("the isolated builder requires a pinned Debian snapshot")

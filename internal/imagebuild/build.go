@@ -69,11 +69,18 @@ type Builder struct {
 	// VM first starts the new image, so machines whose vault is sealed to the
 	// previous build can still start until their key moves.
 	DeferMinRelease bool
+	// Replaces is the manifest digest of the only build that Publish may
+	// replace. Empty: it may replace any.
+	Replaces string
 	// ProgramsReady says that PreparePrograms already ran for Root, so that a
 	// caller that builds several images does it once.
 	ProgramsReady bool
 	// Sign signs the manifest in dir for the named image.
 	Sign func(dir, name string) error
+	// Published, if set, gets the directory of a signed image and its compression
+	// just before the publication. It returns what to do after the publication,
+	// which gets the result.
+	Published func(dir, compression string) func(error)
 	// Fetch downloads a URL. Default: HTTP GET with a 5 minute timeout.
 	Fetch func(url string) ([]byte, error)
 	// Sleep is used between download retries.
@@ -750,7 +757,13 @@ func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out,
 	if err := os.WriteFile(filepath.Join(out, "release"), []byte(strconv.FormatUint(imgRelease, 10)+"\n"), 0o644); err != nil {
 		return err
 	}
-	if err := b.Publish(out, name); err != nil {
+	after := func(error) {}
+	if b.Published != nil {
+		after = b.Published(out, compressionOf(erofsFlags))
+	}
+	err = b.Publish(out, name)
+	after(err)
+	if err != nil {
 		return err
 	}
 	b.Log.ok("installed %s release %d (root hash %s); older releases are %s", filepath.Join(instRoot, name), imgRelease, roothash, map[bool]string{true: "refused after its first start", false: "now refused"}[b.DeferMinRelease])
@@ -776,6 +789,9 @@ func (b *Builder) Publish(dir, name string) error {
 	argv := []string{b.helper(b.Root), "publish-image", "-name", name, "-images", instRoot, "-min-release", minDir}
 	if b.DeferMinRelease {
 		argv = append(argv, "-defer-min-release")
+	}
+	if b.Replaces != "" {
+		argv = append(argv, "-replaces", b.Replaces)
 	}
 	if err := runStream(b.Run, Cmd{Argv: argv, Sudo: true}, func(w io.Writer) error { return streamNativeBundle(dir, w) }); err != nil {
 		return fmt.Errorf("image publication: %w", err)

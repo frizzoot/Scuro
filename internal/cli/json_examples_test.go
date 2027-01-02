@@ -605,7 +605,7 @@ func (x *examples) host(t *testing.T) {
 			{"workbench", "Debian workspace with Python, Git and command-line tools"},
 		})
 	})
-	x.compare(t, "build-preview", 0, []string{"build", "-dry-run", "-json", "workbench"}, func(stdout, stderr io.Writer) int {
+	buildPlan := func(made previewPolicy, stdout, stderr io.Writer) int {
 		builderPolicy, err := imagebuild.BuilderVMPolicy("scuro-builder")
 		if err != nil {
 			t.Fatal(err)
@@ -620,13 +620,28 @@ func (x *examples) host(t *testing.T) {
 			Compression:           "none", Requested: "lz4",
 			Signing:  previewSigning{EnrollHint: "scuro image key-status -name workbench"},
 			Workload: previewWorkload{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000, LoginHome: "/scratch"},
-			Policy:   previewPolicy{Action: "template", Path: "/usr/share/scuro/images/workbench/policy.json"},
-			Warnings: []string{},
+			Policy:   made,
+			Warnings: []string{}, SavesRecipe: true,
 		}
 		if err := p.write(stdout, stderr); err != nil {
 			t.Fatal(err)
 		}
 		return 0
+	}
+	const shipped = "/usr/share/scuro/images/workbench/policy.json"
+	x.compare(t, "build-preview", 0, []string{"build", "-dry-run", "-json", "workbench"}, func(stdout, stderr io.Writer) int {
+		return buildPlan(previewPolicy{Action: policyTemplate, Path: shipped}, stdout, stderr)
+	})
+	x.compare(t, "build-preview-yes", 0, []string{"build", "-dry-run", "-json", "-y", "workbench"}, func(stdout, stderr io.Writer) int {
+		raw, err := os.ReadFile("../../images/workbench/policy.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pol, err := policy.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return buildPlan(previewPolicy{policyWrite, "/home/ann/.config/scuro/policies/workbench.json", pol}, stdout, stderr)
 	})
 
 	x.compare(t, "image-key-status", 0, []string{"image", "key-status", "-json", "-name", "workbench"}, func(stdout, stderr io.Writer) int {
@@ -661,6 +676,10 @@ func (x *examples) host(t *testing.T) {
 			Command: "scuro build nvidia", Note: "Build the driver volume"},
 		{Component: upgrade.Kernel, Name: "cpu", State: upgrade.Outdated, Installed: "6.18.15-scuro-cpu", Available: "6.18.20-scuro-cpu", Action: upgrade.Install},
 		{Component: upgrade.Images, Name: "own", State: upgrade.Unknown, Action: upgrade.NoAction, Note: "Its build file is not on this host"},
+		{Component: upgrade.Images, Name: "workbench", State: upgrade.Outdated, Installed: "Release 2", Reason: "Contains an outdated guest agent", Action: upgrade.Manual,
+			Command: "scuro upgrade -image workbench", Note: "No recipe is saved for this image. After a review, the isolated builder can build it again",
+			Rebuild: &upgrade.ImageRebuild{State: upgrade.NeedsReview, Recipe: "workbench of Scuro", Problems: []string{"No recipe is saved for this image"}, Inputs: "sha256:" + hexOf("a"),
+				Snapshot: "20261227T000000Z", NewerSnapshot: "20270101T000000Z", NewPackages: true, KernelSHA256: hexOf("b"), AgentSHA256: hexOf("c"), Signer: hexOf("d")}},
 	}
 	x.note(reflect.ValueOf(items))
 	x.note(reflect.ValueOf(app.UpgradeItem{Item: items[0], Ready: true}))

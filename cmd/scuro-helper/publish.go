@@ -27,6 +27,7 @@ func publishImage(args []string, in io.Reader, out io.Writer) error {
 	from := fs.String("update-from", "", "expected installed manifest")
 	to := fs.String("update-to", "", "expected replacement manifest")
 	signer := fs.String("publisher", "", "expected key ID for both builds")
+	replaces := fs.String("replaces", "", "refuse to replace another build than the one with this manifest")
 	createOnly := fs.Bool("create-only", false, "refuse an existing image")
 	deferMinimum := fs.Bool("defer-min-release", false, "raise the minimum release when a VM first starts the image, not now")
 	if err := fs.Parse(args); err != nil {
@@ -70,6 +71,14 @@ func publishImage(args []string, in io.Reader, out io.Writer) error {
 				return nil, err
 			}
 			return helper.PinImageUpdate(*images, stage, *name, *from, *to, *signer, true, current)
+		}
+	}
+	if *replaces != "" {
+		if *createOnly || p.BeforeUpdate != nil {
+			return fmt.Errorf("-replaces does not go with another selection")
+		}
+		p.BeforeUpdate = func(string) (io.Closer, error) {
+			return io.NopCloser(nil), helper.CheckReplaced(*images, *vaults, *name, *replaces, true)
 		}
 	}
 	committed, err := p.Publish(in)

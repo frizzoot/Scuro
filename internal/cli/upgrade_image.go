@@ -1,0 +1,340 @@
+package cli
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"scuro/internal/app"
+	"scuro/internal/buildinfo"
+	"scuro/internal/helperipc"
+	"scuro/internal/imagebuild"
+	"scuro/internal/imagesig"
+	"scuro/internal/kernelstore"
+	"scuro/internal/recipe"
+	"scuro/internal/term"
+	"scuro/internal/upgrade"
+)
+
+// imageRebuilds finds out which images of this user the isolated builder can
+// make again. It only reads: the saved recipes, the recipes of Scuro and the
+// state of this host.
+type imageRebuilds struct {
+	root     string // directory with the recipes and workloads of Scuro
+	store    recipe.Store
+	keys     []imagesig.PublicKey // that the host trusts
+	signer   imagesig.PublicKey   // of this user
+	agent    string
+	lookPath func(string) (string, error)
+	kernel   func(*imagebuild.Resolved) *kernelstore.Info
+	debian   *helperipc.ImageInfo // the image that the builder starts
+}
+
+// rebuildInput is everything that decides what the new build has in it.
+type rebuildInput struct {
+	Spec           imagebuild.Spec `json:"spec"`
+	WorkloadSHA256 string          `json:"workload_sha256"`
+	Compression    string          `json:"compression"`
+	KernelSHA256   string          `json:"kernel_sha256"`
+	AgentSHA256    string          `json:"agent_sha256"`
+	Signer         string          `json:"signer"`
+}
+
+// rebuildPlan is a rebuild with the files and values that carry it out.
+type rebuildPlan struct {
+	upgrade.ImageRebuild
+	image       helperipc.ImageInfo // the build that it replaces
+	packages    []string            // that the saved recipe of that build asks for
+	resolved    *imagebuild.Resolved
+	kernel      *kernelstore.Info // that the new build gets
+	origin      recipe.Origin
+	from        string
+	compression string
+}
+
+// otherWays is for an image without a recipe that the isolated builder can use.
+const otherWays = "If the image was imported, import it again. If it comes from the Scuro source, run scuro upgrade in the Scuro directory, or add -root DIR"
+
+// plan says how to make im again: with the same packages, or with the package
+// archive of this Scuro if that is newer and newPackages is set.
+func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPlan {
+	p := rebuildPlan{image: im, compression: "lz4", from: recipe.FromScuro}
+	p.State, p.Signer, p.AgentSHA256 = upgrade.Rebuildable, h.signer.ID, h.agent
+	review := func(format string, a ...any) {
+		p.State = upgrade.NeedsReview
+		p.Problems = append(p.Problems, fmt.Sprintf(format, a...))
+	}
+	var blocked []string
+	b := &imagebuild.Builder{Root: h.root}
+
+	// shipped takes the recipe of this Scuro with the same name.
+	shipped := func() (err error) {
+		path := filepath.Join(h.root, "images", im.Name, "spec.json")
+		spec, err := imagebuild.LoadSpec(path)
+		if err != nil {
+			return err
+		}
+		if p.origin, err = buildOrigin(h.root, path, nil); err != nil {
+			return err
+		}
+		p.from, p.Recipe = snapshotFrom(spec, nil), originText(p.origin)
+		p.resolved, err = b.ResolveBuilderPreview(*spec)
+		return err
+	}
+	isShipped := slices.Contains(specNames(h.root), im.Name)
+
+	found, err := h.store.Find(im.Name, im.Manifest, h.keys)
+	switch {
+	case err != nil:
+		review("The saved recipe cannot be used: %s", term.ErrText(err))
+	case found == nil:
+		review("No recipe is saved for this image")
+	case !found.Verified || found.Publisher != im.Publisher:
+		review("The saved recipe is not signed with the key of this image")
+		found = nil
+	case !found.Installed:
+		review("The saved recipe is for another build of this image")
+	}
+	switch {
+	case found != nil:
+		spec := found.Inputs.Spec
+		if found.Installed { // another build can have had other packages
+			p.packages = spec.Packages
+		}
+		p.origin, p.from, p.compression = found.Origin, found.Inputs.SnapshotFrom, found.Inputs.Compression
+		p.Recipe = originText(found.Origin)
+		if d, derr := imagebuild.LoadDefaults(h.root); derr == nil && d.Release == spec.Release && d.Snapshot > spec.Snapshot {
+			p.NewerSnapshot = d.Snapshot
+		}
+		if p.NewPackages = newPackages && p.NewerSnapshot != ""; !p.NewPackages {
+			p.resolved, err = b.ResolveSaved(spec, true)
+			break
+		}
+		if spec.Snapshot, p.NewerSnapshot = p.NewerSnapshot, ""; isShipped && !found.Origin.Custom() {
+			err = shipped() // its packages can be different ones now
+		} else {
+			p.from = recipe.FromScuro
+			p.resolved, err = b.ResolveSaved(spec, true)
+		}
+	case isShipped:
+		err = shipped()
+	default:
+		p.State, p.Problems = upgrade.Blocked, append(p.Problems, otherWays)
+		return p
+	}
+	if err != nil {
+		p.State, p.Problems = upgrade.Blocked, append(p.Problems, "This Scuro cannot build the recipe: "+term.ErrText(err))
+		if found == nil {
+			p.Problems[len(p.Problems)-1] = otherWays // it did not come from the isolated builder
+		}
+		return p
+	}
+	in := rebuildInput{Spec: p.resolved.Spec, Compression: p.compression, AgentSHA256: h.agent, Signer: h.signer.ID}
+	if in.WorkloadSHA256, err = workloadDigest(p.resolved); err != nil {
+		blocked = append(blocked, term.ErrText(err))
+	}
+	if found != nil && in.WorkloadSHA256 != found.Inputs.WorkloadSHA256 {
+		review("This Scuro has another version of the %s workload", filepath.Base(filepath.Dir(in.Spec.Workload)))
+	}
+	if k := h.kernel(p.resolved); k != nil {
+		p.kernel, p.KernelSHA256, in.KernelSHA256 = k, k.KernelSHA256, k.KernelSHA256
+	} else {
+		blocked = append(blocked, "The builder needs the signed CPU kernel: "+p.resolved.KernelProblem)
+	}
+	p.Snapshot = p.resolved.Spec.Snapshot
+	blocked = append(blocked, h.host(im.Name)...)
+	if len(blocked) > 0 {
+		p.State, p.Problems = upgrade.Blocked, append(p.Problems, blocked...)
+	}
+	if data, err := json.Marshal(in); err == nil {
+		p.Inputs = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
+	}
+	return p
+}
+
+// host says what this host still needs for a build of the image.
+func (h *imageRebuilds) host(image string) []string {
+	var out []string
+	if !slices.ContainsFunc(h.keys, func(k imagesig.PublicKey) bool { return k.ID == h.signer.ID && !k.VolumeOnly && k.Allows(image) }) {
+		out = append(out, "This host does not trust your signing key for this name. Run: scuro image key-status -name "+image)
+	}
+	switch {
+	case h.debian == nil:
+		out = append(out, "The builder needs the installed image debian")
+	case h.debian.Error != "":
+		out = append(out, "The builder cannot use the image debian: "+h.debian.Error)
+	case h.debian.Release < h.debian.MinRelease:
+		out = append(out, fmt.Sprintf("The builder cannot start the image debian. Its release is %d, and the minimum is %d", h.debian.Release, h.debian.MinRelease))
+	}
+	var missing []string
+	for _, tool := range []string{"mkfs.erofs", "veritysetup", "sudo"} {
+		if _, err := h.lookPath(tool); err != nil {
+			missing = append(missing, tool)
+		}
+	}
+	if len(missing) > 0 {
+		out = append(out, "These programs are not installed: "+strings.Join(missing, ", "))
+	}
+	return out
+}
+
+// readImageRebuilds prepares imageRebuilds for this user and host. Without the
+// installed recipes, no image can be made again.
+func readImageRebuilds(root string) (*imageRebuilds, error) {
+	if !imagebuild.HasPackageDefaults(root) {
+		return nil, nil
+	}
+	store, err := recipeStore()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := imagesig.LoadDir(helperipc.DefaultImageKeysDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := imagesig.ReadPublicFile(filepath.Join(app.DefaultKeyDir(), pubFile))
+	if err != nil {
+		return nil, nil // without a key, no image is from this user
+	}
+	debian, err := installedImage("debian")
+	if err != nil {
+		return nil, err
+	}
+	return &imageRebuilds{root: root, store: store, keys: keys, signer: signer, agent: buildinfo.Current().Agent,
+		lookPath: defaultBuilderOps().lookPath, kernel: (*imagebuild.Resolved).KernelInfo, debian: debian}, nil
+}
+
+// rebuild is the deps function of an upgrade plan. It remembers what it finds.
+func (u *upgrader) rebuild(im helperipc.ImageInfo) *upgrade.ImageRebuild {
+	if u.rebuilds == nil {
+		return nil
+	}
+	p := u.rebuilds.plan(im, u.o.packages)
+	if u.portable == nil {
+		u.portable = map[string]rebuildPlan{}
+	}
+	u.portable[im.Name] = p
+	return &p.ImageRebuild
+}
+
+// isPortable reports whether a step is for the isolated builder.
+func isPortable(i upgrade.Item) bool { return i.Action == upgrade.Rebuild && i.Rebuild != nil }
+
+// showRebuild shows what the isolated builder would do for the image of i.
+func (u *upgrader) showRebuild(i upgrade.Item) {
+	p := u.portable[i.Name]
+	rows := [][2]string{{"Recipe", p.Recipe}}
+	if r := p.resolved; r != nil {
+		if k := p.kernel; k != nil {
+			text := k.Version
+			switch {
+			case p.image.KernelSHA256 == k.KernelSHA256:
+				text += " (no change)"
+			case p.image.Kernel == k.Version:
+				text += " (same version, new build)"
+			case p.image.Kernel != "":
+				text = p.image.Kernel + " to " + text
+			}
+			rows = append(rows, [2]string{"Kernel", text})
+		}
+		agent := "From This Scuro Version"
+		if p.image.AgentSHA256 == p.AgentSHA256 {
+			agent += " (no change)"
+		}
+		rows = append(rows, [2]string{"Guest Agent", agent})
+		archive := "Debian " + r.Spec.Release + ", archive date " + snapshotDate(p.Snapshot)
+		if len(p.packages) > 0 && !p.NewPackages {
+			archive += " (no change)"
+		}
+		rows = append(rows, [2]string{"Packages", archive})
+		if p.NewerSnapshot != "" {
+			rows = append(rows, [2]string{"Newer Archive", snapshotDate(p.NewerSnapshot) + ". To use it, add -update-packages"})
+		}
+		if len(p.packages) > 0 {
+			for _, c := range []struct {
+				label     string
+				from, not []string
+			}{{"Added", r.Spec.Packages, p.packages}, {"Removed", p.packages, r.Spec.Packages}} {
+				if d := slices.DeleteFunc(slices.Clone(c.from), func(name string) bool { return slices.Contains(c.not, name) }); len(d) > 0 {
+					rows = append(rows, [2]string{c.label, strings.Join(d, " ")})
+				}
+			}
+		} else {
+			rows = append(rows, [2]string{"Package List", strings.Join(r.Spec.Packages, " ")})
+		}
+		rows = append(rows, [2]string{"Signing Key", p.Signer})
+		if vm, err := imagebuild.BuilderVMPolicy("scuro-builder"); err == nil {
+			var hosts []string
+			for _, e := range vm.Network.Egress {
+				hosts = append(hosts, e.Host)
+			}
+			rows = append(rows, [2]string{"Builder", fmt.Sprintf("A temporary VM with %d vCPUs and %s of memory. It can only read from %s",
+				vm.Resources.VCPUs, term.SizeMiB(vm.Resources.MemoryMiB), strings.Join(hosts, " and "))})
+		}
+	}
+	if used := u.usedBy(i.Name, ""); len(used) > 0 {
+		rows = append(rows, [2]string{"Used By", strings.Join(used, ", ")})
+	}
+	term.UIRows(u.out, rows...)
+	for _, text := range p.Problems {
+		term.UIWarn(u.out, "%s", text)
+	}
+	fmt.Fprintln(u.out)
+}
+
+// rebuildImage builds an image again in the isolated builder. It stops if the
+// image or anything that goes into the new build is not the reviewed one.
+func (u *upgrader) rebuildImage(name string) error {
+	reviewed := u.portable[name]
+	changed := errors.New("the image, its recipe or this host changed after the review. Nothing was built. Run the command again")
+	im, err := installedImage(name)
+	if err != nil {
+		return err
+	}
+	if im == nil || im.Manifest != reviewed.image.Manifest {
+		return changed
+	}
+	host, err := readImageRebuilds(u.rebuilds.root)
+	if err != nil {
+		return err
+	}
+	if host == nil {
+		return changed
+	}
+	p := host.plan(*im, u.o.packages)
+	if p.State != reviewed.State || p.Inputs != reviewed.Inputs {
+		return changed
+	}
+	key := filepath.Join(app.DefaultKeyDir(), keyFile)
+	b := newImageBuilder(host.root, key, u.out, u.err)
+	b.Unpinned, b.Compression, b.DeferMinRelease, b.Replaces = false, p.compression, true, im.Manifest
+	r, err := b.ResolveSaved(p.resolved.Spec, false)
+	if err != nil {
+		return err
+	}
+	if r.KernelInfo().KernelSHA256 != p.KernelSHA256 {
+		return changed
+	}
+	keeper, err := newRecipeKeeper(r, p.origin, p.from, p.compression, key, u.err)
+	if err != nil {
+		return err
+	}
+	b.Published = keeper.published
+	return runBuilderBuild(b, r, key, true, u.out, u.err)
+}
+
+// usedBy names the VMs with an image. With current, it leaves out the ones that
+// run, or open their vault with, the build of that manifest.
+func (u *upgrader) usedBy(image, current string) []string {
+	var out []string
+	for _, m := range u.facts.Machines {
+		if m.Image == image && (current == "" || m.Manifest != "" && m.Manifest != current) {
+			out = append(out, m.Name)
+		}
+	}
+	return out
+}
