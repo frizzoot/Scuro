@@ -27,7 +27,7 @@ func JoinNames(names []string) string {
 	return b.String()
 }
 
-// projectEdit holds a project for a change: the folder is locked, and the
+// projectEdit holds a project for a change: the directory is locked, and the
 // file is replaced only if nothing else changed it meanwhile.
 type projectEdit struct {
 	path     string
@@ -46,7 +46,7 @@ func OpenProjectEdit(ref string) (*projectEdit, error) {
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			return nil, missingProject(path)
 		}
-		return nil, errors.New("choose a project folder or its scuro.json file")
+		return nil, errors.New("choose a project directory or its scuro.json file")
 	}
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
@@ -66,7 +66,7 @@ func OpenProjectEdit(ref string) (*projectEdit, error) {
 		e.Original, err = projectRead(root, ProjectFile)
 		if errors.Is(err, os.ErrNotExist) {
 			e.Close()
-			return nil, missingProject(path) // it names the folder already
+			return nil, missingProject(path) // it names the directory already
 		}
 	}
 	if err == nil {
@@ -126,7 +126,7 @@ func (e *projectEdit) unchanged() error {
 }
 
 // errChangedMeanwhile: a file changed after it was read for an edit.
-var errChangedMeanwhile = errors.New("changed meanwhile")
+var errChangedMeanwhile = errors.New("changed during this edit")
 
 // errGoneMeanwhile: a file was removed after it was read for an edit.
 var errGoneMeanwhile = fmt.Errorf("%w: removed", errChangedMeanwhile)
@@ -528,7 +528,7 @@ func ConnectMembers(be Backend, ref, from, to string, port int, connect bool, ru
 }
 
 // projectRefArg is how a command names the project at path: its name, or
-// "." for the project in the current folder.
+// "." for the project in the current directory.
 func projectRefArg(path string) string {
 	if ref := projectRefOf(path); ref != "" {
 		return ref
@@ -615,7 +615,7 @@ func (e *projectEdit) savePolicy(be Backend, pe policyEdit) (string, error) {
 	}
 	switch a := resp.Apply; {
 	case a != nil && a.SaveFailed:
-		return "", &PartialError{Err: fmt.Errorf("the new rules of %s are in force but were not saved. A restart uses the old rules", m.Name)}
+		return "", &PartialError{Err: fmt.Errorf("the new rules of %s are active but were not saved. A restart uses the old rules", m.Name)}
 	case a != nil && a.Live && pe.repair:
 		return "Saved the change for the next start", nil
 	case a != nil && a.Live:

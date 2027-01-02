@@ -109,7 +109,7 @@ func (s peerSetup) configure(on bool) (err error) {
 		return err
 	}
 	if prev != nil && string(prev) != peerUnit(bin, true) && string(prev) != peerUnit(bin, false) {
-		return fmt.Errorf("preserving custom settings in %s", s.dropin)
+		return fmt.Errorf("%s has settings that Scuro did not write, so it was not changed", s.dropin)
 	}
 	marker, err := readSetupFile(s.disabled)
 	if err != nil {
@@ -187,7 +187,7 @@ func peerConfigure(on bool, args []string, stdout, stderr io.Writer) int {
 	if on {
 		state = "enabled"
 	}
-	term.UIOK(stdout, "Peering %s. Existing identity and peer pins preserved", state)
+	term.UIOK(stdout, "Peering %s. The identity of this host and the paired hosts did not change", state)
 	return 0
 }
 

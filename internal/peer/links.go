@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Links binds each live stream to the exact administrator-pinned host key.
+// Links binds each live stream to the exact host key that root saved for it.
 // A missing, unreadable or malformed store revokes all tracked connections.
 // Refresh and Track serialize store reads, so an older read cannot reinstate
 // trust after a newer revocation. No disk reads occur in the data path.
@@ -51,7 +51,7 @@ func (l *Links) Track(c net.Conn, name, fp string) (net.Conn, error) {
 	if err == nil {
 		p, ok := st.Find(name)
 		if !ok || p.Fingerprint != fp {
-			err = errors.New("peer trust changed during connection setup")
+			err = errors.New("the paired hosts changed while the connection opened")
 		}
 	}
 	var tracked *trackedConn

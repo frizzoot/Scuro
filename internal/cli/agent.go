@@ -107,7 +107,7 @@ func agentImage(op string, args []string, stdin io.Reader, stdout, stderr io.Wri
 	var (
 		agent     = fs.String("agent", "", "static scuro-agent program (default: the one next to scuro)")
 		initName  = fs.String("init", "", "init system: systemd, openrc, runit, sysv or none (default: detected)")
-		stage     = fs.String("stage", "/var/tmp", "folder for the working copy of the disk (private, mode 0600)")
+		stage     = fs.String("stage", "/var/tmp", "directory for the working copy of the disk (private, mode 0600)")
 		polPath   = fs.String("policy", "", "policy to update with the new disk hash (default: ~/.config/scuro/policies/NAME.json)")
 		keyPath   = fs.String("key", filepath.Join(app.DefaultKeyDir(), keyFile), "signing key")
 		yes       = fs.Bool("y", false, "do not ask for confirmation")
@@ -192,7 +192,7 @@ func agentImage(op string, args []string, stdin io.Reader, stdout, stderr io.Wri
 		if !canPrompt(stdout) {
 			return errors.New("this signs a changed disk with the local image key. Run it in a terminal to confirm, or add -y")
 		}
-		term.UINote(stdout, "The host kernel mounts the file system of the disk copy. Use this only for disks you trust")
+		term.UINote(stdout, "The host kernel mounts the file system of the disk copy. Use this only for a disk from a source you trust: a damaged or hostile file system can attack the host kernel")
 		verb := "Add the agent to"
 		if op == "remove" {
 			verb = "Remove the agent from"

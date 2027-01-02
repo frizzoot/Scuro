@@ -140,7 +140,7 @@ type Facts struct {
 	// Agent is the identity of the guest agent of the installed programs
 	// (buildinfo.Identity.Agent). Empty: unknown, so agents are not compared.
 	Agent string
-	// Source reports whether there is a Scuro folder that can build images.
+	// Source reports whether there is a Scuro directory that can build images.
 	Source bool
 }
 
@@ -182,7 +182,7 @@ type KernelFacts struct {
 	Newer, NewerVersion, Unchecked string
 	// Buildable: the kernel build files are installed.
 	Buildable bool
-	// Retained: the build folder of the selected kernel is still there. The
+	// Retained: the build directory of the selected kernel is still there. The
 	// NVIDIA modules need it.
 	Retained bool
 }
@@ -214,7 +214,7 @@ type Image struct {
 	KernelKind, KernelVersion, KernelSHA256 string
 	Agent                                   string // agent_sha256 of the manifest
 	Package                                 *Build // the image in the Scuro package
-	Spec                                    bool   // the Scuro folder has a spec for it
+	Spec                                    bool   // the Scuro directory has a spec for it
 }
 
 // Machine is one machine that the caller can manage.
@@ -391,7 +391,7 @@ func (b *builder) cpu() {
 // has no GPU to upgrade.
 func (b *builder) gpu() {
 	k, d := b.f.GPU, b.f.Driver
-	// The driver volume is built here, from the build folder of the kernel. A
+	// The driver volume is built here, from the build directory of the kernel. A
 	// kernel from a package has none.
 	k.Package = nil
 	if !b.o.has(GPU) || !k.Selected && k.Problem == "" {
@@ -419,10 +419,10 @@ func (b *builder) gpu() {
 	if di.State == Outdated {
 		di.Action = Rebuild
 		if ki.State != Outdated && !k.Retained {
-			// The modules need the build folder of the kernel they are for.
+			// The modules need the build directory of the kernel they are for.
 			ki.State, ki.Action, ki.Note = Outdated, Rebuild, ""
 			ki.Available = cmp.Or(k.NewerVersion, k.Version)
-			ki.Reason = "A driver build needs the build folder of this kernel, which is gone"
+			ki.Reason = "A driver build needs the build directory of this kernel, which is gone"
 			if !k.Buildable {
 				ki.Action, ki.Note = Manual, "The kernel build files are not installed. Install Scuro again"
 			}
@@ -549,9 +549,9 @@ func (b *builder) image(im Image) Item {
 		i.Action, i.Note = Manual, "Another publisher signed this image. Get the new version from there"
 		i.Command = "scuro image update USER@HOST " + im.Name
 	case !b.f.Source:
-		i.Action, i.Note = Manual, "Import an imported image again. To build one, run scuro upgrade in the Scuro folder, or add -root FOLDER"
+		i.Action, i.Note = Manual, "Import an imported image again. To build one, run scuro upgrade in the Scuro directory, or add -root DIR"
 	case !im.Spec:
-		i.Action, i.Note = Manual, "The Scuro folder has no build file for this image. Build it again the way it was made"
+		i.Action, i.Note = Manual, "The Scuro directory has no build file for this image. Build it again with the same command as before"
 	default:
 		i.Action, i.Available = Rebuild, "New Build"
 	}

@@ -1,4 +1,4 @@
-// Package kernelstore verifies and preserves administrator-selected guest kernels.
+// Package kernelstore verifies and keeps the guest kernels that root selected.
 // Kernel release trust is independent of image signing and kernel.org source keys.
 package kernelstore
 
@@ -80,7 +80,7 @@ func Inspect(path string) (*File, error) {
 		return nil, err
 	}
 	if n > maxKernel {
-		return nil, errors.New("kernel: kernel file exceeds bound")
+		return nil, errors.New("kernel: the kernel file is too large")
 	}
 	return &File{Version: v, Architecture: arch, SHA256: hex.EncodeToString(h.Sum(nil)), Built: st.ModTime().Unix()}, nil
 }
@@ -106,7 +106,7 @@ func regular(path string, limit int64) (*os.File, error) {
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() || st.Size() > limit {
 		f.Close()
-		return nil, errors.New("kernel: expected a bounded regular file")
+		return nil, errors.New("kernel: a file is too large or is not a regular file")
 	}
 	return f, nil
 }
@@ -119,7 +119,7 @@ func readFile(path string, limit int64) ([]byte, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if int64(len(data)) > limit {
-		return nil, errors.New("kernel: file exceeds bound")
+		return nil, errors.New("kernel: a file is too large")
 	}
 	return data, err
 }
@@ -136,7 +136,7 @@ func hashFile(path string, limit int64) (string, error) {
 		return "", err
 	}
 	if n > limit {
-		return "", errors.New("kernel: file exceeds bound")
+		return "", errors.New("kernel: a file is too large")
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -351,7 +351,7 @@ func Unpack(input io.Reader, dir string) error {
 		return err
 	}
 	if len(tail) > 65536 || len(bytes.Trim(tail, "\x00")) != 0 {
-		return errors.New("kernel: unexpected bundle trailer")
+		return errors.New("kernel: unexpected data after the end of the bundle")
 	}
 	return nil
 }
@@ -439,7 +439,7 @@ func verifyStream(input io.Reader, kind string, keys []imagesig.PublicKey) (*Inf
 		return nil, err
 	}
 	if len(tail) > 65536 || len(bytes.Trim(tail, "\x00")) != 0 {
-		return nil, errors.New("kernel: unexpected bundle trailer")
+		return nil, errors.New("kernel: unexpected data after the end of the bundle")
 	}
 	wantCount := 4
 	if kind == "gpu" {

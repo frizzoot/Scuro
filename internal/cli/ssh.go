@@ -57,8 +57,8 @@ func parseSSH(args []string, stderr io.Writer) (sshArgs, error) {
 	fs.BoolVar(&a.setup, "setup", false, "add Scuro host entries to ~/.ssh/config")
 	fs.BoolVar(&a.remove, "remove", false, "with -setup, remove Scuro host entries from ~/.ssh/config")
 	fs.BoolVar(&a.pinned, "pinned", false, "exit 0 if NAME keeps its host key between boots (used by the SSH config)")
-	fs.BoolVar(&a.forget, "forget", false, "remove the pinned host key of NAME (after it was rebuilt on purpose)")
-	fs.BoolVar(&a.noPin, "no-pin", false, "do not pin host keys (accept any key, remember none)")
+	fs.BoolVar(&a.forget, "forget", false, "remove the saved host key of NAME (after you built the VM again)")
+	fs.BoolVar(&a.noPin, "no-pin", false, "do not check or save host keys (accept any key)")
 	fs.BoolVar(&a.noWait, "no-wait", false, "skip the readiness check and try SSH immediately, even if the VM is still starting")
 	fs.StringVar(&a.instance, "instance", "", "connect only to the VM instance with this ID")
 	if err := fs.Parse(args); err != nil {
@@ -651,7 +651,7 @@ func mergeSSHConfig(existing, block string) (string, error) {
 	if i := strings.Index(existing, app.SSHBlockBegin); i >= 0 {
 		j := strings.Index(existing[i:], app.SSHBlockEnd)
 		if j < 0 {
-			return "", errors.New("the scuro section in ~/.ssh/config has no end line. Fix or remove it by hand")
+			return "", errors.New("the scuro section in ~/.ssh/config has no end line. Correct or remove it in a text editor")
 		}
 		end := i + j + len(app.SSHBlockEnd)
 		existing = strings.TrimRight(existing[:i], "\n") + "\n" + strings.TrimLeft(existing[end:], "\n")
@@ -694,7 +694,7 @@ func sshForget(name string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if _, err := os.Stat(known); err != nil {
-		term.UINote(stdout, "No host key is pinned for %s", name)
+		term.UINote(stdout, "No host key is saved for %s", name)
 		return 0
 	}
 	keygen, err := exec.LookPath("ssh-keygen")
@@ -703,11 +703,11 @@ func sshForget(name string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if out, err := exec.Command(keygen, "-R", name+vmDomain, "-f", known).CombinedOutput(); err != nil {
-		term.UIErr(stderr, "Cannot remove the pinned key: "+plainText(string(out), 200))
+		term.UIErr(stderr, "Cannot remove the saved key: "+plainText(string(out), 200))
 		return 1
 	}
 	os.Remove(known + ".old")
-	term.UIOK(stdout, "Removed the pinned host key of %s. The next connection pins the new key", name)
+	term.UIOK(stdout, "Removed the saved host key of %s. The next connection saves the new key", name)
 	return 0
 }
 
@@ -787,7 +787,7 @@ func unmergeSSHConfig(existing string) (text string, found bool, err error) {
 	}
 	j := strings.Index(existing[i:], app.SSHBlockEnd)
 	if j < 0 {
-		return "", false, errors.New("the scuro section in ~/.ssh/config has no end line. Fix or remove it by hand")
+		return "", false, errors.New("the scuro section in ~/.ssh/config has no end line. Correct or remove it in a text editor")
 	}
 	head := strings.TrimRight(existing[:i], "\n")
 	tail := strings.TrimLeft(existing[i+j+len(app.SSHBlockEnd):], "\n")

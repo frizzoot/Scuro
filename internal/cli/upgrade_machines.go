@@ -46,8 +46,8 @@ func (u *upgrader) backupChoice(steps []upgrade.Item) error {
 			u.o.noBackup = true
 			return nil
 		}
-		return hint(fmt.Errorf("the upgrade changes %s, and no backup folder was given", what),
-			"Save backups with -backup-dir FOLDER -recipient-file FILE, or continue without them with -no-backup",
+		return hint(fmt.Errorf("the upgrade changes %s, and no backup directory was given", what),
+			"Save backups with -backup-dir DIR -recipient-file FILE, or continue without them with -no-backup",
 			"scuro vault keygen makes the recovery key for -recipient-file")
 	}
 	if err := app.CheckVaultRecipient(u.o.recipientFile); err != nil {
@@ -55,10 +55,10 @@ func (u *upgrader) backupChoice(steps []upgrade.Item) error {
 	}
 	st, err := os.Stat(u.o.backupDir)
 	if err == nil && !st.IsDir() {
-		err = errors.New("it is not a folder")
+		err = errors.New("it is not a directory")
 	}
 	if err != nil {
-		return fmt.Errorf("cannot use the backup folder: %w", err)
+		return fmt.Errorf("cannot use the backup directory: %w", err)
 	}
 	return nil
 }
@@ -250,7 +250,7 @@ func (u *upgrader) start(vm *upgradeVM) error {
 		return hint(fmt.Errorf("the VM %s did not start with the new versions: %w", name, err), logs)
 	}
 	if len(resp.VMs) != 1 || resp.VMs[0].Instance == "" {
-		return hint(fmt.Errorf("the start of %s ended, but its reply does not confirm the new boot", name), "Inspect it: scuro ps -a")
+		return hint(fmt.Errorf("the start of %s ended, but its reply does not confirm the new boot", name), "Check the VM: scuro ps -a")
 	}
 	busy := app.UIBusy("Waiting until %s is healthy", name)
 	why := waitHealthy(name, resp.VMs[0].Instance)

@@ -21,7 +21,7 @@ func TestNativeImagePinBeforeProvisioning(t *testing.T) {
 	s.slots[0] = true // Stop matching starts at reservation; never launch anything.
 	sum := sha256.Sum256([]byte(goodManifest))
 	for _, tc := range []struct{ digest, want string }{
-		{"sha256:" + strings.Repeat("0", 64), "pins other images"},
+		{"sha256:" + strings.Repeat("0", 64), "does not allow this image"},
 		{fmt.Sprintf("sha256:%x", sum), "no free VM slots"},
 	} {
 		doc := strings.Replace(cpuPolicy, `"min_tier":"native"`, `"min_tier":"native","digests":["`+tc.digest+`"]`, 1)

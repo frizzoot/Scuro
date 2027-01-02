@@ -22,8 +22,8 @@ import (
 // writes to an installed store. The archive cannot supply its own trust keys.
 func verifyRelease(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("verify-release", flag.ContinueOnError)
-	kernelKeys := fs.String("kernel-keys", kernelstore.DefaultKeys, "trusted kernel publisher directory")
-	imageKeys := fs.String("image-keys", helperipc.DefaultImageKeysDir, "trusted image publisher directory")
+	kernelKeys := fs.String("kernel-keys", kernelstore.DefaultKeys, "directory of the trusted kernel publisher keys")
+	imageKeys := fs.String("image-keys", helperipc.DefaultImageKeysDir, "directory of the trusted image publisher keys")
 	build := fs.Bool("build", false, "verify with local build publisher keys")
 	if err := fs.Parse(args); err != nil {
 		return err

@@ -76,8 +76,8 @@ func TestSignedBoot(t *testing.T) {
 		"the installed build":        {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: imageKernel}, imageKernel, ""},
 		"a build that was replaced":  {helperipc.Attestation{Image: "base", Manifest: replaced, KernelSHA256: imageKernel}, imageKernel, ""},
 		"a kernel of the host":       {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: selected.KernelSHA256, KernelKind: "gpu"}, selected.KernelSHA256, ""},
-		"a kernel of the other kind": {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: selected.KernelSHA256, KernelKind: "cpu"}, "", "unavailable"},
-		"an unsigned kernel":         {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: imageKernel, KernelKind: "gpu"}, "", "unavailable"},
+		"a kernel of the other kind": {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: selected.KernelSHA256, KernelKind: "cpu"}, "", "is not stored"},
+		"an unsigned kernel":         {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: imageKernel, KernelKind: "gpu"}, "", "is not stored"},
 		// The helper started another kernel than the policy says.
 		"a kernel that is not the image's": {helperipc.Attestation{Image: "base", Manifest: installed, KernelSHA256: selected.KernelSHA256}, imageKernel, ""},
 		"a build that is gone":             {helperipc.Attestation{Image: "base", Manifest: "sha256:" + imageKernel}, "", "not on this host"},

@@ -56,7 +56,7 @@ if [ "${SUDO_UID:-0}" = 0 ]; then
   note "To let a user run Scuro, run: sudo scuro user add NAME"
 fi
 
-# Match the effective daemon setting, including administrator drop-ins.
+# Use the setting that the daemon really has, also from drop-in files of the host.
 PEERS=0
 if [ -d "$SYSTEMD_DIR" ]; then
   systemctl daemon-reload

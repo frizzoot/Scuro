@@ -114,7 +114,7 @@ func gpuReserve(verb string, args []string, stdout, stderr io.Writer) int {
 						"Confirm without a prompt: add -y")
 					return 1
 				}
-				if !confirmYes(os.Stdin, stdout, fmt.Sprintf("Reserving GPU %s assigns it to Scuro VMs. After the next host restart, the desktop will lose access to these outputs (%s). Continue?", addr, strings.Join(c.Displays, ", "))) {
+				if !confirmYes(os.Stdin, stdout, fmt.Sprintf("Reserving GPU %s assigns it to Scuro VMs. After the next reboot of the host, the desktop cannot use these outputs (%s). Continue?", addr, strings.Join(c.Displays, ", "))) {
 					term.UINote(stdout, "Nothing was changed")
 					return 0
 				}
@@ -126,7 +126,7 @@ func gpuReserve(verb string, args []string, stdout, stderr io.Writer) int {
 		return rc
 	}
 	if verb == "enable" {
-		term.UIOK(stdout, "Reserved card %s for VMs. The reservation takes effect at the next host start", addr)
+		term.UIOK(stdout, "Reserved card %s for VMs. The reservation takes effect at the next reboot of the host", addr)
 	} else {
 		term.UIOK(stdout, "Removed the reservation of card %s. The host uses the card again after its next start", addr)
 	}

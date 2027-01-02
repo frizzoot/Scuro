@@ -337,7 +337,7 @@ func (s *Server) applyVaultGrowth(name string, v *vaultPlan, cleanups *[]func() 
 			err = writeVaultMeta(v.dir, &original)
 		}
 		if err != nil {
-			s.log.Error("could not restore vault growth after failed launch; inspect retained disk and record", "name", name, "err", err)
+			s.log.Error("the VM did not start after its vault was made larger, and the old size could not be restored; check the disk and the record of the vault", "name", name, "err", err)
 		}
 		return err
 	})
@@ -446,7 +446,7 @@ func (s *Server) vaults(owner int) ([]helperipc.VaultInfo, error) {
 		m, err := readVaultMeta(s.vaultDir(e.Name()))
 		if err != nil {
 			if owner == 0 {
-				problem := "The vault record cannot be read; preserve its files and inspect it before taking action"
+				problem := "The vault record cannot be read. Keep the files of the vault and check them as root"
 				if strictjson.IsNewer(err) {
 					problem = "The vault record cannot be read: " + strings.TrimPrefix(err.Error(), "vault record: ") + ". Update Scuro to use it"
 				}
@@ -462,7 +462,7 @@ func (s *Server) vaults(owner int) ([]helperipc.VaultInfo, error) {
 		out = append(out, s.vaultInfoLocked(e.Name(), m))
 	}
 	if unknown {
-		out = append(out, helperipc.VaultInfo{OwnerUID: -1, Error: "Some vault records cannot be read. The host administrator can check them with sudo scuro vault ls"})
+		out = append(out, helperipc.VaultInfo{OwnerUID: -1, Error: "Some vault records cannot be read. Check them with sudo scuro vault ls"})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -497,7 +497,7 @@ func (s *Server) lookupVaultLocked(name string, owner int) (*vaultMeta, error) {
 		if owner != 0 {
 			return nil, helperipc.ErrNoVault
 		}
-		return nil, errors.New("vault: the record is missing or unreadable. Preserve its files and inspect them")
+		return nil, errors.New("vault: the record is missing or cannot be read. Keep the files of the vault and check them as root")
 	}
 	if !canUseVault(m, owner) {
 		return nil, helperipc.ErrNoVault
@@ -523,11 +523,11 @@ func (s *Server) vaultInfoLocked(name string, m *vaultMeta) helperipc.VaultInfo 
 	dir := s.vaultDir(name)
 	v.Path = dir
 	if st, err := os.Lstat(filepath.Join(dir, "vault.raw")); err != nil || !st.Mode().IsRegular() || st.Size() != int64(m.MiB)<<20 {
-		v.Error = "The vault disk is missing or has changed; preserve the remaining files"
+		v.Error = "The vault disk is missing or has changed. Keep the other files of the vault"
 	}
 	if m.Sealed {
 		if st, err := os.Lstat(filepath.Join(dir, "tpm")); err != nil || !st.IsDir() {
-			v.Error = "The matching virtual TPM state is missing; it is required to unlock this vault"
+			v.Error = "The virtual TPM state of this vault is missing. The vault cannot be opened without it"
 		}
 	}
 	if m.Sealed && !attached && v.Error == "" {
@@ -619,7 +619,7 @@ func (s *Server) removeVault(name string, owner int, expected string) error {
 	meta, err := readVaultMeta(dir)
 	if err != nil {
 		if owner == 0 {
-			return fmt.Errorf("helper: the record of the vault of %s cannot be read, so its files were kept. Inspect them in %s", name, dir)
+			return fmt.Errorf("helper: the record of the vault of %s cannot be read, so its files were kept. They are in %s", name, dir)
 		}
 		return errNoVaultToRemove
 	}

@@ -67,7 +67,7 @@ func imageReplaceKey(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 				return errors.New("the replacement requires confirmation in a terminal. No changes")
 			}
 			if !confirmYes(stdin, stdout, "Sign all of these items with a new key? Continue only if you recognize each item") {
-				return errors.New("replacement canceled. No changes")
+				return errors.New("replacement cancelled. Nothing was changed")
 			}
 			return nil
 		}}
@@ -118,10 +118,10 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 	}
 	writeKeyUse(out, old, use)
 	if _, mine := k.ownKey(old); !mine {
-		term.UIWarn(out, "The key folder has no copy of this key. Do not replace the key of another person, because this host would then refuse their next images")
+		term.UIWarn(out, "The key directory has no copy of this key. Do not replace the key of another person, because this host would then refuse their next images")
 	}
 	if dry {
-		term.UINote(out, "Dry run. No changes.")
+		term.UINote(out, "Nothing was installed.")
 		return nil
 	}
 	if err := k.confirm(); err != nil {
@@ -277,7 +277,7 @@ func (k keyReplacer) finish(next imagesig.PublicKey, out io.Writer) error {
 			return err
 		}
 	} else if _, serr := os.Lstat(private); serr == nil {
-		return fmt.Errorf("cannot read %s: %w. Move it to another folder, and run the command again", private, err)
+		return fmt.Errorf("cannot read %s: %w. Move it to another directory, and run the command again", private, err)
 	}
 	os.Remove(pub)
 	if err := publishLocalKey(pub, imagesig.MarshalPublic(next), 0o644); err != nil {

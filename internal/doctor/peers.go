@@ -16,7 +16,7 @@ import (
 func (e *Env) peerChecks() []Result {
 	st, err := peer.LoadStore(e.path("/var/lib/scuro"))
 	if err != nil {
-		return []Result{{Level: Warn, Msg: "The paired hosts file is unreadable: " + err.Error(), Hint: "Keep /var/lib/scuro/peers.json. Ask an administrator to examine its owner, permissions and JSON, then restore a known good copy"}}
+		return []Result{{Level: Warn, Msg: "The paired hosts file is unreadable: " + err.Error(), Hint: "Keep /var/lib/scuro/peers.json. Check its owner, permissions and JSON as root, then restore a copy that worked"}}
 	}
 	if len(st.Peers) == 0 && !e.CheckPeers {
 		return nil
@@ -27,17 +27,17 @@ func (e *Env) peerChecks() []Result {
 		start := strings.TrimSpace(e.run("systemctl", "show", "--property=ExecStart", "--value", "scuro.service"))
 		if strings.Contains(start, "argv[]=") || strings.HasPrefix(start, "ExecStart=") {
 			if hasFlag(start, "-peers") {
-				out = append(out, Result{Level: OK, Msg: "The configured daemon command enables peering", Hint: ""})
+				out = append(out, Result{Level: OK, Msg: "The Scuro service runs with -peers", Hint: ""})
 			} else {
-				out = append(out, Result{Level: Warn, Msg: "Scuro is not started with peers on in the effective service configuration", Hint: "Run sudo scuro peer enable with all VMs stopped"})
+				out = append(out, Result{Level: Warn, Msg: "The Scuro service runs without -peers, so this host accepts no peers", Hint: "Run sudo scuro peer enable with all VMs stopped"})
 			}
 		} else if e.CheckPeers {
-			out = append(out, Result{Level: Warn, Msg: "Could not read the effective Scuro service command", Hint: "Check systemctl show scuro.service -p ExecStart"})
+			out = append(out, Result{Level: Warn, Msg: "Cannot read the command of the Scuro service", Hint: "Check systemctl show scuro.service -p ExecStart"})
 		}
 	}
 	if e.PeerIdentity != nil {
 		if err := e.PeerIdentity(); err != nil {
-			out = append(out, Result{Level: Warn, Msg: "Peer identity unavailable: " + err.Error(), Hint: "Preserve the original peer-identity.key and peers.json. Check sudo journalctl -u scuro-helper -b before restoring from backup. A new key changes the fingerprint"})
+			out = append(out, Result{Level: Warn, Msg: "Peer identity unavailable: " + err.Error(), Hint: "Keep peer-identity.key and peers.json. Read the journal: sudo journalctl -u scuro-helper -b. Other hosts do not accept a new key until they are paired again"})
 		} else {
 			out = append(out, Result{Level: OK, Msg: "The helper's peer identity matches the published public key", Hint: ""})
 		}
@@ -56,17 +56,17 @@ func (e *Env) peerChecks() []Result {
 	auto := watcherActive && os.IsNotExist(markerErr)
 	if e.CheckPeers {
 		if e.Run != nil && strings.TrimSpace(e.run("systemctl", "is-active", "scuro-firewall.service")) != "active" {
-			out = append(out, Result{Level: Warn, Msg: "Scuro firewall service is inactive", Hint: "Inspect systemctl status scuro-firewall.service"})
+			out = append(out, Result{Level: Warn, Msg: "Scuro firewall service is inactive", Hint: "Read: systemctl status scuro-firewall.service"})
 		}
 		switch {
 		case markerErr == nil:
 			out = append(out, Result{Level: Warn, Msg: "The peer firewall is disabled by /etc/scuro/peers.disabled", Hint: "Run sudo scuro peer enable if this host should accept peers"})
 		case !os.IsNotExist(markerErr):
-			out = append(out, Result{Level: Warn, Msg: "Could not check the peer firewall disable marker", Hint: "Inspect the settings for scuro-firewall-refresh.service"})
+			out = append(out, Result{Level: Warn, Msg: "Cannot read if the peer firewall is disabled", Hint: "Read: systemctl status scuro-firewall-refresh.service"})
 		case watcherActive:
 			out = append(out, Result{Level: OK, Msg: "The peer firewall watcher is active", Hint: ""})
 		default:
-			out = append(out, Result{Level: Warn, Msg: "Automatic peer firewall refresh is inactive", Hint: "Check scuro-firewall-refresh.path and the peering setup in docs/peers.md"})
+			out = append(out, Result{Level: Warn, Msg: "The peer firewall does not follow changes of the network interfaces", Hint: "Check scuro-firewall-refresh.path and the peering setup in docs/peers.md"})
 		}
 	}
 	for _, p := range st.Peers {

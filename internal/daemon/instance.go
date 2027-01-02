@@ -43,7 +43,7 @@ func (d *Daemon) stopInstance(uid int, req helperipc.Request) helperipc.Response
 	info, live, err := d.helperVM(req.Name)
 	if err != nil || !live || info.Instance != req.ExpectedInstance || d.ShutdownInstance == nil {
 		d.mu.Unlock()
-		return fail(fmt.Errorf("%s: exact clean shutdown is unavailable", req.Name))
+		return fail(fmt.Errorf("%s cannot be shut down cleanly", req.Name))
 	}
 	finishStop := d.beginHostStop(req.Name)
 	defer finishStop()
@@ -51,7 +51,7 @@ func (d *Daemon) stopInstance(uid int, req helperipc.Request) helperipc.Response
 		resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpResume, Name: req.Name, ExpectedInstance: req.ExpectedInstance})
 		if err != nil || resp.Error != "" {
 			d.mu.Unlock()
-			return fail(fmt.Errorf("%s: could not resume the exact instance for shutdown", req.Name))
+			return fail(fmt.Errorf("%s was paused, and could not be resumed to shut it down", req.Name))
 		}
 	}
 	d.mu.Unlock()
@@ -77,10 +77,10 @@ func (d *Daemon) stopInstance(uid int, req helperipc.Request) helperipc.Response
 		}
 		d.mu.Unlock()
 		if err != nil || info.Instance != req.ExpectedInstance {
-			return fail(fmt.Errorf("%s: shutdown identity is uncertain. Retain resources", req.Name))
+			return fail(fmt.Errorf("%s changed during the shutdown, so it is unknown which VM stopped. Nothing was removed", req.Name))
 		}
 		if time.Now().After(deadline) {
-			return fail(fmt.Errorf("%s did not stop cleanly. No forced stop attempted", req.Name))
+			return fail(fmt.Errorf("%s did not stop cleanly. It was not forced off", req.Name))
 		}
 		time.Sleep(stopPoll)
 	}

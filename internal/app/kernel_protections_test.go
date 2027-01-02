@@ -10,7 +10,7 @@ import (
 	"scuro/internal/kernelstore"
 )
 
-// A kernel whose build folder is gone is still out of date when its config, which is
+// A kernel whose build directory is gone is still out of date when its config, which is
 // in the signed release, lacks a protection.
 func TestKernelNewsProtections(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())

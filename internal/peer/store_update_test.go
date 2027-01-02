@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func administratorStoreTestDir(t *testing.T) string {
+func rootStoreTestDir(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "peers")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -17,8 +17,8 @@ func administratorStoreTestDir(t *testing.T) string {
 	return dir
 }
 
-func TestAdministratorStoreUpdates(t *testing.T) {
-	dir := administratorStoreTestDir(t)
+func TestRootStoreUpdates(t *testing.T) {
+	dir := rootStoreTestDir(t)
 	p := Peer{Name: "lab", Fingerprint: strings.Repeat("ab", 32)}
 	if err := UpdateStore(dir, "add", p); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestStoreRefusesADirectoryBelowOneOfAnotherUser(t *testing.T) {
 func TestStoreRefusesUnsafeFiles(t *testing.T) {
 	for _, kind := range []string{"link", "fifo", "writable", "trailing"} {
 		t.Run(kind, func(t *testing.T) {
-			dir := administratorStoreTestDir(t)
+			dir := rootStoreTestDir(t)
 			p := filepath.Join(dir, StoreFile)
 			data := []byte(`{"version":2,"peers":[]}`)
 			switch kind {

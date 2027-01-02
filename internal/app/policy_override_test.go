@@ -106,7 +106,7 @@ func TestPolicyChangesNamesEachChange(t *testing.T) {
 		{"GPU card", func(p *policy.Policy) { p.GPU.Card = policy.GPUCardAuto },
 			[]string{"The GPU changes from the card 0000:01:00.0 to the host's card."}},
 		{"digest pin", func(p *policy.Policy) { p.Image.Digests = []string{"sha256:" + digestB} },
-			[]string{"The image pin sha256:aaaaaaaaaaaaaaaa... is removed.", "The image pin sha256:bbbbbbbbbbbbbbbb... is added."}},
+			[]string{"The image sha256:aaaaaaaaaaaaaaaa... is no longer allowed.", "The image sha256:bbbbbbbbbbbbbbbb... is allowed."}},
 		{"bandwidth cap removed", func(p *policy.Policy) { p.Network.Bandwidth = nil },
 			[]string{"The speed limit changes from 10 Mbit/s out, 50 Mbit/s in to no limit."}},
 		{"byte budget", func(p *policy.Policy) { p.Network.ByteBudget.DownloadMiB, p.Network.ByteBudget.Period = 0, "" },
@@ -120,9 +120,9 @@ func TestPolicyChangesNamesEachChange(t *testing.T) {
 		{"image name", func(p *policy.Policy) { p.Image.Name = "base" },
 			[]string{"The image changes from debian to base."}},
 		{"minimum tier", func(p *policy.Policy) { p.Image.MinTier = policy.TierOCI },
-			[]string{"The image rule changes from signed images only to signed images or container images pinned by digest. Images with weaker provenance may start."}},
+			[]string{"The image rule changes from signed images only to signed images, or container images allowed by their digest. Images with a weaker check can then start."}},
 		{"pins removed", func(p *policy.Policy) { p.Image.Digests = nil },
-			[]string{"Removes the image pins, so any image that meets the image rule may start."}},
+			[]string{"Removes the list of allowed images, so any image that meets the image rule can start."}},
 		{"internal scope", func(p *policy.Policy) {
 			p.Network.Egress = append(p.Network.Egress, policy.EgressRule{CIDR: "10.0.0.0/8", Ports: []int{22}, Access: policy.AccessFull, Internal: true})
 		}, []string{"Adds full access to 10.0.0.0/8 (private network) on port 22. Programs in the VM can send data there."}},

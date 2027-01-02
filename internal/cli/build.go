@@ -485,7 +485,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	if *dryRun {
 		if portable != nil {
-			term.UIOK(stdout, "Checked the portable recipe for %s", spec.Name)
+			term.UIOK(stdout, "The recipe of %s is valid for the isolated builder", spec.Name)
 		} else {
 			term.UIOK(stdout, "Verified the build inputs of %s", spec.Name)
 		}
@@ -641,7 +641,7 @@ func findSourceRoot(given string) (string, error) {
 			d = p
 			continue
 		}
-		return "", errors.New("No Scuro source or release tree found. Go to its folder or pass -root DIR")
+		return "", errors.New("No Scuro source or release tree found. Go to its directory or pass -root DIR")
 	}
 }
 

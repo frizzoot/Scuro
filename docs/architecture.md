@@ -15,8 +15,8 @@ See [Security](security.md) for what you trust.
 | CLI and terminal dashboard | Show VM status and send requests to the daemon. The daemon authorizes the requests. |
 | Policy | Defines VM resources, access, and security requirements. Scuro rejects the complete policy if it finds unknown fields, duplicate keys, invalid values, or input above the size limit. |
 | Daemon | Manages VM state, ownership, saved VMs, and active policies. The kernel supplies the caller's identity. |
-| Root helper | Runs as root. It verifies signatures, selects paths and user IDs, manages devices and cgroups, and starts QEMU. It validates requests independently of the daemon. |
-| VM builder and QEMU sandbox | The VM builder configures QEMU without a virtual network card or shared folders. The QEMU sandbox restricts that process. See [Hardening](hardening.md). |
+| Root helper | Runs as root. It verifies signatures, selects paths and UIDs, manages devices and cgroups, and starts QEMU. It validates requests independently of the daemon. |
+| VM builder and QEMU sandbox | The VM builder configures QEMU without a virtual network card or shared directories. The QEMU sandbox restricts that process. See [Hardening](hardening.md). |
 | Policy router | Uses the vsock context ID to identify the VM. It resolves destination names, checks addresses, and applies network rules. It shares a process with the daemon. |
 | Guest agent | Runs as PID 1 in a native guest. It mounts disks, manages channel keys, and starts the native workload or the Debian system. |
 | Channels | TLS 1.3 with hybrid key exchange and ML-DSA-65 authentication on Scuro links ([channels](channels.md)) |
@@ -30,7 +30,7 @@ When secure channels are on, the root helper holds the policy router's private k
 
 1. **Authorize.** The daemon gets the caller's identity from the kernel. It validates the policy, checks ownership and access to secrets, and identifies the required channels.
 2. **Verify boot files.** The root helper validates the policy independently. It checks the image signature, required image digest, rollback record, and volumes.
-3. **Prepare the host.** The root helper reserves a per-VM host user ID and vsock context ID. It checks GPU requirements and prepares storage, the TPM, and the peer identity. It starts QEMU in its cgroup and sandbox.
+3. **Prepare the host.** The root helper reserves a UID on the host and a vsock context ID for the VM. It checks GPU requirements and prepares storage, the TPM, and the peer identity. It starts QEMU in its cgroup and sandbox.
 4. **Boot the guest.** The daemon records the VM owner and policy for that vsock context ID. In a native guest, the guest agent mounts the verified root and loads permitted modules. It locks module loading, enrolls its key and prepares storage. A native workload runs on the verified root. For Debian, the guest agent switches to the vault before starting `sshd`.
 5. **Check connections.** Guests with the guest agent use local proxies for network access. The policy router identifies the VM and applies its network policy. Both policies must allow a VM-to-VM route. `scuro policy apply` checks open streams against the new policy.
 6. **Stop.** Scuro removes the VM from routing and ends its processes. It returns files to their owner and releases the VM's resources. If GPU cleanup is incomplete, Scuro records that the GPU needs cleanup before reuse.
@@ -44,9 +44,9 @@ The image's workload description determines which root filesystem the running sy
 
 | Kind | Gets | Does not get |
 |---|---|---|
-| Native workload | Verified read-only root, module lock, unprivileged workload, mediated network, encrypted scratch, optional vault and boot measurements | Protection from root on the host |
-| Debian machine (`root: vault`) | Signed bootstrap, module lock, mediated network, host-side HTTPS credential swap, encrypted writable system and bootstrap measurements before `sshd` starts | Read-only system root, workload privilege restrictions, isolation of the guest agent from guest root ([B5](security.md#what-a-guest-cannot-do)), attestation of the installed OS or caller-side VM-to-VM credential swap |
-| Imported VM without the guest agent | KVM and QEMU containment, a signed disk template, owners, console and lifecycle | Network access, native hardening, verified root or attestation |
+| Native workload | Verified read-only root, module lock, unprivileged workload, network through the policy router, encrypted scratch, optional vault and boot measurements | Protection from root on the host |
+| Debian machine (`root: vault`) | Signed bootstrap image, module lock, network through the policy router, host-side HTTPS credential swap, encrypted writable system and bootstrap measurements before `sshd` starts | Read-only system root, workload privilege restrictions, isolation of the guest agent from guest root ([B5](security.md#what-a-guest-cannot-do)), attestation of the installed OS or caller-side VM-to-VM credential swap |
+| Imported VM without the guest agent | Isolation by KVM and the QEMU sandbox, a signed disk template, owners, console and lifecycle | Network access, native hardening, verified root or attestation |
 | Imported Linux with the guest agent installed | Channels, proxies, forwarding, health and clean stop on its own kernel | Verified root, workload privilege restrictions, Scuro scratch and vault, native measurements or `network.secrets` |
 
 Boot measurements require a virtual TPM.
@@ -71,10 +71,10 @@ An imported VM's disk changes as it runs. Its signature covers the starting temp
 
 ## Limits worth knowing
 
-- An opaque egress rule allows a TCP destination found by name. It does not check the server name inside TLS or the
-  application's identity on shared hosting. `read_only` rules limit HTTP methods and bodies, not what a GET can carry.
+- A `full` egress rule allows a TCP connection to a host name. It does not check the server name in TLS, so other
+  sites on the same server can be reachable too. `read_only` rules limit HTTP methods and bodies, not what a GET can carry.
 - Credential swap needs verified TLS to the named destination. Plain HTTP is refused even on port 443.
 - A guest process cap is not implemented, so a nonzero `resources.max_pids` is refused.
-- Paired-host trust never authorizes a route by itself. Both sides' rules must allow it ([peers](peers.md)).
+- Pairing two hosts does not allow a route. The policies on both hosts must allow it ([peers](peers.md)).
 - Direct boot uses signed-manifest checks, not guest firmware Secure Boot. Host Secure Boot sealing and guest module
   signing are separate.

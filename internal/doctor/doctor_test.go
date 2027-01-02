@@ -174,7 +174,7 @@ func TestMissingThings(t *testing.T) {
 	os.WriteFile(filepath.Join(e.Root, "etc/resolv.conf"), nil, 0o644)
 	rs := Run(e)
 	bad := msgs(rs, Bad)
-	for _, want := range []string{"/dev/kvm is missing", "nft is not installed Install the package: nftables", "Restart the host", "No nameserver"} {
+	for _, want := range []string{"/dev/kvm is missing", "nft is not installed Install the package: nftables", "Reboot the host", "No nameserver"} {
 		if !strings.Contains(bad, want) {
 			t.Errorf("missing failure %q in:\n%s", want, bad)
 		}
@@ -268,7 +268,7 @@ func TestOldWSLKernelSaysUpdate(t *testing.T) {
 	if n := strings.Count(bad, "wsl --update"); n != 2 {
 		t.Errorf("want the WSL update hint on both failures, got %d in:\n%s", n, bad)
 	}
-	if strings.Contains(bad, "Restart the host") {
+	if strings.Contains(bad, "Reboot the host") {
 		t.Errorf("an old WSL kernel must not be told to reboot:\n%s", bad)
 	}
 	if w := msgs(rs, Warn); !strings.Contains(w, "Only CPU VMs can run") {
@@ -313,7 +313,7 @@ func TestMissingModulesOffWSLStillSaysRestart(t *testing.T) {
 	e := fakeHost(t)
 	e.Kernel = "7.2.11-arch1-1"
 	os.Remove(filepath.Join(e.Root, "dev/vhost-vsock"))
-	if bad := msgs(Run(e), Bad); !strings.Contains(bad, "Restart the host") {
+	if bad := msgs(Run(e), Bad); !strings.Contains(bad, "Reboot the host") {
 		t.Errorf("missing the restart hint in:\n%s", bad)
 	}
 }
@@ -337,7 +337,7 @@ func TestPeerChecks(t *testing.T) {
 		return "QEMU emulator version 9.0.0"
 	}
 	w := msgs(Run(e), Warn)
-	for _, want := range []string{"not started with peers on", "firewall has no confirmed route to lab", "scuro peer ping lab"} {
+	for _, want := range []string{"runs without -peers", "firewall has no confirmed route to lab", "scuro peer ping lab"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("missing warning %q in:\n%s", want, w)
 		}
@@ -413,7 +413,7 @@ func TestExplicitPeerChecksBeforePairing(t *testing.T) {
 		return ""
 	}
 	w := msgs(Run(e), Warn)
-	for _, want := range []string{"not started with peers on", "firewall refresh is inactive", "cannot load the peer identity key"} {
+	for _, want := range []string{"runs without -peers", "does not follow changes", "cannot load the peer identity key"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("missing warning %q in:\n%s", want, w)
 		}

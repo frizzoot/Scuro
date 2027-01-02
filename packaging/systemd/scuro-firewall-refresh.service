@@ -1,6 +1,6 @@
 # Makes the host firewall again with the address and port of each paired host
-# and reapplies it (scuro firewall refresh). Only the root-owned
-# settings and the administrator-managed peer list are read; nothing else is opened.
+# and reapplies it (scuro firewall refresh). It reads only the
+# settings and the list of paired hosts, which only root can change, and opens nothing else.
 [Unit]
 Description=Update the Scuro firewall for paired hosts
 After=scuro-firewall.service

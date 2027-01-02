@@ -83,7 +83,7 @@ func (r *Router) ServeHostExec(c net.Conn, name, expected string, req proto.Exec
 	parent, done, allowed := r.dataContext(context.Background(), c, nil, target, false)
 	defer done()
 	if !allowed || !r.bindDataTarget(parent, target) {
-		reply(proto.CodeDenied, "workload networking is blocked by host controls")
+		reply(proto.CodeDenied, "a network block is active for this VM")
 		return
 	}
 	if !target.acquire(r.MaxOpenPerVM) {

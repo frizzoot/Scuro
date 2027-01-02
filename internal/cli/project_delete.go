@@ -11,7 +11,7 @@ import (
 )
 
 // ReadProjectDeletion reads the personal project ref, checked, and lists
-// its folder, for the review of deleting it.
+// its directory, for the review of deleting it.
 func ReadProjectDeletion(be app.Backend, ref string) (app.ProjectDeletion, error) {
 	path, _, err := app.PersonalProjectDir(ref)
 	if err != nil {
@@ -28,7 +28,7 @@ func writeProjectDeletion(w, stderr io.Writer, d app.ProjectDeletion) {
 		term.UIWarn(stderr, "The project file cannot be read: %s", term.Clean(d.Problem))
 	}
 	if d.ListProblem != "" {
-		term.UIWarn(stderr, "The project folder cannot be listed: %s", term.Clean(d.ListProblem))
+		term.UIWarn(stderr, "The project directory cannot be listed: %s", term.Clean(d.ListProblem))
 	}
 }
 
@@ -73,7 +73,7 @@ func projectDelete(be app.Backend, args []string, out, errs io.Writer, fail func
 		if canPrompt(out) {
 			writeProjectDeletion(out, errs, review)
 		}
-		ok, code := confirmAction(os.Stdin, out, errs, false, "This deletes the project file for good. Run it in a terminal to confirm, or add -y",
+		ok, code := confirmAction(os.Stdin, out, errs, false, "This deletes the project file permanently. Run it in a terminal to confirm, or add -y",
 			"Nothing was deleted", review.Question())
 		if !ok {
 			return code
@@ -92,7 +92,7 @@ func projectDelete(be app.Backend, args []string, out, errs io.Writer, fail func
 	if done.FolderGone {
 		folder = "Deleted"
 	}
-	term.UIRows(out, [2]string{"Folder", folder})
+	term.UIRows(out, [2]string{"Directory", folder})
 	term.UINote(out, "No VM or policy was changed")
 	return 0
 }

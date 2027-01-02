@@ -103,7 +103,7 @@ func imageSign(args []string, stdout, stderr io.Writer) error {
 	keyPath := fs.String("key", filepath.Join(app.DefaultKeyDir(), keyFile), "private key file")
 	name := fs.String("name", "", "image name (the signature is bound to it)")
 	dirFlag := fs.String("dir", "", "built image directory to sign")
-	preserve := fs.Bool("preserve-manifest", false, "refresh the signature over the exact existing manifest")
+	preserve := fs.Bool("preserve-manifest", false, "sign the present manifest again without a change")
 	release := fs.Uint64("release", 0, "release number (default: one above the newest known)")
 	imagesDir := fs.String("images", app.DefaultImagesDir, "installed images, read to pick the next release")
 	minDir := fs.String("min-release", defaultMinReleaseDir, "the helper's record of the newest release used, read to pick the next release")

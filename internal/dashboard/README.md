@@ -111,7 +111,7 @@ Startup Screen says Home.
 Waiting, Remote, Blocked, Unavailable; Images: Usable, Not Usable; Vaults: With a VM, Retained, Unreadable;
 Disks: With a VM, Retained, Temporary; and so on), each with how many and the first names.
 Choosing a group lists its resources with one fact each (an image's error or how many VMs use
-it, a policy's folder and problems), and choosing one opens the section that lists it with that
+it, a policy's directory and problems), and choosing one opens the section that lists it with that
 resource selected. A group of one opens it at once. The groups are counted from the same report
 and the same rules as the row. Each machine appears in one runtime group (Running, Paused or
 Stopped); Own includes your machines across those groups, so it is a subtotal, not one more
@@ -122,7 +122,7 @@ read completely says `N visible, total unknown`. The breakdown only reads.
 
 **Project selection.** Press `p` on Inventory, Projects, Attention or Activity to show one
 project or **All** (the default for each session; nothing is saved). The list holds your
-personal projects and any project opened by its folder this session (Projects › `o`). Until the
+personal projects and any project opened by its directory this session (Projects › `o`). Until the
 project list has been read it says so and fills in when it arrives; it says when no project
 exists or the list could not be read. The section row shows `Project: NAME`; in a narrow window
 the row keeps only the section showing, so the project selection stays in view.
@@ -174,7 +174,7 @@ known by its resource and the kind of problem, not by its wording. An item is cl
 check that ran and passed. When a read has no usable result for it, it is not cleared: it stays
 as **Unchecked**, with the reason and the time of the last read that checked it, until a read
 says otherwise. That happens when a part of the report cannot be read (the GPUs, the routes, or
-some policy folders), when a running VM's health is not known yet (`Awaiting health result`), and when
+some policy directories), when a running VM's health is not known yet (`Awaiting health result`), and when
 builds could not be compared (`Comparison unavailable`). `f` (Show) chooses All, Errors, Warnings or Unchecked; the count line
 then says how many of all are shown and how many errors the view leaves out. Attention uses the
 same read as Inventory and says `Nothing needs attention` when the list is empty, and `No
@@ -231,7 +231,7 @@ check, how many members and routes it has, and why a check does not pass. See
 
 An open project shows, from top to bottom:
 
-- **Check**, **Members**, **Routes** and **Folder**: the result, how many members run
+- **Check**, **Members**, **Routes** and **Directory**: the result, how many members run
   or are stopped, how many routes the project lists, and where its file is.
 - **PROBLEMS**, only when the check does not pass: each rule that failed or could not be
   checked. Yellow means a policy cannot be read. Red means a rule failed.
@@ -248,9 +248,9 @@ accepting would fix a failed check.
 | Key | Action |
 | --- | --- |
 | `n` | Create an empty project. Enter its name. The new project opens. |
-| `o` | Open a project folder or its `scuro.json` by path. |
+| `o` | Open a project directory or its `scuro.json` by path. |
 | Enter | Open the selected project: its check, its members and each route with its result. |
-| `d` | Delete the selected personal project. The question lists what goes, the project file and the folder when nothing else is in it, and what stays: every VM with its saved policy, vault and disk, any other file in the folder, and the routes and host commands the policies still allow. Delete Project goes ahead only if all of that is still as listed. |
+| `d` | Delete the selected personal project. The question lists what goes, the project file and the directory when nothing else is in it, and what stays: every VM with its saved policy, vault and disk, any other file in the directory, and the routes and host commands the policies still allow. Delete Project goes ahead only if all of that is still as listed. |
 | `r` | Check again. |
 
 In an open project:
@@ -264,8 +264,8 @@ In an open project:
 | `x` | Disconnect: choose a route of a member, listed or not, including one whose other end is outside the project, removed or on a paired host (only the member's policy changes then). Routes that fail come first. Scuro says which policies change and asks before it changes them. |
 | `A` | **Review Project Changes**: update the project to match the policies, after a change made outside the project. The changes are shown first: PgUp and PgDn scroll a long list, and Accept waits until every line was on the screen. Home and End do not count the lines they jump over, and Enter on Accept moves to the first line not seen yet. Accept changes the project only, never a policy. |
 | `d` | **Remove Member**. Its VM and policy stay as they are, so the question lists the connections that stay allowed, by both policies or on the member's side only, and anything that cannot be checked. **Review Connections** opens the member's routes to disconnect first. Remove Membership goes ahead only if the project and policies are still as listed. |
-| `R` | Rename a personal project. A folder of policy files keeps its folder's name. |
-| `D` | Delete a personal project, with the same question as `d` on the list. A folder of policy files is never deleted. |
+| `R` | Rename a personal project. A directory of policy files keeps its directory's name. |
+| `D` | Delete a personal project, with the same question as `d` on the list. A directory of policy files is never deleted. |
 | Esc | Return to the list. |
 
 A VM can be in several projects. Its **Overview** lists them. Read-only mode permits
@@ -623,7 +623,7 @@ reached, address, a short fingerprint and the day it was paired.
 Enter shows the full fingerprint, the pairing date and the local routes that name
 the peer, with **View Routes**. Pairing is a trust record, not a check that the
 host answers. Pairing, changing an address and removing a peer happen on the
-command line with administrator authorization.
+command line, as root.
 
 **Interfaces** lists the host interfaces: the physical network links with type
 (Ethernet or Wi-Fi), state, speed and driver. Enter shows one in full. Bridges,
@@ -718,10 +718,10 @@ not a VM: editing a file changes no VM, and any valid file can be applied to any
 
 | Column | Shows |
 | --- | --- |
-| POLICY FILE | the file name, with its folder when two folders hold a file of that name |
+| POLICY FILE | the file name, with its directory when two directories hold a file of that name |
 | CHECK | Valid, Invalid with the number of problems, or Unreadable. Open the file to see each problem |
 | HOSTNAME IN FILE | the `name` in the file. A VM that gets this policy keeps its own hostname |
-| FOLDER | the policy directory that holds the file, and its origin: System (`/etc/scuro/policies`), Personal (`~/.config/scuro/policies`) or Custom, with Read-Only when this account cannot change it |
+| DIRECTORY | the policy directory that holds the file, and its origin: System (`/etc/scuro/policies`), Personal (`~/.config/scuro/policies`) or Custom, with Read-Only when this account cannot change it |
 
 Enter opens a file: its path, the hostname in the file and its rules in plain words (the same
 text as `scuro policy show`). A protection that the file turns off is yellow.
@@ -753,7 +753,7 @@ so: the files stay listed, and Apply to VM waits until the VMs can be read.
 | `n` | new policy file (list only): type the file name, which is also the hostname in the file, then choose None, Web Read-Only, Debian Sources, Named Hosts · Read-Only or Named Hosts · Full Access (the last two ask for HOST:PORT entries). The starting policies are those of `scuro policy new` |
 | `r` | New VM with the file as its template (see below) |
 
-The dashboard writes a new file to the first writable policy directory, and a copy to the folder
+The dashboard writes a new file to the first writable policy directory, and a copy to the directory
 of the source file first. It keeps any existing file and selects the new one. Press `e` to edit
 it.
 
@@ -962,13 +962,13 @@ while one is showing. Settings can turn the mark off. The text stays.
 
 The last section of Host holds the incident controls, and `!` opens it from every screen. They
 are kept apart from the preferences so they are never one key from the color theme. **Controls** shows live daemon state and confirms
-network blocking/restoration and VM pausing/resumption. The default scope is **My Workloads**.
-Host root can select **Whole Host**. Active restrictions remain visible in the header.
+network blocking/restoration and VM pausing/resumption. The default scope is **My VMs**.
+Host root can select **Whole Host**. The header shows each active block and pause.
 The table separates each control's current status from its **Enter** action.
 **Enter Review** opens the confirmation before a workload change. If a VM pause
 already blocks traffic, **Add network block** creates a separate block that
 remains after resuming the VMs. Read-only mode shows **View only** for changes.
-See [running VMs](../../docs/running-vms.md#pause-the-workloads) for scope, recovery and GPU limits.
+See [running VMs](../../docs/running-vms.md#block-the-network-or-pause-all-vms) for scope, recovery and GPU limits.
 
 ## Settings screen
 

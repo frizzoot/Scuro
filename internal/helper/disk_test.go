@@ -218,7 +218,7 @@ func TestCheckDiskPolicy(t *testing.T) {
 		}
 	}
 	other := &DiskImage{SHA256: strings.Repeat("0", 64), Agent: AgentNone}
-	if err := checkDiskPolicy(mk(""), other); err == nil || !strings.Contains(err.Error(), "pins other images") {
+	if err := checkDiskPolicy(mk(""), other); err == nil || !strings.Contains(err.Error(), "does not allow this image") {
 		t.Errorf("digest: %v", err)
 	}
 	gpu := func(wipe string) *policy.Policy {

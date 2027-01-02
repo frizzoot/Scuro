@@ -169,7 +169,7 @@ func same(a, b fs.FileInfo) bool {
 // the receiver has under that name.
 type Want struct {
 	Name      string // the base name of the requested path
-	Recursive bool   // a folder may come, with what is in it
+	Recursive bool   // a directory may come, with what is in it
 	// Room, when set, is how many bytes of files may still come. Unpack takes
 	// each file from it, so one Room can be the limit of several copies.
 	Room *int64
@@ -198,7 +198,7 @@ func (r *archiveBudget) Read(p []byte) (int, error) {
 	return r.LimitedReader.Read(p)
 }
 
-// check refuses an entry that is not the requested file or folder.
+// check refuses an entry that is not the requested file or directory.
 func (w *Want) check(h *tar.Header, name string) error {
 	if w == nil || name == w.Name && (w.Recursive || h.Typeflag != tar.TypeDir) || w.Recursive && strings.HasPrefix(name, w.Name+"/") {
 		return nil
@@ -220,7 +220,7 @@ func (w *Want) take(h *tar.Header, name string) error {
 }
 
 // Unpack reads a tar stream from r into dest. With want, it takes only the
-// requested file or folder.
+// requested file or directory.
 //
 // If dest is an existing directory, or ends with a slash (it is then made), the
 // archive's entries are created inside it. Otherwise dest names a file and the
@@ -332,7 +332,7 @@ func unpackFile(tr *tar.Reader, dest string, want *Want) error {
 	})
 }
 
-// files is where a copy writes: a destination folder (os.Root), or any path
+// files is where a copy writes: a destination directory (os.Root), or any path
 // that the user named (hostFiles).
 type files interface {
 	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)
@@ -438,7 +438,7 @@ func room(f *os.File, name string, size int64) error {
 // beside makes an empty file next to name that can take its place, with the
 // same owner and permissions. It returns nil when only a write into the old
 // file keeps what the user has: a link, a device, a file with more than one
-// name, one whose owner this account cannot give, or one in a folder that this
+// name, one whose owner this account cannot give, or one in a directory that this
 // account cannot change. A write into a file that is read-only then fails, as it
 // should.
 func beside(in files, name string, old os.FileInfo) (*os.File, string) {

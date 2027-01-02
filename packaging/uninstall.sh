@@ -3,7 +3,7 @@
 # release archive. VMs, images, vaults, keys and settings stay unless purged.
 # The installer keeps a copy in /usr/local/libexec/scuro/packaging, which
 # scuro uninstall runs. A removal that keeps data leaves that copy in place,
-# so --purge works later without a source folder.
+# so --purge works later without a source directory.
 #
 #   scuro uninstall [--check] [--purge | --yes]
 #   sh packaging/uninstall.sh           remove the programs, services and firewall; keep data
@@ -109,7 +109,7 @@ libexec_installed() {
     ! -path "$LIBEXEC/packaging/host-setup.sh" ! -path "$LIBEXEC/packaging/ui.sh" -print -quit)" ]
 }
 
-# other_user_folders: NAME and folder of each Scuro folder that belongs to another user the
+# other_user_folders: NAME and directory of each Scuro directory that belongs to another user the
 # list in /etc/scuro/users allows. A purge does not touch them. Call it before the list is deleted.
 other_user_folders() {
   mine=$(id -u)
@@ -166,7 +166,7 @@ step "Checks"
 [ "$(id -u)" -ne 0 ] || die "Run this as a normal user, not root. It calls sudo itself"
 check_no_package
 printf '\nThis needs sudo to read and change system files.\n'
-sudo -v || die "Could not get administrator access. Run sudo -v and fix any reported problem"
+sudo -v || die "Cannot get root access with sudo. Run sudo -v and fix any reported problem"
 
 # Is there anything to remove?
 FOUND=0
@@ -273,7 +273,7 @@ if [ "$YES" -eq 0 ]; then
     case "$answer" in y|Y|yes|Yes) ;; *) die "Cancelled. Nothing was changed" ;; esac
   fi
 fi
-sudo -v || die "Could not get administrator access. Run sudo -v and fix any reported problem"
+sudo -v || die "Cannot get root access with sudo. Run sudo -v and fix any reported problem"
 
 # Hold the installer lock and block admission before the final VM check.
 sudo sh -c 'umask 022; set -C; : > "$1"' sh "$SOURCE_LOCK" 2>/dev/null ||
@@ -343,7 +343,7 @@ else
   if [ -e "$LIBEXEC" ]; then
     # shellcheck disable=SC2086 # fixed paths without spaces
     keep=$(for f in $KEPT_UNINSTALLER; do printf ' ! -path %s' "$f"; done)
-    # The uninstaller stays, so a later --purge needs no source folder.
+    # The uninstaller stays, so a later --purge needs no source directory.
     # shellcheck disable=SC2086
     sudo find "$LIBEXEC" -mindepth 1 ! -path "$LIBEXEC/packaging" $keep -delete ||
       die "Could not remove the files in $LIBEXEC"
@@ -388,10 +388,10 @@ if [ "$PURGE" -eq 0 ]; then
   printf '    sh %s/packaging/uninstall.sh --purge\n' "$LIBEXEC"
   printf 'To reinstall with this data, use the original install command.\n'
 elif [ -n "${OTHERS:-}" ]; then
-  printf 'These folders belong to other users and stay. Each user can delete theirs:\n'
+  printf 'These directories belong to other users and were not deleted. Each user can delete their own:\n'
   printf '%s\n' "$OTHERS" | sed 's/^/    /'
 fi
 case "$HERE" in
   "$LIBEXEC/packaging") ;;
-  *) printf 'The source folder %s was not changed. Delete it if it is no longer needed.\n' "${HERE%/packaging}" ;;
+  *) printf 'The source directory %s was not changed. Delete it if it is no longer needed.\n' "${HERE%/packaging}" ;;
 esac

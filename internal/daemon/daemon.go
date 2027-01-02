@@ -94,7 +94,7 @@ type Daemon struct {
 	// PeerSSHKey returns the public ssh key paired hosts add to reach this one
 	// through ssh (OpPeerSSHKey), making it on first use.
 	PeerSSHKey func() (string, error)
-	// PeerRefresh reads administrator-owned pins and closes revoked links.
+	// PeerRefresh reads the keys that root saved for peers, and closes the links of removed peers.
 	PeerRefresh func() error
 	// Attest checks a VM's TPM quote. router.Attest, in production.
 	Attest func(name, instance string) (*helperipc.Attestation, error)
@@ -154,7 +154,7 @@ func (d *Daemon) canManage(uid int, name string) error {
 	}
 	if !ok {
 		if d.Helper == nil {
-			return errors.New("live VM ownership is unavailable")
+			return errors.New("cannot read who owns the running VMs")
 		}
 		live, up, err := d.helperVM(name)
 		if err != nil {
@@ -258,12 +258,12 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		components := []buildinfo.Component{{Component: "daemon_router", Running: &i, Status: "reported"}, {Component: "helper", Status: buildinfo.Unknown}}
 		r, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpBuildInfo})
 		if err != nil {
-			components[1].Note = "Helper identity unavailable"
+			components[1].Note = "The build of scuro-helper is unknown"
 		} else if r != nil && r.Error == "" && r.Build != nil && r.Build.Validate() == nil {
 			components[1].Running = r.Build
 			components[1].Status = "reported"
 		} else {
-			components[1].Note = "Helper identity unavailable. Rebuild and install the components together"
+			components[1].Note = "The build of scuro-helper is unknown. Build and install all Scuro programs together"
 		}
 		return helperipc.Response{Builds: components}
 	case helperipc.OpStart:
@@ -399,12 +399,12 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 		return *resp
 	case helperipc.OpImageRecover, helperipc.OpImageReconcile:
 		if uid != 0 {
-			return fail(errors.New("image work recovery requires root"))
+			return fail(errors.New("only root may remove the files of interrupted image operations"))
 		}
 		if (req.Image != "" && !helperipc.ValidImageName(req.Image)) ||
 			(req.Op == helperipc.OpImageReconcile && req.Image == "") ||
 			!reflect.DeepEqual(req, helperipc.Request{Op: req.Op, Image: req.Image}) {
-			return fail(errors.New("unexpected image recovery fields"))
+			return fail(errors.New("unexpected fields in the request for image recovery"))
 		}
 		resp, err := d.Helper.Do(req)
 		if err != nil {

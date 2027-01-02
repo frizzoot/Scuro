@@ -178,7 +178,7 @@ func (s *Saved) previousPolicy(v SavedVM, boot *vaultbackup.Boot) (SavedVM, bool
 		return SavedVM{}, false, nil
 	}
 	if old.VM.Name != v.Name || old.VM.Owner != v.Owner || old.VM.Image != v.Image {
-		return SavedVM{}, false, errors.New("the retained policy belongs to a different VM")
+		return SavedVM{}, false, errors.New("the saved original policy is for a different VM")
 	}
 	return old.VM, true, old.VM.check()
 }
@@ -257,7 +257,7 @@ func OpenSaved(dir string, log *slog.Logger) (*Saved, error) {
 			err = fmt.Errorf("file is for %q", v.Name)
 		}
 		if err != nil {
-			log.Warn("skipping a saved VM that does not check out", "file", e.Name(), "err", err)
+			log.Warn("skipping a saved VM that is not valid", "file", e.Name(), "err", err)
 			if policy.ValidName(name) {
 				if s.unreadable == nil {
 					s.unreadable = map[string]unreadableVM{}

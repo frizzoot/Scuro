@@ -4,7 +4,7 @@
 #        build-kernel.sh cpu|gpu|gpu-amd --current BUILD [--offline]
 #        build-kernel.sh cpu|gpu|gpu-amd --newest
 #   VERSION  a kernel version such as 6.18.5; default is the newest release of $series
-#   --current  only check a finished build folder: exit 0 if a new build would have the same
+#   --current  only check a finished build directory: exit 0 if a new build would have the same
 #            kernel version and options, 3 if not. Needs curl.
 #   --newest   only print the newest release of $series. Needs curl.
 #   --arch     build for another architecture than that of this computer. ARM has only the cpu
@@ -14,7 +14,7 @@
 # Output: ~/scuro-kernel/vmlinuz-KIND, or vmlinuz-KIND-ARCH with --arch; each source, output and key is retained in out/.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-# Installed, the kernel folder and packaging/ are side by side. In a checkout,
+# Installed, the kernel directory and packaging/ are side by side. In a checkout,
 # packaging/ is two levels up.
 if [ -f "$here/../packaging/ui.sh" ]; then
   # shellcheck source=../../packaging/ui.sh
@@ -54,7 +54,7 @@ esac
 if [ "$arch" = arm64 ] && [ "$kind" != cpu ]; then
   cli_error "Scuro has no GPU kernel for ARM. Use cpu"; exit 2
 fi
-# name: what this build is called in the work folder.
+# name: what this build is called in the work directory.
 name=$kind
 if [ "$arch" != "$host" ]; then
   name=$kind-$arch

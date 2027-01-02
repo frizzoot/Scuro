@@ -64,7 +64,7 @@ func PinImageUpdate(images, stage, name, from, to, signer string, root bool, key
 		return nil, err
 	}
 	if old.Disk != nil || next.Disk != nil || old.ManifestDigest != from || next.ManifestDigest != to || old.Signer != signer || next.Signer != signer || next.Release <= old.Release {
-		return nil, errors.New("image or publisher changed since review. Repeat the update preview")
+		return nil, errors.New("the image or its publisher changed after the review. Run the update again")
 	}
 	return keepBuild(images, name, old, root)
 }

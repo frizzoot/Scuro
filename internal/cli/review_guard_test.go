@@ -176,7 +176,7 @@ func TestPolicyShowOfAVM(t *testing.T) {
 	}
 	t.Chdir(filepath.Dir(dir))
 	if rc := policyCmd([]string{"show", "-json", "@web/p.json"}, &out, &errb); rc != 0 {
-		t.Errorf("a file below a folder that starts with @: %s", &errb)
+		t.Errorf("a file below a directory that starts with @: %s", &errb)
 	}
 	policyCmd([]string{"show", "web"}, &out, &errb)
 	if len(asked) != 0 {

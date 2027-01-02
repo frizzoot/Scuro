@@ -50,9 +50,9 @@ func TestAttestResult(t *testing.T) {
 		"an entry after the start":          {late, false, false, imageMatched, 1, "after the workload started", "Verified"},
 		"the same, only the quote":          {late, true, false, imageSkipped, 1, "after the workload started", "Verified"},
 		"no entry for the start":            {early, false, false, imageMatched, 1, "no workload-start entry", "Verified"},
-		"a late entry and an unknown build": {wrong, false, false, imageFailed, 1, "ould not tell which image", "Verified"},
+		"a late entry and an unknown build": {wrong, false, false, imageFailed, 1, "does not know which image", "Verified"},
 		"an old quote":                      {stale, false, false, imageSkipped, 1, "the quote is stale", "Verified"},
-		"a build that is unknown":           {unknown, false, true, imageFailed, 1, "ould not tell which image", "against the signed"},
+		"a build that is unknown":           {unknown, false, true, imageFailed, 1, "does not know which image", "against the signed"},
 		"the services of alpha 1":           {alpha1, false, true, imageFailed, 1, "Scuro services are older", "against the signed"},
 	} {
 		r := checkAttestation(&c.a, c.quoteOnly)

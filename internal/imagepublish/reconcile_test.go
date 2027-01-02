@@ -106,9 +106,9 @@ func TestReconcilePublicationOutcomesAndRetry(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					want := "committed"
+					want := "is complete"
 					if before {
-						want = "did not commit"
+						want = "did not replace the installed image"
 					}
 					if !strings.Contains(msg, want) {
 						t.Fatal(msg)

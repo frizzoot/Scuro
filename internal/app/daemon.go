@@ -40,7 +40,7 @@ func DaemonUnreachable(stderr io.Writer, err error) {
 			serviceHints(kernelRelease())...)
 	case errors.Is(err, daemon.ErrCLIUserDenied), errors.Is(err, iofs.ErrPermission):
 		term.UIErr(stderr, "This user may not use Scuro",
-			"An administrator can allow it: sudo scuro user add "+term.CurrentUserName())
+			"Root can allow it: sudo scuro user add "+term.CurrentUserName())
 	default:
 		term.UIErr(stderr, fmt.Sprintf("Cannot reach the daemon at %s: %v", DaemonSocket, err),
 			"Check the service: systemctl status scuro")

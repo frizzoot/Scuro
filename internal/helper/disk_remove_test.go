@@ -36,12 +36,12 @@ func TestRemoveEphemeralDiskKeepsTheRecordUntilLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Fatalf("the disk folder stays: %v", err)
+		t.Fatalf("the disk directory stays: %v", err)
 	}
 }
 
 // The owner evidence goes after the record, so a disk whose record went but
-// whose folder stays is still known to its owner as unreadable.
+// whose directory stays is still known to its owner as unreadable.
 func TestRemoveEphemeralDiskKeepsTheOwnerUntilLast(t *testing.T) {
 	s := new(Server)
 	s.cfg.DiskDir = t.TempDir()

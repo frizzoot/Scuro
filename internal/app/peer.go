@@ -12,7 +12,7 @@ import (
 )
 
 // PeerDir is where the paired hosts are listed: /var/lib/scuro/peers.json,
-// written only by the administrator CLI. SCURO_PEER_DIR changes it (for tests and
+// which only root can write. SCURO_PEER_DIR changes it (for tests and
 // other layouts).
 func PeerDir() (string, error) {
 	if d := os.Getenv("SCURO_PEER_DIR"); d != "" {

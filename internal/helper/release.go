@@ -124,7 +124,7 @@ func RollbackCheck(name string, release, min uint64, mode string, hostOff bool) 
 		return nil
 	}
 	if release < min {
-		return fmt.Errorf("image %s is release %d, older than release %d already used on this host. This looks like a rollback to an old build (rebuild it with scuro build, or re-sign this build on purpose: scuro image sign %s)", name, release, min, name)
+		return fmt.Errorf("image %s is release %d, older than release %d already used on this host. Scuro refuses a rollback to an older build. Build the image again with scuro build, or sign this build again if you want to use it: scuro image sign %s", name, release, min, name)
 	}
 	return nil
 }

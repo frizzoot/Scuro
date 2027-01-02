@@ -67,7 +67,7 @@ purge_data() {
   return "$left"
 }
 
-# other_user_folders USERS_FILE: the folders of each listed user that a purge does not touch.
+# other_user_folders USERS_FILE: the directories of each listed user that a purge does not touch.
 other_user_folders() {
   [ -r "$1" ] || return 0
   awk '$1 ~ /^[0-9]+$/ { print $1 }' "$1" | while read -r uid; do
@@ -101,7 +101,7 @@ fi
 
 others=$(other_user_folders /etc/scuro/users || true)
 if [ -n "$others" ]; then
-  note "These folders belong to users and stay. Each user can delete theirs:"
+  note "These directories belong to users and were not deleted. Each user can delete their own:"
   printf '%s\n' "$others"
 fi
 if ! purge_data "" /proc/self/mountinfo; then

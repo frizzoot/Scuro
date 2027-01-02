@@ -24,7 +24,7 @@ const (
 )
 
 // ReleaseKeyFile is the trust record of the Scuro releases, in the kernel and
-// the image key folders of the host.
+// the image key directories of the host.
 const ReleaseKeyFile = "scuro-release.pub"
 
 // Controllers are the cgroup controllers that limit a VM.

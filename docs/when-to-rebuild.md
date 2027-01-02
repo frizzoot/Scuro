@@ -27,8 +27,8 @@ After an upgrade of Scuro, `scuro upgrade -check` lists the kernels, images and 
 | Change what the VM runs at start | New workload file in the spec | Image |
 | Take guest security updates | New `snapshot` date in the spec | Image |
 | Use a guest feature from a newer Scuro (the guest agent is part of the image) | `scuro upgrade` | Image |
-| Change the NVIDIA driver version | Build the modules for the kernel. For managed Debian GPUs, build a driver volume and upgrade the vault. For embedded drivers, rebuild the GPU image. | Modules and a volume or image |
-| Refresh a reviewed artifact's signature and keep its release number | [Image signatures](images.md#signing-and-trust) and [kernel signatures](kernel.md#refresh-a-signature) | Signature only |
+| Change the NVIDIA driver version | For the Debian machine, run `scuro gpu setup -driver VERSION` and upgrade the vault. For a GPU image with its own driver, build the image again | Modules and a volume or image |
+| Sign an image or kernel again with a new key and keep its release number | [Image signatures](images.md#signing-and-trust) and [kernel signatures](kernel.md#refresh-a-signature) | Signature only |
 | Take a kernel security fix or a new LTS release | `scuro upgrade`. Or install a trusted signed kernel release (`scuro kernel install`), then build replacement images for the workloads being updated | Kernel and images |
 | Need a kernel feature the hardened config lacks | Change the config fragment (see [kernels](kernel.md)), rebuild | Kernel and images |
 | Switch between the CPU and GPU kinds | Select `cpu` or `gpu` in the spec (install its signed release if missing) | Image |
@@ -41,29 +41,29 @@ An installed image carries its own copy of its kernel, pinned by hash in the sig
 kernel file does not change any installed image, and deleting a VM does not touch a kernel. A kernel file is
 reused by every image whose spec names it, so new tools and new rules never need a new kernel.
 
-Signed defaults live in the root-owned release store. Local source builds are custom and do not grant trust or replace that selection.
+The signed kernels are in a directory that belongs to root. A kernel that you only build is not trusted and not selected
+before you install it.
 
 The kernels are minimal on purpose (no namespaces, cgroups, overlayfs, FUSE, IPv6, io_uring or BPF. The CPU
-kernel has no modules). Ordinary user-space tools work. Tools that need those features do not, and the answer
-is to run them in a deliberately chosen compatible environment. Importing an OCI image changes user space. The guest kernel still determines
-which kernel features are available. Keep the hardened defaults unchanged.
+kernel has no modules). Ordinary user-space tools work. Tools that need those features do not, so
+run them in another environment, such as an imported VM with its own kernel. Importing an OCI image changes user space. The guest kernel still determines
+which kernel features are available.
 
-Install a qualified signed kernel release for a kernel security fix or new LTS release. Build a custom kernel only for an explicitly chosen feature or publisher qualification.
-Do not build a patched or custom kernel to fix a problem in a policy or an image: those layers are cheaper
-and safer. Only an operator can approve a kernel built outside the repository's config fragments.
+For a kernel security fix or a new Linux release, install a tested, signed kernel. Build your own kernel only if you need
+a kernel feature that it does not have. Do not change the kernel to correct a problem in a policy or an image. A change
+of the policy or the image is faster and safer.
 
 ## Side effects to know before rebuilding
 
-- A vault keeps its recorded kernel and driver. Publishing a new image can set a higher
-  minimum image release and block its previous boot until you upgrade the vault.
-  `scuro upgrade` does these steps for all VMs. For one VM, stop it and back up the vault before you rebuild. `scuro vault backup -with-image` also includes the
-  compatible image build. Retain the original until an explicitly approved `scuro vault upgrade NAME`
-  opens the vault under the replacement. Backup verification does not prove guest unlock.
-  See [vaults](storage.md#vaults).
+- An encrypted vault opens only with its recorded kernel, image and driver. After a new image has started on the host,
+  the host can refuse the older build, and the VM does not start until you upgrade its vault.
+  `scuro upgrade` does these steps for all VMs. For one VM, stop it, and make a backup with
+  `scuro vault backup -with-image` before you build the image again. Then run `scuro vault upgrade NAME`. Keep the backup
+  until the VM has started with the new image. See [vaults](storage.md#vaults).
 - A running VM keeps its old image until it is restarted.
 - A rebuilt kernel has a new hash. Newly built replacement images use that kernel. Installed images
-  keep their embedded original kernel.
-- A rebuilt GPU kernel makes a new module key. Build matching driver volumes before
-  selecting it for managed machines, or rebuild the GPU images with embedded drivers.
+  keep their original kernel.
+- Each GPU kernel build has its own key for the kernel modules. So build new driver volumes before you select the new
+  kernel, or build the GPU images with their own driver again. `scuro gpu setup` does this in the correct order.
 - A new image release is signed with your image key and must be higher than the installed one (rollback
   protection).

@@ -36,7 +36,7 @@ func ReadBuilds(r *ReportData, d ReportDeps) {
 		{Component: "host_agent", Installed: installed["scuro-agent"], Status: "installed_only", Note: "Host copy. Image builds use the agent of their checkout. Existing images keep their agent"},
 	}
 	if installed["scuro-agent"] == nil {
-		r.Builds[3].Status, r.Builds[3].Note = buildinfo.Unknown, "Host agent executable unavailable"
+		r.Builds[3].Status, r.Builds[3].Note = buildinfo.Unknown, "Cannot find the scuro-agent program on this host"
 	}
 	resp, err := d.Be(helperipc.Request{Op: helperipc.OpBuildInfo})
 	if err == nil && resp != nil && resp.Error == "" {
@@ -53,12 +53,12 @@ func ReadBuilds(r *ReportData, d ReportDeps) {
 		c.Compare()
 		switch c.Status {
 		case "different":
-			c.Note = "Installed and running executables differ. Plan maintenance before restarting services"
+			c.Note = "The running program is not the installed one. Restart the Scuro services when no VM is running"
 		case buildinfo.Unknown:
-			c.Note = "Build identity unavailable. Rebuild and install the components together"
+			c.Note = "The build of this program is unknown. Build and install all Scuro programs together"
 		}
 		if c.Installed != nil && c.Installed.Version == buildinfo.Unknown || c.Running != nil && c.Running.Version == buildinfo.Unknown {
-			c.Note = strings.TrimSpace(c.Note + " Build provenance unknown. Use make build")
+			c.Note = strings.TrimSpace(c.Note + " The source of this build is unknown. Use make build")
 		}
 		if i > 0 && c.Running != nil {
 			if same, known := buildinfo.SameSource(current, *c.Running); known && !same {
@@ -73,11 +73,11 @@ func ReadBuilds(r *ReportData, d ReportDeps) {
 		case v.NoAgent:
 			c.Status, c.Note = "not_applicable", "This image has no Scuro agent"
 		case State(v) == helperipc.StateStopped:
-			c.Status, c.Note = "stopped", "No running agent. Image contents have not been inspected"
+			c.Status, c.Note = "stopped", "The VM is stopped, so its guest agent reports nothing"
 		case State(v) == helperipc.StatePaused:
-			c.Status, c.Note = "paused", "Not queried while paused"
+			c.Status, c.Note = "paused", "Unknown while the VM is paused"
 		case v.Stats != nil && v.Stats.AgentBuild != nil && v.Stats.AgentBuild.Validate() == nil:
-			c.Running, c.Status, c.Note = v.Stats.AgentBuild, "reported", "Guest-reported identity. Not verified by attestation"
+			c.Running, c.Status, c.Note = v.Stats.AgentBuild, "reported", "The VM reported this build. Attestation did not verify it"
 			if agent := installed["scuro-agent"]; agent != nil {
 				if same, known := buildinfo.SameSource(*agent, *c.Running); known && !same {
 					c.SourceDiffers = true
@@ -85,7 +85,7 @@ func ReadBuilds(r *ReportData, d ReportDeps) {
 				}
 			}
 		default:
-			c.Note = "No live agent identity available, or access is restricted"
+			c.Note = "The guest agent did not report its build, or this user may not see it"
 		}
 		r.Builds = append(r.Builds, c)
 	}
@@ -122,5 +122,5 @@ func BuildNotice(r *ReportData) string {
 	if len(r.Builds) > 0 && r.Builds[0].Running != nil {
 		return "Build: " + IdentityLabel(r.Builds[0].Running)
 	}
-	return "Build identity unavailable"
+	return "Build unknown"
 }

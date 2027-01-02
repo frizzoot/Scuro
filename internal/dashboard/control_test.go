@@ -94,7 +94,7 @@ func TestControlSettingsStatusRenderingAndScope(t *testing.T) {
 		}
 	}
 	press(m, "?")
-	if m.helpTopic() != "Host" || !strings.Contains(fmt.Sprint(m.helpRows()), "Leave Workloads Unchanged") {
+	if m.helpTopic() != "Host" || !strings.Contains(fmt.Sprint(m.helpRows()), "Change Nothing") {
 		t.Fatal("control page shows preference help")
 	}
 	// An in-flight response for an old scope cannot change the current controls.
@@ -117,7 +117,7 @@ func TestControlSettingsActionsDescribeIndependentHolds(t *testing.T) {
 	m.control = &helperipc.ControlStatus{Durable: true, VMs: true, TrafficBlocked: true,
 		VM: []helperipc.ControlVM{{Name: "one", State: helperipc.StatePaused, GPU: true}, {Name: "two", State: helperipc.StatePaused, GPU: true}}}
 	out := plainScreen(m)
-	for _, want := range []string{"Add Network Block", "Resume VMs", "2/2 paused", "Resume keeps separate network blocks"} {
+	for _, want := range []string{"Add Network Block", "Resume VMs", "2/2 paused", "Resume does not end a network block"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing independent-hold guidance %q:\n%s", want, out)
 		}

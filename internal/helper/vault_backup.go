@@ -80,10 +80,10 @@ func (s *Server) claimVaultOperation(name string, owner int, restore bool) (func
 			}
 		}
 		if !meta.Sealed {
-			return nil, errors.New("vault: key-only backups require an encrypted vault. Unencrypted vaults are not supported")
+			return nil, errors.New("vault: only an encrypted vault can have a backup")
 		}
 		if meta.Pending != nil && meta.Pending.Ready {
-			return nil, errors.New("vault: finish the approved boot upgrade before making a backup")
+			return nil, errors.New("vault: an upgrade of this vault is not finished. Start the VM once, then make the backup")
 		}
 	}
 	if s.vaultBusy == nil {
@@ -198,7 +198,7 @@ func (s *Server) backupVault(w io.Writer, name string, meta *vaultMeta, recipien
 			dir  bool
 		}{{dir, true}, {filepath.Join(dir, "vault.raw"), false}, {filepath.Join(dir, "vault.json"), false}, {filepath.Join(dir, "tpm"), true}} {
 			if err := checkOwned(p.path, p.dir, true); err != nil {
-				return fmt.Errorf("vault: backup requires private root-owned stopped state: %w", err)
+				return fmt.Errorf("vault: a backup needs a stopped VM and vault files that only root can read: %w", err)
 			}
 		}
 	}
@@ -304,10 +304,10 @@ func sweepVaultStaging(vaultDir string, log *slog.Logger) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(vaultDir, e.Name())); err != nil {
-			log.Warn("could not remove unfinished vault staging", "dir", e.Name(), "err", err)
+			log.Warn("could not remove the files of an interrupted vault restore", "dir", e.Name(), "err", err)
 			continue
 		}
-		log.Info("removed unfinished vault staging", "dir", e.Name())
+		log.Info("removed the files of an interrupted vault restore", "dir", e.Name())
 	}
 }
 
@@ -379,10 +379,10 @@ func (s *Server) restoreVault(r io.Reader, name string, owner int, identity []by
 		defer lock.Close()
 	}
 	if err := atomicdir.RenameNoReplace(dir, filepath.Join(s.cfg.VaultDir, name)); err != nil {
-		return fmt.Errorf("vault: restore was not published. Existing data was preserved: %w", err)
+		return fmt.Errorf("vault: the vault was not restored. Existing data did not change: %w", err)
 	}
 	if err := syncVaultDir(s.cfg.VaultDir); err != nil {
-		return fmt.Errorf("vault: restored files were published but directory sync failed. Inspect the restored vault before retrying: %w", err)
+		return fmt.Errorf("vault: the vault is restored, but this is possibly not saved on the disk. Check the vault before the next try: %w", err)
 	}
 	return nil
 }

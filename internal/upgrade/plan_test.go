@@ -178,7 +178,7 @@ func TestImagesThatCannotBeBuiltSayWhy(t *testing.T) {
 	f := current()
 	f.Images[0].Agent = oldAgent
 	f.Source = false
-	if i := item(t, Make(f, Options{}), Images, "debian"); i.Action != Manual || !strings.Contains(i.Note, "-root FOLDER") {
+	if i := item(t, Make(f, Options{}), Images, "debian"); i.Action != Manual || !strings.Contains(i.Note, "-root DIR") {
 		t.Errorf("%+v", i)
 	}
 	f.Source, f.Images[0].Spec = true, false
@@ -368,14 +368,14 @@ func TestGPUParts(t *testing.T) {
 		kernel, driver State
 		action         Action // of the driver
 	}{
-		"newer kernel":         {func(f *Facts) { f.GPU.Newer = "The gpu kernel options changed" }, Outdated, Outdated, Rebuild},
-		"newer driver":         {func(f *Facts) { f.Driver.Version = "595.80" }, Current, Outdated, Rebuild},
-		"own newer driver":     {func(f *Facts) { f.Driver.Version = "610.10" }, Current, Current, NoAction},
-		"newer Scuro files":    {func(f *Facts) { f.Driver.OldFiles = true }, Current, Outdated, Rebuild},
-		"no fitting driver":    {func(f *Facts) { f.Driver.Version, f.Driver.Other = "", "595.112.07" }, Current, Outdated, Rebuild},
-		"build folder is gone": {func(f *Facts) { f.Driver.Version, f.GPU.Retained = "595.80", false }, Outdated, Outdated, Rebuild},
-		"unverified kernel":    {func(f *Facts) { f.GPU.Problem = "bad signature" }, Unknown, Unknown, NoAction},
-		"offline":              {func(f *Facts) { f.GPU.Unchecked = "Not checked" }, Unknown, Current, NoAction},
+		"newer kernel":            {func(f *Facts) { f.GPU.Newer = "The gpu kernel options changed" }, Outdated, Outdated, Rebuild},
+		"newer driver":            {func(f *Facts) { f.Driver.Version = "595.80" }, Current, Outdated, Rebuild},
+		"own newer driver":        {func(f *Facts) { f.Driver.Version = "610.10" }, Current, Current, NoAction},
+		"newer Scuro files":       {func(f *Facts) { f.Driver.OldFiles = true }, Current, Outdated, Rebuild},
+		"no fitting driver":       {func(f *Facts) { f.Driver.Version, f.Driver.Other = "", "595.112.07" }, Current, Outdated, Rebuild},
+		"build directory is gone": {func(f *Facts) { f.Driver.Version, f.GPU.Retained = "595.80", false }, Outdated, Outdated, Rebuild},
+		"unverified kernel":       {func(f *Facts) { f.GPU.Problem = "bad signature" }, Unknown, Unknown, NoAction},
+		"offline":                 {func(f *Facts) { f.GPU.Unchecked = "Not checked" }, Unknown, Current, NoAction},
 	} {
 		f := current()
 		c.edit(&f)

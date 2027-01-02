@@ -89,16 +89,24 @@ the options and the GPU check.
 
 ## Writing rules
 
+- Write documentation, the changelog, release notes, website text, pull request
+  descriptions, commit texts and code comments in clear, direct language. The reader is a
+  Linux user who is new to Scuro. Connect the sentences, so that the reasoning is clear.
+- For each change, say what happened before, what happens now and why it matters to the
+  user. For example: "VMs shut down up to 2 seconds faster. Before, Scuro always waited
+  2 seconds at a shutdown, even if all processes in the VM had already exited."
+- Use the usual Linux terms, such as root, directory, reboot, UID and journal. For the
+  parts of Scuro, use the terms in the [glossary](docs/glossary.md), and always the same
+  one for the same thing. Write commands, options and dashboard labels exactly as Scuro
+  prints them.
 - Command output and dashboard text follow the
-  [output standard](docs/cli.md#output-standard).
-- Documentation and website text use ASD-STE100 Issue 9 and the terms in the
-  [glossary](docs/glossary.md). Write commands, options and dashboard labels exactly as
-  Scuro prints them.
+  [output standard](docs/cli.md#output-standard), which is based on Simplified Technical
+  English. Do not use that standard for any other text.
 - Dashboard labels, key actions and help use Title Case. Full sentences use sentence case.
 - Examples use placeholders such as `NAME`, `VM` and `FILE`, or the default names of
   Scuro, such as `debian`.
 - A commit subject is one sentence in sentence case that says what changes. The body
-  says why, in plain sentences.
+  says how it was before and why it changes.
 
 ## Releases
 

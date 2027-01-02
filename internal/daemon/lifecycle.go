@@ -81,7 +81,7 @@ func (d *Daemon) stopVMInstance(uid int, name string, force bool, timeout time.D
 	if !force {
 		if err := d.executionAllowedName(name); err != nil {
 			d.mu.Unlock()
-			return "", fmt.Errorf("%w. A clean shutdown could run paused CPUs. Resume first, or explicitly use stop -force to power off", err)
+			return "", fmt.Errorf("%w. A clean shutdown needs a running VM. Resume it first, or power it off with scuro stop -force", err)
 		}
 	}
 	info, running, err := d.helperVM(name)
@@ -148,7 +148,7 @@ func (d *Daemon) stopVMInstance(uid int, name string, force bool, timeout time.D
 				return "", fmt.Errorf("stop failed. Routing restored for %s: %w", name, stopErr)
 			}
 			d.mu.Unlock()
-			return "", fmt.Errorf("stop failed. Inspect scuro ps and retry scuro stop -force %s if it is still running: %w", name, stopErr)
+			return "", fmt.Errorf("stop failed. Check it with scuro ps. If it is still running, run scuro stop -force %s: %w", name, stopErr)
 		}
 		d.mu.Unlock()
 		if len(info.GPUs) > 0 {
@@ -299,7 +299,7 @@ func (d *Daemon) powerdownStop(name string, info helperipc.VMInfo, timeout time.
 func (d *Daemon) dropForgotten(name string) {
 	if v, ok := d.saved().Get(name); ok && v.Forget {
 		if err := d.saved().Delete(name); err != nil {
-			d.Log.Warn("could not forget a VM started with -rm", "name", name, "err", err)
+			d.Log.Warn("could not remove the definition of a VM started with -forget-on-stop", "name", name, "err", err)
 		}
 	}
 }
@@ -390,13 +390,13 @@ func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys [
 	v.PreviousBoot = info.PreviousBoot
 	if d.RecoverRuntime {
 		if info.Instance == "" || info.PID <= 0 || info.CID < 3 || info.Image != image || info.OwnerUID == nil || *info.OwnerUID != owner {
-			return runtimeStartError(p.Name, errors.New("helper did not identify the exact live VM owner and instance"))
+			return runtimeStartError(p.Name, errors.New("the helper did not confirm the running VM and its owner"))
 		}
 		d.bindRuntime(v, info, forget)
 		if err := v.SaveRuntime(); err != nil {
 			stopped, stopErr := d.Helper.Do(helperipc.Request{Op: helperipc.OpStop, Name: info.Name, ExpectedInstance: info.Instance})
 			if stopErr == nil && stopped != nil && stopped.Error == "" {
-				return fail(fmt.Errorf("%s was stopped because its runtime record could not be saved. Check helper logs and retry: %w", p.Name, err))
+				return fail(fmt.Errorf("%s was stopped because its runtime record could not be saved. Read the journal of scuro-helper, and try again: %w", p.Name, err))
 			}
 			return runtimeStartError(p.Name, err)
 		}
@@ -545,7 +545,7 @@ func (d *Daemon) restart(uid int, req helperipc.Request) helperipc.Response {
 	case ok:
 		sv = cur
 	case !sv.Forget:
-		return fail(fmt.Errorf("%s was stopped, but its saved definition was removed meanwhile. Nothing was started", req.Name))
+		return fail(fmt.Errorf("%s was stopped, but its saved definition was removed at the same time. Nothing was started", req.Name))
 	}
 	// A -forget-on-stop VM's entry goes when it stops, so its copy from
 	// before the stop is the definition. Changes to it waited for the stop.
@@ -847,7 +847,7 @@ func (d *Daemon) clone(uid int, req helperipc.Request) helperipc.Response {
 }
 
 // errStaleClone refuses a clone whose preview showed something else.
-var errStaleClone = errors.New("the VM or the settings of the copy changed after the preview, so nothing was saved. Look at the preview again")
+var errStaleClone = errors.New("the VM or the settings of the copy changed after the preview, so nothing was saved. Review the new preview")
 
 // newLabel is the label of a new VM: the one asked for, or none (the
 // hostname shows) when the request has none.
@@ -1059,7 +1059,7 @@ func (d *Daemon) applySaved(uid int, p *policy.Policy, text string, dry bool, ex
 	if _, up, err := d.helperVM(p.Name); err != nil {
 		return helperipc.ApplyResult{}, "", err
 	} else if up {
-		return helperipc.ApplyResult{}, "", errors.New("the live VM's policy was not recovered. Cannot treat its saved definition as stopped")
+		return helperipc.ApplyResult{}, "", errors.New("the VM is running, but the daemon does not know its policy since its restart. Stop the VM first")
 	}
 	if err := d.canManage(uid, p.Name); err != nil {
 		return helperipc.ApplyResult{}, "", err
@@ -1083,7 +1083,7 @@ func (d *Daemon) applySaved(uid int, p *policy.Policy, text string, dry bool, ex
 				return helperipc.ApplyResult{}, "", err
 			}
 			if resp == nil || resp.Error != "" {
-				return helperipc.ApplyResult{}, "", errors.New("cannot check the current vault before saving the changed policy")
+				return helperipc.ApplyResult{}, "", errors.New("cannot read the vault of this VM, so the changed policy was not saved")
 			}
 			for _, v := range resp.Vaults {
 				if v.Name != sv.Name || v.Boot == nil || v.Boot.Image != sv.Image {
@@ -1094,7 +1094,7 @@ func (d *Daemon) applySaved(uid int, p *policy.Policy, text string, dry bool, ex
 					err = d.saved().savePreviousPolicy(sv, v.Boot)
 				}
 				if err != nil {
-					return helperipc.ApplyResult{}, "", fmt.Errorf("cannot preserve the original vault policy: %w", err)
+					return helperipc.ApplyResult{}, "", fmt.Errorf("cannot save the original policy of the vault: %w", err)
 				}
 				break
 			}
@@ -1166,7 +1166,7 @@ func (d *Daemon) GuestRestart(name string, owner int, instance string) error {
 		for {
 			done, err := d.guestRestartStep(name, owner, instance)
 			if err != nil {
-				d.Log.Warn("restart asked for inside the VM failed; retained resources", "name", name, "instance", instance, "err", err)
+				d.Log.Warn("a reboot inside the VM did not start it again; its storage and saved definition stay", "name", name, "instance", instance, "err", err)
 				return
 			}
 			if done {
@@ -1174,7 +1174,7 @@ func (d *Daemon) GuestRestart(name string, owner int, instance string) error {
 				return
 			}
 			if time.Now().After(deadline) {
-				d.Log.Warn("guest did not power off for its reboot; no forced stop attempted", "name", name, "instance", instance)
+				d.Log.Warn("the VM did not power off for its reboot; it was not forced off", "name", name, "instance", instance)
 				return
 			}
 			time.Sleep(stopPoll)
@@ -1189,7 +1189,7 @@ func (d *Daemon) queueGuestRestart(name string, owner int, instance string) erro
 	sv, ok := d.saved().Get(name)
 	v, live := d.VMs.ByName(name)
 	if instance == "" || !ok || sv.Owner != owner || sv.Instance != instance || !live || v.Instance != instance || v.Owner != owner {
-		return fmt.Errorf("%s is not the requesting saved VM instance", name)
+		return fmt.Errorf("%s is not the VM that asked for the reboot", name)
 	}
 	if err := sv.startsAgain(); err != nil {
 		return err
@@ -1223,7 +1223,7 @@ func (d *Daemon) guestRestartStep(name string, owner int, instance string) (bool
 	defer d.mu.Unlock()
 	reboot := d.guestReboots[name]
 	if instance == "" || reboot.instance != instance || d.hostStops[name] != 0 {
-		return false, fmt.Errorf("%s no longer has the requested reboot queued", name)
+		return false, fmt.Errorf("the reboot of %s was cancelled", name)
 	}
 	sv, ok := d.saved().Get(name)
 	if !ok || sv.Owner != owner || sv.Instance != instance {

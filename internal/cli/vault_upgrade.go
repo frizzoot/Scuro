@@ -99,7 +99,7 @@ func vaultRecoverBootCmd(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(io.Discard)
 	policyFile := fs.String("policy", "", "Original policy file")
 	image := fs.String("image", "", "Original image name")
-	kernel := fs.String("kernel-sha256", "", "Exact retained managed kernel SHA-256")
+	kernel := fs.String("kernel-sha256", "", "SHA-256 of the kernel that the vault was made with, from the kernel store")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		fmt.Fprint(stderr, usageOf("vault recover-boot"))
 		return 2
@@ -113,7 +113,7 @@ func vaultRecoverBootCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		req.Policy = string(text)
 	}
-	uiProgress(stdout, "Testing whether the original boot can unlock the vault of %s", term.Clean(req.Name))
+	uiProgress(stdout, "Testing if the original image and kernel open the vault of %s", term.Clean(req.Name))
 	resp, err := app.DaemonCall(req)
 	if err != nil {
 		app.DaemonUnreachable(stderr, err)

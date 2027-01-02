@@ -165,11 +165,11 @@ func writeVaults(w, stderr io.Writer, vs []helperipc.VaultInfo) int {
 	return n
 }
 
-// storageOwnerRefusal is how the helper refuses a folder above vault
+// storageOwnerRefusal is how the helper refuses a directory above vault
 // storage that does not belong to root or that others may write.
 var storageOwnerRefusal = regexp.MustCompile(`^(?:helper: )?vault: (/.*?) (?:is writable by group or others|does not belong to root)\. `)
 
-// storageOwnerHint is the command that makes such a folder acceptable ("" for
+// storageOwnerHint is the command that makes such a directory acceptable ("" for
 // any other error). The path is the helper's, checked as a clean absolute
 // path, and quoted for the shell.
 func storageOwnerHint(msg string) string {

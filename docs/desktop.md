@@ -23,7 +23,7 @@ the terminal, press **F5** in Desktop to refresh the list.
 If you already created the Debian VM in the quick start, select it on **Home**
 or **Machines**. Select **Start** if it is stopped. Wait for SSH to respond,
 then select **Open Terminal**. Debian installation can take a few minutes on first boot.
-Closing Desktop leaves the VM running.
+The VM continues to run when you close Desktop.
 
 To create a VM, select **New Machine** and enter a label. Select **Review** to
 check the image, storage, and access rules. Select **Create and Start** to run

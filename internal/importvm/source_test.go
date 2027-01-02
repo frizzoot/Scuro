@@ -114,7 +114,7 @@ func TestChooseDiskFollowsBootOrder(t *testing.T) {
 			t.Errorf("named %q: %+v", named, s)
 		}
 		joined := strings.Join(s.Notes, "\n")
-		if strings.Count(joined, "not imported") != 1 || !strings.Contains(joined, "disk vda (/vm/data.raw) not imported") ||
+		if strings.Count(joined, ") not imported") != 1 || !strings.Contains(joined, "disk vda (/vm/data.raw) not imported") ||
 			!strings.Contains(joined, "maximum memory 8192 MiB") || !strings.Contains(joined, "maximum of 8 vCPUs") {
 			t.Errorf("named %q notes:\n%s", named, joined)
 		}
@@ -127,7 +127,7 @@ func TestChooseDiskFollowsBootOrder(t *testing.T) {
 	if err := s.ChooseDisk("/elsewhere/copy.img"); err != nil || s.Disk != "/elsewhere/copy.img" || s.Bus != "" || s.Format != "" {
 		t.Errorf("unlisted disk: %+v %v", s, err)
 	}
-	if joined := strings.Join(s.Notes, "\n"); strings.Count(joined, "not imported") != 2 || !strings.Contains(joined, "bus is not known") {
+	if joined := strings.Join(s.Notes, "\n"); strings.Count(joined, ") not imported") != 2 || !strings.Contains(joined, "bus is not known") {
 		t.Errorf("unlisted disk notes:\n%s", joined)
 	}
 	// QEMU bootindex picks the disk the same way.

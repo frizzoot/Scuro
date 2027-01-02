@@ -324,7 +324,7 @@ func SecurityChecks(v helperipc.VMInfo) []psCheck {
 }
 
 func RecoveryStyle(message string) string {
-	if message == "Reconnected after daemon restart" {
+	if message == "The network was reconnected after a restart of the daemon" {
 		return term.AnsiDim
 	}
 	return term.AnsiYellow

@@ -8,29 +8,29 @@ import (
 )
 
 func ControlQuestion(action string, s *helperipc.ControlStatus) string {
-	scope := "your workloads"
+	scope := "your VMs"
 	if s.All {
-		scope = "the whole host, including other users"
+		scope = "all VMs on this host, including those of other users"
 	}
 	var text string
 	switch action {
 	case helperipc.ControlNetworkBlock:
-		text = "Block networking for " + scope + "? Existing workload connections close. Management stays available."
+		text = "Block the network of " + scope + "? Their open connections close. The VMs can still be inspected and stopped."
 	case helperipc.ControlNetworkRestore:
-		text = "Restore networking for " + scope + "? Existing network policies still apply. Other active restrictions remain."
+		text = "Restore the network of " + scope + "? The rules of each policy still apply. Other blocks and pauses stay active."
 	case helperipc.ControlVMsPause:
-		text = fmt.Sprintf("Pause VMs for %s (%d live)? Memory and disks stay intact, RAM stays in use, and workload traffic will disconnect.", scope, len(s.VM))
+		text = fmt.Sprintf("Pause %s (%d running)? Their memory and disks do not change. The memory stays in use, and their network connections close.", scope, len(s.VM))
 	case helperipc.ControlVMsResume:
-		text = "Resume VMs paused by this control for " + scope + "? Previously paused or stopped VMs stay that way. Separate network blocks remain."
+		text = "Resume " + scope + "? VMs that were already paused before stay paused. A network block stays active."
 	}
 	for _, v := range s.VM {
 		if v.GPU && action == helperipc.ControlVMsPause {
-			text += " Queued GPU work may continue."
+			text += " GPU work that was already sent can continue."
 			break
 		}
 	}
 	if !s.All && (s.HostNetwork || s.HostVMs) {
-		text += " Administrator restrictions will still apply."
+		text += " A block or pause that root set for all users stays active."
 	}
 	return text
 }
@@ -40,13 +40,13 @@ func ControlQuestion(action string, s *helperipc.ControlStatus) string {
 func ControlDone(action string) string {
 	switch action {
 	case helperipc.ControlNetworkBlock:
-		return "Blocked workload networking"
+		return "Blocked the network of the VMs"
 	case helperipc.ControlNetworkRestore:
-		return "Removed the network block. Other restrictions stay in place"
+		return "Removed the network block. Other blocks and pauses stay active"
 	case helperipc.ControlVMsPause:
 		return "Paused the VMs"
 	}
-	return "Resumed the VMs. Other restrictions stay in place"
+	return "Resumed the VMs. Other blocks and pauses stay active"
 }
 
 // ControlNetworkText and controlVMText are the state values the CLI and the
@@ -64,7 +64,7 @@ func ControlVMText(s *helperipc.ControlStatus) string {
 		text = "Requested · "
 	}
 	if s.HostVMs && !s.VMs {
-		text = "Administrator · "
+		text = "Paused by root · "
 	}
 	if s.Releasing {
 		text = "Resume incomplete · "

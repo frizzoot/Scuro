@@ -81,7 +81,7 @@ func (s *Server) vaultBootForStart(p *policy.Policy, image string, owner int, pr
 		return nil, nil
 	}
 	if empty || !recordedVaultBoot(m.Boot) {
-		return nil, fmt.Errorf("helper: the sealed vault of %s has no usable boot record. Preserve the disk and TPM state and run scuro vault recover-boot with the original boot, or restore a verified backup", p.Name)
+		return nil, fmt.Errorf("helper: the sealed vault of %s has no usable boot record. Keep the disk and the TPM state, and run scuro vault recover-boot with the original boot, or restore a verified backup", p.Name)
 	}
 	if m.Boot.Image != image {
 		return nil, fmt.Errorf("helper: the vault of %s requires image %s", p.Name, m.Boot.Image)

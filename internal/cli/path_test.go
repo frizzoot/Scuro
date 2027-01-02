@@ -2,7 +2,7 @@ package cli
 
 import "testing"
 
-// The user's own folders stay first, and nothing is added twice.
+// The user's own directories stay first, and nothing is added twice.
 func TestWithSystemDirs(t *testing.T) {
 	for path, want := range map[string]string{
 		"/usr/local/bin:/usr/bin:/bin:/usr/games": "/usr/local/bin:/usr/bin:/bin:/usr/games:/usr/local/sbin:/usr/sbin:/sbin",

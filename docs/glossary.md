@@ -13,7 +13,7 @@ These terms appear in Scuro commands, policies, and the terminal dashboard.
 | **Guest** | The operating system running inside a VM. |
 | **Native guest** | A VM that uses Scuro's kernel, its guest agent and a verified workload or bootstrap image. |
 | **Native workload** | A program running as an unprivileged user, separate from the guest agent, with a verified read-only root. |
-| **Debian machine** | A native guest that boots the signed `debian` bootstrap image (`native` tier). Its workload specifies `root: vault`. You can administer the writable system in the encrypted vault with `sudo`. |
+| **Debian machine** | A native guest that boots the signed `debian` bootstrap image (`native` tier). Its workload specifies `root: vault`. The system is writable, lives in the encrypted vault, and its user can use `sudo`. |
 | **Imported VM** | A guest that boots its own kernel and init, with or without the guest agent. |
 | **Guest agent** | `scuro-agent`, which runs as PID 1 in a native guest or as a service in an imported Linux VM. |
 | **AI agent** | A program on the host, such as Claude Code or Codex CLI, that uses a model and can use Scuro tools. |
@@ -24,8 +24,8 @@ These terms appear in Scuro commands, policies, and the terminal dashboard.
 | **Project** | A group of VMs and a list of the routes between them that are allowed. Its `scuro.json` names the members and lists the routes. It holds no policies: a check compares each member's policy with the list. |
 | **Policy** | A JSON file that defines a VM's resources, access, and required protections. |
 | **Secret** | A credential record in the host secret store. The types are General, API key, and Login. |
-| **Vault** | Persistent storage. Scuro encrypts it by default and can seal its key to the VM's boot measurements. For the Debian machine, it contains the root filesystem. |
-| **Private recovery key** | The file `identity.key` that `scuro vault keygen` writes. It restores a vault backup. Keep it apart from the backup. The flag `-identity` names it. |
+| **Vault** | Persistent storage. Scuro encrypts it by default, and a virtual TPM can release its key only to the same boot. For the Debian machine, it contains the root filesystem. |
+| **Private recovery key** | The file `identity.key` that `scuro vault keygen` writes. It restores a vault backup. Do not store it with the backup. The flag `-identity` names it. |
 | **Public recovery key** | The file `recipient.pub` from the same command. A backup is made for it, and only the matching private recovery key can restore it. The flag `-recipient-file` names it. |
 | **Scratch** | A temporary disk at `/scratch`. Scuro encrypts it by default and discards it after the run. |
 | **Volume** | A signed, read-only data disk (`/models`, `/data`, `/driver`). |

@@ -11,14 +11,14 @@ import (
 const opProjectDelete = "dashboard-project-delete"
 
 // reviewProjectDeletion asks about deleting the project r with what goes,
-// its folder and files, and what stays: every VM, policy and route. The
+// its directory and files, and what stays: every VM, policy and route. The
 // deletion goes ahead only if the review read again then is the same.
 func (m *dashModel) reviewProjectDeletion(r app.ProjectResult) {
 	if !m.mayChange() {
 		return
 	}
 	if !app.IsPersonalProject(r.Path) {
-		m.say("Only a personal project can be deleted. To stop using a folder as a project, delete its scuro.json file", true)
+		m.say("Only a personal project can be deleted. To stop using a directory as a project, delete its scuro.json file", true)
 		return
 	}
 	rv := app.ReviewProjectDeletion(r)
@@ -27,7 +27,7 @@ func (m *dashModel) reviewProjectDeletion(r app.ProjectResult) {
 		info = append(info, "Warning: The project file cannot be read: "+term.Clean(rv.Problem))
 	}
 	if rv.ListProblem != "" {
-		info = append(info, "Warning: The project folder cannot be listed: "+term.Clean(rv.ListProblem))
+		info = append(info, "Warning: The project directory cannot be listed: "+term.Clean(rv.ListProblem))
 	}
 	name := term.Clean(rv.Name)
 	items := []menuItem{
@@ -51,7 +51,7 @@ func runProjectDelete(be app.Backend, a app.DashAction) dashResult {
 		err = errors.New("The project changed while the question was open. Nothing was deleted. Press d to see the new review")
 	}
 	if err == nil && !d.FolderGone {
-		a.Done += ". Its folder stays with the other files"
+		a.Done += ". Its directory stays with the other files"
 	}
 	forgetProjectIndex()
 	return dashResult{act: a, resp: &helperipc.Response{}, err: err}

@@ -81,7 +81,7 @@ func TestApplyRows(t *testing.T) {
 func TestPolicyApplyRetryReportsSaveFailure(t *testing.T) {
 	scriptedDaemon(t, func(helperipc.Request) helperipc.Response {
 		return helperipc.Response{
-			Log:   "no changes: the network rules are the same as the ones in force\n",
+			Log:   "no changes: the network rules are the same as the active ones\n",
 			Apply: &helperipc.ApplyResult{Live: true, SaveFailed: true, Base: "base-1"},
 		}
 	})

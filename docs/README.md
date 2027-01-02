@@ -85,6 +85,9 @@ The guides follow the screens of the dashboard: Home, Machines, Network, Assets,
 
 <!-- End of the tables made from index.json -->
 
-Use ASD-STE100 Issue 9 for documentation prose. Use the terms in the
-[glossary](glossary.md) and the exact text of dashboard labels and commands.
+Write these pages in clear, direct language, for a Linux user who is new to Scuro. Connect the
+sentences, so that the reader sees why each step is necessary. Use the terms in the
+[glossary](glossary.md) and the exact text of dashboard labels and commands. The
+[writing rules](../CONTRIBUTING.md#writing-rules) have the details.
+
 To add a page, add it to [index.json](index.json) in the group it belongs to.

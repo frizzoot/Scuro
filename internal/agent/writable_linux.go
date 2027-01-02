@@ -97,7 +97,7 @@ func mountWritablePaths(root string, w *Workload, ops writableOps) (err error) {
 		if err := ops.mount("", target, "", syscall.MS_BIND|syscall.MS_REMOUNT|nosuidNodevNoexec, ""); err != nil {
 			return fmt.Errorf("restrict %s: %w", p, err)
 		}
-		Logf("writable path %s seeded onto ephemeral scratch (nosuid,nodev,noexec)", p)
+		Logf("writable path %s copied to the scratch disk (nosuid,nodev,noexec)", p)
 	}
 	return nil
 }

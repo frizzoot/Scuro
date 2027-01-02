@@ -237,7 +237,7 @@ func TestReportKeepsUnreadRemoteAndEmptyApart(t *testing.T) {
 	}
 }
 
-// A policy folder that cannot be read, or more files than the scan reads,
+// A policy directory that cannot be read, or more files than the scan reads,
 // leaves the policy count incomplete. Exactly the limit is complete.
 func TestReportPolicyScanProblems(t *testing.T) {
 	write := func(dir string, n int) {

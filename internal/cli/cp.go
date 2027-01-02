@@ -310,7 +310,7 @@ func quietSCP(ctx context.Context, scp string, argv []string, a cpArgs, vm strin
 func scpReason(out, vm string) (text, hint string) {
 	switch {
 	case strings.Contains(out, "Host key verification failed"):
-		return "the SSH host key of the VM is not the one that Scuro remembers", "If the VM was rebuilt on purpose, remove the old key: scuro ssh -forget " + vm
+		return "the SSH host key of the VM is not the one that Scuro remembers", "If you built the VM again, remove the old key: scuro ssh -forget " + vm
 	case strings.Contains(out, "Permission denied ("):
 		return "the SSH server in the VM accepted no key", "Unlock the key with ssh-add, or select one with -i"
 	}

@@ -20,7 +20,7 @@ var localAccount = regexp.MustCompile("^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 // LocalKeyFile maps the invoking account to a single file in the host store.
 func LocalKeyFile(account string) (string, error) {
 	if !localAccount.MatchString(account) || account == "root" {
-		return "", errors.New("use a regular local account to enroll an image key")
+		return "", errors.New("use a regular local user to trust an image key")
 	}
 	return "local-" + account + ".pub", nil
 }
@@ -29,14 +29,14 @@ func LocalKeyFile(account string) (string, error) {
 // A prefix ending in '*' can only be covered by an equal or wider prefix.
 func ScopedImageKey(key imagesig.PublicKey, scopes []string) ([]byte, error) {
 	if key.VolumeOnly {
-		return nil, errors.New("cannot enroll a volume-only public key for images")
+		return nil, errors.New("cannot trust a volume-only public key for images")
 	}
 	if err := ValidateLocalScopes(scopes); err != nil {
 		return nil, err
 	}
 	for _, s := range scopes {
 		if !key.Allows(s) {
-			return nil, fmt.Errorf("scope %q exceeds the public key's scope", s)
+			return nil, fmt.Errorf("the public key does not allow %q", s)
 		}
 	}
 	data := fmt.Appendf(imagesig.MarshalPublic(key), "scope %s\n", strings.Join(scopes, " "))
@@ -95,7 +95,7 @@ func InstallLocalKey(account string, in io.Reader) error {
 func installLocalKey(dir, file string, in io.Reader) error {
 	data, err := io.ReadAll(io.LimitReader(in, imagesig.MaxKeyFile+1))
 	if err != nil || len(data) > imagesig.MaxKeyFile {
-		return errors.New("cannot read a bounded public key")
+		return errors.New("the public key is too large or cannot be read")
 	}
 	key, err := imagesig.ParsePublic(data)
 	if err != nil {
@@ -103,7 +103,7 @@ func installLocalKey(dir, file string, in io.Reader) error {
 	}
 	expected, err := ScopedImageKey(key, key.Scope)
 	if err != nil || !bytes.Equal(data, expected) {
-		return errors.New("expected one public key and one explicit scope line")
+		return errors.New("expected one public key and one scope line")
 	}
 
 	// The file that is checked below is the file that is replaced.
@@ -156,7 +156,7 @@ func installLocalKey(dir, file string, in io.Reader) error {
 	// Persist both directory changes. The grant is already visible even
 	// if cleanup or the directory sync fails.
 	if err := errors.Join(ignoreMissing(os.Remove(tmp.Name())), d.Sync()); err != nil {
-		return fmt.Errorf("installed %s but could not finalize the key directory: %w", dest, err)
+		return fmt.Errorf("installed %s, but cannot confirm that it is saved on the disk: %w", dest, err)
 	}
 	return nil
 }

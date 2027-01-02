@@ -202,7 +202,7 @@ func KernelFindings(kernels []KernelInfo) []doctor.Result {
 			label := "signed guest"
 			if k.Label != "managed" {
 				level = doctor.Warn
-				label = "explicit custom guest"
+				label = "custom guest"
 			}
 			out = append(out, doctor.Result{Level: level, Msg: fmt.Sprintf("%s %s kernel %s", label, k.Kind, k.Version)})
 		case k.Kind == "gpu" && k.Error == "not found":
@@ -214,7 +214,7 @@ func KernelFindings(kernels []KernelInfo) []doctor.Result {
 				Hint: "Build and select a new one: scuro gpu setup"})
 		default:
 			out = append(out, doctor.Result{Level: doctor.Bad, Msg: fmt.Sprintf("the guest %s kernel at %s cannot be verified: %s", k.Kind, k.Path, k.Error),
-				Hint: "Review publisher trust and install a complete signed kernel release"})
+				Hint: "Check that this host trusts the publisher of the kernel, then install the kernel release again"})
 		}
 		// New images need the cpu kernel; only GPU VMs need the gpu kernel.
 		group := doctor.ImageBuilds
@@ -227,7 +227,7 @@ func KernelFindings(kernels []KernelInfo) []doctor.Result {
 }
 
 // Report the running setting independently of systemd's next restart.
-// Inspect the live packet filter only with administrator privileges.
+// Only root can read the loaded packet filter.
 func peerRuntimeFindings(env doctor.Env) []doctor.Result {
 	var out []doctor.Result
 	enabled, err := RuntimePeerSetting()
@@ -244,7 +244,7 @@ func peerRuntimeFindings(env doctor.Env) []doctor.Result {
 	} else if nft := TrustedTool("nft"); nft != "" {
 		table := env.Run(nft, "-n", "list", "table", "inet", firewall.Table)
 		if !strings.Contains(table, "table inet scuro {") || !strings.Contains(table, "@peers4 accept") || !strings.Contains(table, "@peers6 accept") {
-			out = append(out, doctor.Result{Level: doctor.Warn, Msg: "Live Scuro peer firewall rules could not be confirmed", Hint: "Inspect sudo nft list table inet scuro"})
+			out = append(out, doctor.Result{Level: doctor.Warn, Msg: "Cannot confirm the firewall rules for peers", Hint: "Read the active rules: sudo nft list table inet scuro"})
 		} else if enabled {
 			for _, ep := range firewall.PeerEndpoints(FirewallPeersDir) {
 				if !PeerElement(table, ep) {

@@ -43,7 +43,7 @@ func (d *Daemon) controlStatus(uid int, all bool) helperipc.Response {
 	st := &helperipc.ControlStatus{All: all, Network: h.Network, VMs: h.VMs, Releasing: h.Releasing, HostNetwork: g.Network, HostVMs: g.VMs, Durable: d.Controls != nil && d.Controls.dir != "", Problem: problem, TrafficBlocked: d.Controls.TrafficBlocked(uid)}
 	live, err := d.controlList()
 	if err != nil {
-		st.Problem = strings.TrimSpace(st.Problem + " Cannot inspect live VMs: " + err.Error())
+		st.Problem = strings.TrimSpace(st.Problem + " Cannot read the running VMs: " + err.Error())
 		return helperipc.Response{Control: st}
 	}
 	for _, v := range live {
@@ -57,7 +57,7 @@ func (d *Daemon) controlStatus(uid int, all bool) helperipc.Response {
 		t, managed := s.Targets[v.Instance]
 		cv := helperipc.ControlVM{Name: v.Name, State: v.State, GPU: len(v.GPUs) > 0, Managed: managed, Resumes: managed && t.Resume, Problem: t.Problem}
 		if v.Instance == "" {
-			cv.Problem = "Update the helper before using VM safety controls"
+			cv.Problem = "The installed scuro-helper is too old for the network block and VM pause. Update Scuro"
 		}
 		st.VM = append(st.VM, cv)
 	}
@@ -128,7 +128,7 @@ func (d *Daemon) controlRequest(uid int, req helperipc.Request) helperipc.Respon
 					continue
 				}
 				if v.Instance == "" {
-					listErr = fmt.Errorf("%s: update the helper before using VM safety controls", v.Name)
+					listErr = fmt.Errorf("%s: the installed scuro-helper is too old for the network block and VM pause. Update Scuro", v.Name)
 					continue
 				}
 				if _, exists := s.Targets[v.Instance]; !exists {
@@ -173,7 +173,7 @@ func (d *Daemon) controlRequest(uid int, req helperipc.Request) helperipc.Respon
 			return fail(err)
 		}
 	}
-	d.Log.Info("workload control changed", "action", req.ControlAction, "all", req.All, "by_uid", uid)
+	d.Log.Info("network block or VM pause changed", "action", req.ControlAction, "all", req.All, "by_uid", uid)
 	return d.controlStatus(uid, req.All)
 }
 
@@ -256,7 +256,7 @@ func (d *Daemon) controlVMAction(s *controlState, scope int, pause bool) error {
 	}
 	if len(problems) > 0 {
 		sort.Strings(problems)
-		return fmt.Errorf("control change incomplete. Networking stays blocked: %s", strings.Join(problems, "; "))
+		return fmt.Errorf("the change is not complete, so the network stays blocked: %s", strings.Join(problems, "; "))
 	}
 	return nil
 }
@@ -276,13 +276,13 @@ func (d *Daemon) ReconcileControls() {
 		}
 		r := d.controlRequest(caller, helperipc.Request{Op: helperipc.OpControl, All: all, ControlAction: helperipc.ControlVMsPause})
 		if r.Error != "" {
-			d.Log.Error("could not reapply VM safety pause", "scope", uid, "err", r.Error)
+			d.Log.Error("could not pause the VMs again after a restart of the daemon", "scope", uid, "err", r.Error)
 		}
 	}
 }
 func (d *Daemon) executionAllowed(owner int) error {
 	if d.Controls.executionHeld(owner) {
-		return errors.New("VM execution is held by safety controls. Use scuro control status and explicitly resume the affected scope")
+		return errors.New("the VMs are paused with scuro control. To see who paused them, run scuro control status. To resume them, run scuro control vms resume")
 	}
 	return nil
 }
@@ -300,7 +300,7 @@ func (d *Daemon) executionAllowedName(name string) error {
 			return d.executionAllowed(owner)
 		}
 		if d.Controls.executionHeld(controlHost) {
-			return errors.New("VM execution is held by safety controls")
+			return errors.New("root paused the VMs of all users with scuro control")
 		}
 	}
 	if sv, ok := d.saved().Get(name); ok {

@@ -59,7 +59,7 @@ func readRule(p *policy.Policy, which, host string, port int) ([]byte, error) {
 }
 
 const (
-	activePolicy = "The policy in force"
+	activePolicy = "The active policy"
 	savedPolicy  = "The policy for the next start"
 )
 
@@ -92,7 +92,7 @@ func (d *Daemon) readBlocked(owner int) error {
 		return errors.New("inspection is off on this host, so read-only rules do not work. Nothing was changed")
 	}
 	if d.Controls.TrafficBlocked(owner) {
-		return errors.New("the networking of this VM is blocked by host controls. Restore it first. Nothing was changed")
+		return errors.New("a network block is active for this VM. Remove the block first. Nothing was changed")
 	}
 	return nil
 }

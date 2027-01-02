@@ -25,7 +25,7 @@ func (m *dashModel) controlResult(r dashResult) *app.DashAction {
 	case r.resp.Error != "":
 		m.controlErr = term.Clean(r.resp.Error)
 	case r.resp.Control == nil:
-		m.controlErr = "This daemon has no workload controls. Install the current version of Scuro"
+		m.controlErr = "The daemon is too old for the network block and VM pause. Install the current version of Scuro"
 	}
 	if r.act.Req.Op == helperipc.OpControl {
 		m.busy = ""
@@ -51,10 +51,10 @@ func (m *dashModel) controlSettingsKey(k dashKey) *app.DashAction {
 	case keyEnter:
 		if m.controlSel == 0 {
 			if !m.admin {
-				m.say("Whole Host requires root (run with sudo). The scope stays My Workloads", true)
+				m.say("Whole Host requires root (run with sudo). The scope stays My VMs", true)
 				return nil
 			}
-			m.askMenu("Control Scope", []menuItem{{label: "My Workloads", note: "Only the VMs of This User"}, {label: "Whole Host", note: "The VMs of All Users"}}, boolInt(m.controlAll), modeSettings, func(i int) *app.DashAction {
+			m.askMenu("Control Scope", []menuItem{{label: "My VMs", note: "Only the VMs of This User"}, {label: "Whole Host", note: "The VMs of All Users"}}, boolInt(m.controlAll), modeSettings, func(i int) *app.DashAction {
 				m.controlAll = i == 1
 				m.control = nil
 				m.controlErr = ""
@@ -70,7 +70,7 @@ func (m *dashModel) controlSettingsKey(k dashKey) *app.DashAction {
 			return &app.DashAction{Req: helperipc.Request{Op: helperipc.OpControlStatus, All: m.controlAll}}
 		}
 		if !m.control.Durable {
-			m.say("Controls need a daemon state directory that persists. Set one up first", true)
+			m.say("The daemon has no state directory, so it cannot keep a network block or VM pause", true)
 			return nil
 		}
 		action := helperipc.ControlNetworkBlock
@@ -122,7 +122,7 @@ func boolInt(v bool) int {
 }
 
 func (m *dashModel) controlSettingsScreen(w, room int) []string {
-	scope := "My Workloads"
+	scope := "My VMs"
 	if m.controlAll {
 		scope = "Whole Host"
 	}
@@ -169,7 +169,7 @@ func (m *dashModel) controlSettingsScreen(w, room int) []string {
 	}
 	if s := m.control; s != nil {
 		if s.HostNetwork || s.HostVMs {
-			notes = append(notes, seg{"Host-wide root restrictions stay in effect for this scope.", term.AnsiYellow})
+			notes = append(notes, seg{"A network block or pause that root set for all users stays active.", term.AnsiYellow})
 		}
 		if s.Problem != "" {
 			notes = append(notes, seg{s.Problem, term.AnsiRed})
@@ -188,12 +188,12 @@ func (m *dashModel) controlSettingsScreen(w, room int) []string {
 			notes = append(notes, seg{"GPU work that was already sent can continue while the VM CPUs are paused.", term.AnsiYellow})
 		}
 	}
-	notes = append(notes, seg{"Only workload traffic is blocked. Management stays available.", term.AnsiDim},
+	notes = append(notes, seg{"The VMs continue to run during a network block. They can still be inspected and stopped.", term.AnsiDim},
 		seg{"A pause keeps memory and disks. Paused VMs still use RAM. A pause is not a backup.", term.AnsiDim},
-		seg{"Resume keeps separate network blocks in place.", term.AnsiDim})
-	caption := "Workload changes require confirmation."
+		seg{"Resume does not end a network block.", term.AnsiDim})
+	caption := "Each change asks for confirmation."
 	if m.readOnly {
-		caption = "View only. Workload changes are disabled."
+		caption = "Read-only mode. Changes are disabled."
 	}
 	head := []string{m.fit([]seg{{" " + caption, term.AnsiDim}}, w, false, ""), ""}
 	head = append(head, m.table([]tcol{{head: "CONTROL"}, {head: "STATUS"}, {head: "ACTION", drop: 1, last: true}}, rows, m.controlSel, w, room-2)...)

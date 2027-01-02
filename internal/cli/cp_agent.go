@@ -129,7 +129,7 @@ func agentPut(ctx context.Context, a cpArgs, vm string, sources []string, remote
 	return true, copyFailed("to", vm, note.String())
 }
 
-// agentGet copies one file or folder of the VM to dest on this machine.
+// agentGet copies one file or directory of the VM to dest on this machine.
 func agentGet(ctx context.Context, a cpArgs, vm, remote, dest string, room *int64) (handled bool, err error) {
 	conn, err := dialExecInstance(app.DaemonSocket, vm, &proto.ExecRequest{Kind: proto.ExecGet, Path: remote, Recursive: a.recursive}, a.instance)
 	if err != nil {

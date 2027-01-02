@@ -38,7 +38,7 @@ func readProjectFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-// testDir is the package folder, where the tests start.
+// testDir is the package directory, where the tests start.
 var testDir, _ = os.Getwd()
 
 // accessFile is the absolute path of an access example or test variant, for
@@ -75,7 +75,7 @@ func checkJSON(t *testing.T, code int, args ...string) app.ProjectResult {
 	return doc.Project
 }
 
-// A folder of policy files becomes a project that lists the access they
+// A directory of policy files becomes a project that lists the access they
 // give. The check passes only while the policies give exactly that.
 func TestProjectInitAndCheck(t *testing.T) {
 	for _, tc := range []struct {
@@ -237,7 +237,7 @@ func TestProjectCheckPathsAndRecord(t *testing.T) {
 func TestProjectInitRefusesIncompleteOrAmbiguousInput(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Chdir(t.TempDir())
-	if _, errs := projectRun(t, 2, "check"); !strings.Contains(errs, "This folder has no scuro.json") {
+	if _, errs := projectRun(t, 2, "check"); !strings.Contains(errs, "This directory has no scuro.json") {
 		t.Fatal(errs)
 	}
 	projectRun(t, 2, "init")
@@ -541,8 +541,8 @@ func shellSplit(t *testing.T, line string) []string {
 }
 
 // A hint names the project as one shell word that selects it again: a
-// folder with a space or an apostrophe, below the current folder or below
-// HOME, and the current folder itself.
+// directory with a space or an apostrophe, below the current directory or below
+// HOME, and the current directory itself.
 func TestProjectHintPaths(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -579,7 +579,7 @@ func TestProjectHintPaths(t *testing.T) {
 }
 
 // A project path that is not there is reported as given, not as a problem
-// of the project in the folder above it. Only a folder that exists can
+// of the project in the directory above it. Only a directory that exists can
 // lack its scuro.json.
 func TestProjectMissingPath(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())

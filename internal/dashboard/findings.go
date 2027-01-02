@@ -221,9 +221,9 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 	for _, c := range r.Cards {
 		switch c.State {
 		case helperipc.CardQuarantined:
-			add("Error", "GPU", c.Addr, "quarantined", "Quarantined and withheld from VMs. Check the helper journal", screenHost, "GPUs")
+			add("Error", "GPU", c.Addr, "quarantined", "Quarantined: no VM can use it, because its cleanup is not complete. The journal of scuro-helper has the reason", screenHost, "GPUs")
 		case helperipc.CardDirty:
-			add("Warning", "GPU", c.Addr, "dirty", "May retain previous VM memory. The next VM resets it before use", screenHost, "GPUs")
+			add("Warning", "GPU", c.Addr, "dirty", "Can still hold data of the previous VM. Scuro wipes it before the next VM uses it", screenHost, "GPUs")
 		}
 	}
 	for _, v := range r.Vaults {
@@ -231,16 +231,16 @@ func deriveFindings(r *app.ReportData, prev []finding) []finding {
 		case v.Error != "":
 			add("Error", "Vault", v.Name, "unreadable", term.UpperFirst(v.Error), screenAssets, "Vaults")
 		case !vmExists(r.VMs, v.Name) && !app.IsUnread(r.UnreadVMs, v.Name):
-			add("Warning", "Vault", v.Name, "retained", "Retained without a matching VM", screenAssets, "Vaults")
+			add("Warning", "Vault", v.Name, "retained", "Kept, but its VM no longer exists", screenAssets, "Vaults")
 		}
 	}
 	for _, d := range r.Disks {
 		if d.Unreadable {
-			add("Error", "Disk", d.Name, "unreadable", "Disk record unreadable. Size and reuse are unknown. Inspect the helper journal", screenAssets, "Disks")
+			add("Error", "Disk", d.Name, "unreadable", "Disk record unreadable. Size and reuse are unknown. The journal of scuro-helper has the reason", screenAssets, "Disks")
 			continue
 		}
 		if !d.Ephemeral && !vmExists(r.VMs, d.Name) && !app.IsUnread(r.UnreadVMs, d.Name) {
-			add("Warning", "Disk", d.Name, "retained", "Retained without a matching VM", screenAssets, "Disks")
+			add("Warning", "Disk", d.Name, "retained", "Kept, but its VM no longer exists", screenAssets, "Disks")
 		}
 	}
 	for _, c := range r.Builds {
@@ -478,7 +478,7 @@ func (m *dashModel) findingPreview(f finding) []string {
 				what += ", image " + term.Clean(v.Image)
 			}
 			if f.rule == "protection" {
-				what += ". Not in force: " + f.Problem
+				what += ". Not active: " + f.Problem
 			}
 		}
 	case "Image":
@@ -523,7 +523,7 @@ func (m *dashModel) findingPreview(f finding) []string {
 	case "Vault":
 		for _, v := range r.Vaults {
 			if v.Name == f.Key && f.rule == "retained" {
-				what = "Size " + term.HumanBytes(uint64(v.MiB)<<20) + ". A retained vault can hold data worth keeping"
+				what = "Size " + term.HumanBytes(uint64(v.MiB)<<20) + ". A kept vault can contain important data"
 			}
 		}
 	case "Disk":
@@ -549,7 +549,7 @@ func (m *dashModel) findingPreview(f finding) []string {
 				if c.Note != "" {
 					what += ". " + term.Clean(term.UpperFirst(c.Note))
 				} else if c.VM != "" {
-					what += ". Guest-reported identity, not verified by attestation"
+					what += ". The VM reported this build, and attestation did not verify it"
 				}
 			}
 		}

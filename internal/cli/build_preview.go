@@ -286,7 +286,7 @@ func inspectBuildSigning(name, path string) previewSigning {
 		if isDefault {
 			result.EnrollHint = "scuro image key-status -name " + name
 		} else {
-			result.EnrollHint = "Ask the administrator to review this signer's public key"
+			result.EnrollHint = "Review the public key of this signer as root"
 		}
 	}
 	return result

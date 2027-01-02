@@ -54,8 +54,8 @@ func upgradeCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.BoolVar(&o.offline, "offline", false, "Do not ask kernel.org for newer Linux versions")
 	fs.Var((*componentFlag)(&o.only), "only", "Upgrade only this `COMPONENT`: kernel, images, gpu or machines (repeatable)")
 	fs.BoolVar(&o.restart, "restart", false, "Also restart the running VMs that use old versions")
-	fs.StringVar(&o.root, "root", "", "Scuro `FOLDER` that builds the images (default: found from the current folder)")
-	fs.StringVar(&o.backupDir, "backup-dir", "", "Back up each encrypted vault to this `FOLDER` before its upgrade")
+	fs.StringVar(&o.root, "root", "", "Scuro `DIR` that builds the images (default: found from the current directory)")
+	fs.StringVar(&o.backupDir, "backup-dir", "", "Back up each encrypted vault to this `DIR` before its upgrade")
 	fs.StringVar(&o.recipientFile, "recipient-file", "", "Encrypt the backups for the public key in this `FILE`")
 	fs.BoolVar(&o.noBackup, "no-backup", false, "Upgrade encrypted vaults without a backup")
 	fs.BoolVar(&o.yes, "y", false, "Do not ask before the upgrade")
@@ -123,14 +123,14 @@ type upgrader struct {
 	uid      int
 	asks     bool // a person can answer a question
 
-	root  string            // Scuro folder that builds images, or ""
+	root  string            // Scuro directory that builds images, or ""
 	specs map[string]string // image name to its build file in root
 	facts *app.UpgradeFacts
 	plan  upgrade.Plan
 	done  [][2]string // components that this run upgraded
 }
 
-// findRoot looks for the folder that builds images. Without one, images can
+// findRoot looks for the directory that builds images. Without one, images can
 // still come from the Scuro package.
 func (u *upgrader) findRoot() error {
 	root, err := findSourceRoot(u.o.root)

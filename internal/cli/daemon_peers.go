@@ -97,7 +97,7 @@ func startPeers(rt *router.Router, d *daemon.Daemon, call callHelper, dir, sshDi
 				message = err.Error()
 			}
 			if message != "" && message != lastError {
-				log.Warn("peers: trust store unreadable; links revoked", "err", message)
+				log.Warn("peers: cannot read the paired hosts; closed all connections to them", "err", message)
 			}
 			lastError = message
 		}
@@ -135,7 +135,7 @@ func startPeers(rt *router.Router, d *daemon.Daemon, call callHelper, dir, sshDi
 			return nil, errors.New(resp.Error)
 		}
 		if resp.Endorsement == nil {
-			return nil, errors.New("the helper sent no endorsement")
+			return nil, errors.New("the helper did not sign the key of the VM for the other host")
 		}
 		return json.Marshal(resp.Endorsement)
 	}

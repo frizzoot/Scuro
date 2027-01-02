@@ -83,7 +83,7 @@ func lockUsers() (*os.File, error) {
 		return nil, err
 	}
 	if !st.IsDir() || st.Mode().Perm()&0o022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return nil, errors.New("users directory must belong to the administrator and not be writable by others")
+		return nil, errors.New("users directory must belong to root and not be writable by others")
 	}
 	f, err := os.OpenFile(usersFile+".lock", os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
@@ -91,7 +91,7 @@ func lockUsers() (*os.File, error) {
 	}
 	st, err = f.Stat()
 	if err == nil && (!st.Mode().IsRegular() || st.Mode().Perm()&0o022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid())) {
-		err = errors.New("users lock must be an administrator-owned regular file")
+		err = errors.New("users lock must be a regular file that belongs to root")
 	}
 	if err == nil {
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
@@ -202,7 +202,7 @@ func nameWidth(rows [][2]string) int {
 
 func usersChange(verb string, names []string, stdout, stderr io.Writer) int {
 	if usersEuid() != 0 {
-		term.UIErr(stderr, "Changing who may run scuro needs an administrator", "Run: sudo scuro user "+verb+" "+strings.Join(names, " "))
+		term.UIErr(stderr, "Only root can change who may run scuro", "Run: sudo scuro user "+verb+" "+strings.Join(names, " "))
 		return 1
 	}
 	lock, err := lockUsers()
@@ -217,7 +217,7 @@ func usersChange(verb string, names []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if st != nil && (!st.Mode().IsRegular() || st.Mode().Perm()&0o022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid())) {
-		term.UIErr(stderr, "The users file must belong to the administrator and be writable only by the administrator")
+		term.UIErr(stderr, "The users file must belong to root and be writable only by root")
 		return 1
 	}
 	uids, err := readUsers()
@@ -227,7 +227,7 @@ func usersChange(verb string, names []string, stdout, stderr io.Writer) int {
 	}
 	initializing := verb == "init"
 	if initializing {
-		// An existing list is authoritative, even if an administrator removed
+		// An existing list is authoritative, even if root removed
 		// the installing account.
 		if st != nil {
 			return 0

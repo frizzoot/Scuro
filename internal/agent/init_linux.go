@@ -229,7 +229,7 @@ func MountScratch(uid, gid int) error {
 }
 
 // mountScratch mounts a freshly formatted scratch disk. The next start formats
-// it again, so nothing on it has to survive a power cut: it needs no write
+// it again, so nothing on it has to survive a power failure: it needs no write
 // barriers.
 func mountScratch(dev, dir string) error {
 	return syscall.Mount(dev, dir, "ext4", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOATIME, "noinit_itable,barrier=0")

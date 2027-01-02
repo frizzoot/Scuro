@@ -22,7 +22,7 @@ case "${3:-}" in
 esac
 case "$NAME" in [a-z]*) ;; *) cli_error "The volume name $NAME is not valid"; exit 1 ;; esac
 case "$NAME" in *[!a-z0-9-]*|*-) cli_error "The volume name $NAME is not valid"; exit 1 ;; esac
-[ -d "$SRC" ] || { cli_error "Cannot find the folder $SRC"; exit 1; }
+[ -d "$SRC" ] || { cli_error "Cannot find the directory $SRC"; exit 1; }
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$(build_dir "$ROOT")/volumes/$NAME"
@@ -76,7 +76,7 @@ VSIZE=$(cli_size "$(stat -c %s "$RAW")")
 
 if [ "$INSTALL" -eq 0 ]; then
   cli_ok "Built the volume $NAME"
-  cli_rows Size "$VSIZE" "Root Hash" "$ROOTHASH" Folder "$OUT"
+  cli_rows Size "$VSIZE" "Root Hash" "$ROOTHASH" Directory "$OUT"
   exit 0
 fi
 

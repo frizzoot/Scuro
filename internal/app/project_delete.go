@@ -16,7 +16,7 @@ import (
 	"scuro/internal/term"
 )
 
-// MaxListedFiles bounds how many entries of a project folder a deletion
+// MaxListedFiles bounds how many entries of a project directory a deletion
 // review reads.
 const MaxListedFiles = 1000
 
@@ -28,27 +28,27 @@ const shownDeletionRoutes = 5
 
 // ProjectDeletion is what deleting a personal project takes away and what
 // it leaves, read before anything is deleted. Only the project file goes,
-// and the folder when nothing else is in it: any other file stays, policy
+// and the directory when nothing else is in it: any other file stays, policy
 // files included. A project grants nothing: each VM's own saved policy is
 // what the router enforces, so every VM, policy, vault and disk stays, and
 // so does the access the policies give.
 type ProjectDeletion struct {
 	Name, Folder, File string
 	Record             string                // SHA-256 of the project file reviewed
-	Others             []string              // the other entries in the folder: they stay
-	More               bool                  // the folder holds more than Others lists
-	ListProblem        string                // the folder could not be listed
+	Others             []string              // the other entries in the directory: they stay
+	More               bool                  // the directory holds more than Others lists
+	ListProblem        string                // the directory could not be listed
 	Problem            string                // the project file could not be read as a project
 	VMs                []string              // the VM members: they stay
 	PolicyFiles        []string              // the policy files of file members: they stay
 	Allowed            []policy.ProjectRoute // routes the VM members' policies keep open
 	HostExec           []string              // VM members whose policies keep host commands allowed
 	Unknown            bool                  // a member's policy could not be read
-	FolderGone         bool                  // after a deletion: the folder was removed too
+	FolderGone         bool                  // after a deletion: the directory was removed too
 }
 
 // ReviewProjectDeletion makes the review of deleting the project r, read
-// with its checks. The project file and the folder are read now.
+// with its checks. The project file and the directory are read now.
 func ReviewProjectDeletion(r ProjectResult) ProjectDeletion {
 	d := ProjectDeletion{Name: r.Name, Folder: filepath.Dir(r.Path), File: r.Path, Problem: r.Problem}
 	vm := func(name string) bool {
@@ -100,8 +100,8 @@ func readRecord(path string) ([]byte, error) {
 	return projectRead(root, filepath.Base(path))
 }
 
-// otherProjectFiles lists what a project folder holds besides its project
-// file, sorted: a folder in it ends in "/". Nothing in it is deleted.
+// otherProjectFiles lists what a project directory holds besides its project
+// file, sorted: a directory in it ends in "/". Nothing in it is deleted.
 func otherProjectFiles(dir string) ([]string, bool, error) {
 	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
@@ -130,8 +130,8 @@ func otherProjectFiles(dir string) ([]string, bool, error) {
 	return out, more, nil
 }
 
-// PersonalProjectDir is the project file and the folder of the personal
-// project ref. A project folder elsewhere belongs to the user, and a folder
+// PersonalProjectDir is the project file and the directory of the personal
+// project ref. A project directory elsewhere belongs to the user, and a directory
 // without a project file is not a project.
 func PersonalProjectDir(ref string) (string, string, error) {
 	path, err := ResolveProject(ref)
@@ -140,13 +140,13 @@ func PersonalProjectDir(ref string) (string, string, error) {
 	}
 	if filepath.Base(path) != ProjectFile || !IsPersonalProject(path) {
 		return "", "", &HintError{Msg: "cannot delete a project outside the personal projects",
-			Hint: "To stop using a folder as a project, delete its scuro.json file. The policy files stay"}
+			Hint: "To stop using a directory as a project, delete its scuro.json file. The policy files stay"}
 	}
 	dir := filepath.Dir(path)
 	if info, err := os.Lstat(dir); err != nil {
 		return "", "", err
 	} else if !info.IsDir() {
-		return "", "", errors.New("cannot delete the project. Its folder is a symbolic link")
+		return "", "", errors.New("cannot delete the project. Its directory is a symbolic link")
 	}
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		return "", "", fmt.Errorf("cannot delete the project. %s has no project file %s", HomeShort(dir), ProjectFile)
@@ -169,10 +169,10 @@ func (d ProjectDeletion) Base() string {
 }
 
 // DeleteProject deletes the project file of the personal project ref, and
-// its folder when nothing else is in it, and returns the review it deleted
+// its directory when nothing else is in it, and returns the review it deleted
 // by. With base, the review read again under the project's lock must have
 // that Base, the project file byte for byte included. Every other file in
-// the folder stays.
+// the directory stays.
 func DeleteProject(be Backend, ref, base string) (ProjectDeletion, error) {
 	path, dir, err := PersonalProjectDir(ref)
 	if err != nil {
@@ -199,14 +199,14 @@ func DeleteProject(be Backend, ref, base string) (ProjectDeletion, error) {
 	if err := os.Remove(path); err != nil {
 		return d, fmt.Errorf("cannot delete the project: %s", term.ErrText(err))
 	}
-	// Only an empty folder goes: a file that came meanwhile stays.
+	// Only an empty directory goes: a file that came meanwhile stays.
 	d.FolderGone = os.Remove(dir) == nil
 	return d, nil
 }
 
 // Rows are what goes and what stays, one fact in each row.
 func (d ProjectDeletion) Rows() [][2]string {
-	rows := [][2]string{{"Deleted", "The project file " + term.Clean(HomeShort(d.File))}, {"Folder", d.folderText()}}
+	rows := [][2]string{{"Deleted", "The project file " + term.Clean(HomeShort(d.File))}, {"Directory", d.folderText()}}
 	kept := "Every VM, with its saved policy, vault and disk. The project has no VM members"
 	switch {
 	case d.Problem != "":
@@ -218,7 +218,7 @@ func (d ProjectDeletion) Rows() [][2]string {
 	}
 	rows = append(rows, [2]string{"Kept", kept})
 	if len(d.PolicyFiles) > 0 {
-		rows = append(rows, [2]string{"Policy Files", JoinNames(d.PolicyFiles) + ". They stay in the folder: files, not saved VM policies"})
+		rows = append(rows, [2]string{"Policy Files", JoinNames(d.PolicyFiles) + ". They stay in the directory: files, not saved VM policies"})
 	}
 	rows = append(rows, [2]string{"Access", "Unchanged. Deleting a project changes no policy"})
 	for i, r := range d.Allowed {
@@ -241,7 +241,7 @@ func (d ProjectDeletion) Rows() [][2]string {
 	return rows
 }
 
-// folderText says whether the folder goes: only when nothing else is in it.
+// folderText says whether the directory goes: only when nothing else is in it.
 func (d ProjectDeletion) folderText() string {
 	folder := term.Clean(HomeShort(d.Folder))
 	switch {

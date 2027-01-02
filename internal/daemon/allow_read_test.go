@@ -85,7 +85,7 @@ func TestAllowReadChangesBothBoots(t *testing.T) {
 		"live has it":      {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(siteRule), "", 0, 1},
 		"only saved lacks": {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"read_only"}]`), readPolicy(`"egress":[]`), "", 0, 1},
 		"both have it":     {readPolicy(`"egress":[{"host":"*.example.org","ports":[443],"access":"read_only"}]`), "", "may already read", 0, 0},
-		"live has full":    {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"full"}]`), "", "in force already gives full access", 0, 0},
+		"live has full":    {readPolicy(`"egress":[{"host":"files.example.org","ports":[443],"access":"full"}]`), "", "active policy already gives full access", 0, 0},
 		"saved has full":   {readPolicy(siteRule), readPolicy(`"egress":[{"host":"*","ports":[443],"access":"full"}]`), "next start already gives full access", 0, 0},
 		// This VM checks a key itself, so its secret has no hosts.
 		"checks a key":           {readPolicy(keyCheck + siteRule), "", "", 1, 1},

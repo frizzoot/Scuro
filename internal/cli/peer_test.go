@@ -12,12 +12,12 @@ import (
 	"scuro/internal/peer"
 )
 
-func TestPeerStoreCommandRequiresAdministrator(t *testing.T) {
+func TestPeerStoreCommandRequiresRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("administrator process")
+		t.Skip("runs as root")
 	}
 	var out, errb bytes.Buffer
-	if rc := peerStoreCmd([]string{"add", t.TempDir(), "lab", "", strings.Repeat("ab", 32)}, &out, &errb); rc == 0 || !strings.Contains(errb.String(), "administrator") {
+	if rc := peerStoreCmd([]string{"add", t.TempDir(), "lab", "", strings.Repeat("ab", 32)}, &out, &errb); rc == 0 || !strings.Contains(errb.String(), "Only root") {
 		t.Fatalf("unprivileged store update: %d %s", rc, errb.String())
 	}
 }

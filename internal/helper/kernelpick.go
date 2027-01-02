@@ -25,7 +25,7 @@ func (s *Server) pickKernel(img *Image, p *policy.Policy, recordedSHA string) er
 	}
 	if recordedSHA != "" {
 		if s.cfg.RetainedKernel == nil {
-			return errors.New("helper: boot.kernel needs the retained kernel store")
+			return errors.New("helper: boot.kernel needs the kernel store")
 		}
 		path, err := s.cfg.RetainedKernel(kind, recordedSHA)
 		if err != nil {

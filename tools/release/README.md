@@ -111,7 +111,7 @@ Every item passes on the release revision, or the candidate is not built.
    from the tag, download its assets, verify them, publish, and verify the download
    again while signed out.
 7. On `main`, add the kernel and the image of the release to `published.txt`. Take the numbers and the
-   SHA-256 of each `manifest.json` from the published archive, not from the build folder. Put the next
+   SHA-256 of each `manifest.json` from the published archive, not from the build directory. Put the next
    version with `-dev` in `VERSION`, such as `v0.1.0-alpha.3-dev`, and add its heading with
    "(in development)" to `CHANGELOG.md`.
 
@@ -149,7 +149,7 @@ For example:
 Keep `result.json` with the release records. Record for each tested host the
 distribution, the package digest, `scuro version` and `scuro kernel ls`.
 `tools/check/hardware-check.sh` writes the host, kernel, Scuro version, kernel ls and the
-pass counts to `report.txt` in its work folder. Keep that file with the records.
+pass counts to `report.txt` in its work directory. Keep that file with the records.
 
 ## Build the release archive
 
@@ -240,7 +240,7 @@ a cross-build needs `qemu-user-static` (`qemu-user-binfmt` on newer versions) an
 For an uncompressed cross-build, keep using `-kernel KERNEL -compress none` and leave the
 signing host's kernel selection alone.
 
-1. Build the kernel. `KERNEL` and `CONFIG` below are then `arch/arm64/boot/Image.gz` and `.config` in the folder that
+1. Build the kernel. `KERNEL` and `CONFIG` below are then `arch/arm64/boot/Image.gz` and `.config` in the directory that
    `~/scuro-kernel/out/latest-cpu-arm64` names:
 
    ```sh

@@ -40,7 +40,7 @@ func TestReportSchemaAndMixedBuilds(t *testing.T) {
 	if doc.Builds[1].Status != "different" || doc.Builds[2].Status != "matching" {
 		t.Fatalf("mixed installation not detected: %+v", doc.Builds)
 	}
-	if !strings.Contains(doc.Builds[1].Note, "Plan maintenance") {
+	if !strings.Contains(doc.Builds[1].Note, "when no VM is running") {
 		t.Fatal("unsafe restart guidance")
 	}
 	if strings.Contains(out.String(), "path.key") {
@@ -74,7 +74,7 @@ func TestGuestBuildIsReportedNotAttested(t *testing.T) {
 	d := reportTestDeps()
 	d.Installed = func(string) (buildinfo.Identity, error) { return reportIdentity("a", "a"), nil }
 	app.ReadBuilds(r, d)
-	if r.Builds[4].Status != "reported" || !strings.Contains(r.Builds[4].Note, "Not verified by attestation") || !strings.Contains(r.Builds[4].Note, "Differs from") {
+	if r.Builds[4].Status != "reported" || !strings.Contains(r.Builds[4].Note, "Attestation did not verify it") || !strings.Contains(r.Builds[4].Note, "Differs from") {
 		t.Fatalf("guest guarantee overstated: %+v", r.Builds[4])
 	}
 	for i, want := range []string{"stopped", "paused", "not_applicable"} {

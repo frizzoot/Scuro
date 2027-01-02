@@ -23,7 +23,7 @@ a VM, and `auto` and `scuro gpu take` choose it without its address.
 ## Before you assign a GPU
 
 - **The host loses the card while a VM has it.** On a machine with one GPU, that means the local desktop stops and the
-  screen goes dark. Connect to the host over SSH and verify that you can administer it remotely before assigning its display GPU.
+  screen goes dark. Before you assign the GPU of the display, connect to the host over SSH and check that `sudo` works there.
 - You need an IOMMU (VT-d or AMD-Vi) turned on, and the card in its own IOMMU group (`scuro doctor` checks).
 - You need a [supported GPU](#supported-gpus) on a Linux host. WSL2 can run only CPU VMs.
 - Passing several cards to one VM is supported, but without the memory wipe (see [memory wipe](#memory-wipe)).
@@ -67,7 +67,7 @@ NVIDIA **driver volume**, so it needs no GPU image of its own. Images with the d
    With `-keep-kernel`, GPU setup skips the kernel build. It still needs `make`, `cc`, `strip`,
    `modinfo`, `curl`, `gpg`, `gpgv`, `dpkg-deb`, `sha256sum`, `flock`, `mkfs.erofs`, `veritysetup` and `sudo`.
 
-   Run GPU setup as your normal user. It checks the tools and keys before compiling. On a fresh package install it can create a local image key and ask for sudo to trust its public half for NVIDIA driver volumes:
+   Run GPU setup as your normal user. It checks the tools and keys before it compiles. If there is no local image key, it can create one. It then asks for `sudo` to trust its public key for NVIDIA driver volumes:
 
    ```sh
    scuro gpu setup
@@ -81,7 +81,7 @@ NVIDIA **driver volume**, so it needs no GPU image of its own. Images with the d
    open kernel modules for that kernel and signs them with the kernel build's key, builds and installs the signed
    driver volume that carries them, selects the kernel, and writes `~/.config/scuro/policies/debian-gpu.json`. The
    kernel is selected after its driver is installed, so GPU VMs can start during the setup. It needs no source
-   folder: a package or the installer keeps the build scripts in `/usr/libexec/scuro` or `/usr/local/libexec/scuro`,
+   directory: a package or the installer keeps the build scripts in `/usr/libexec/scuro` or `/usr/local/libexec/scuro`,
    and their work goes to `~/.cache/scuro`.
 
    `scuro gpu setup -h` shows the default NVIDIA driver version; `-driver VERSION` picks another. The modules are
@@ -91,14 +91,14 @@ NVIDIA **driver volume**, so it needs no GPU image of its own. Images with the d
    local build. `-keep-kernel` reuses them without that check, and `-rebuild-kernel` always builds.
 
    Scuro keeps downloaded NVIDIA packages by checksum for 30 days after their last use.
-   If selection fails after a successful build, verify and install the signed bundle before retrying.
+   If the kernel is built but not selected, install the signed bundle with `scuro kernel install` before you try again.
    The module build uses Ubuntu's `/usr/src/nvidia-VERSION` source if installed. Otherwise,
    for the default version it downloads the exact commit from NVIDIA's verified release tag.
    [Kernel and module pairing](kernel.md#nvidia-kernel-and-module-pairing)
 
 3. Check the `debian-gpu` policy. It names the `debian` image (`image.name`), so the VM boots that image. An
    existing `debian-gpu.json` is kept, and setup warns when it names no image: add `"name": "debian"` to its
-   `"image"` section, or add `-image debian` to the `create` command below. Its `"card": "auto"` assigns the card and its functions in the same IOMMU group. Scuro rejects the group if it contains a device from another PCI slot, except for bridges. On a host with several supported cards, hand over the card you want, or put its address from `scuro gpu ls` in `gpu.card`. Use `gpu.devices` if you intend to give the VM every non-bridge device in a shared group.
+   `"image"` section, or add `-image debian` to the `create` command below. Its `"card": "auto"` assigns the card and its functions in the same IOMMU group. Scuro rejects the group if it contains a device from another PCI slot, except for bridges. On a host with several supported cards, give the card you want to Scuro with `scuro gpu take ADDRESS`, or put its address from `scuro gpu ls` in `gpu.card`. Use `gpu.devices` if you intend to give the VM every non-bridge device in a shared group.
 
 ## Run the Debian machine with the GPU
 
@@ -112,8 +112,9 @@ scuro gpu give                        # gives the card back and restarts the des
 
 The next time, start the same VM with `scuro start debian-gpu`.
 
-`nvidia-smi` lists your card. The root helper resets the card when the VM stops, and it can be used again straight away.
-`scuro gpu ls` says whether each card is free, held by a VM, holding data that has not been wiped, or quarantined.
+`nvidia-smi` lists your card. The root helper resets the card when the VM stops, and you can use it again immediately.
+`scuro gpu ls` shows if a card is free, in use by a VM, or can still have data of a VM. After a failed cleanup, the card
+is locked (`quarantined`).
 
 `take` refuses while a desktop session or a CUDA process uses the card and names the process. `give` refuses while a VM
 has the card. `scuro gpu take` and `give` ask for your password. `sh packaging/gpu-passwordless.sh on` lets you skip
@@ -123,11 +124,10 @@ that. Processes that run as your user can then stop the desktop and assign the G
 
 If a monitor is plugged into the card, `scuro gpu take` says so and asks before turning it off. It also starts a
 60-second recovery timer: unless you run `scuro gpu keep` (from SSH or another machine, since the monitor is dark), the
-card goes back to the host and the desktop returns. Waiting is always a way back.
+card goes back to the host and the desktop returns. If you cannot log in to the host, wait for one minute.
 
-Scripts and agents use `scuro gpu take -y`, which answers the question and skips the timer. Without `-y`, a take of a
-card with a monitor is refused when no one is there to answer. `scuro gpu ls` lists the monitors it found, and
-`scuro report -json` carries them as `displays`.
+In a script, use `scuro gpu take -y`. It does not ask and does not start the timer. Without `-y`, a script cannot take a
+card with a monitor. `scuro gpu ls` lists the monitors it found, and `scuro report -json` has them in `displays`.
 
 Monitors are detected from the kernel's connector status, so a driver that reports none (for example NVIDIA without
 modesetting) is not detected. The check does not protect a monitor on a card already on vfio-pci.
@@ -135,23 +135,24 @@ modesetting) is not detected. The check does not protect a monitor on a card alr
 ### If the desktop uses another card
 
 On many laptops and desktops the monitor is on the graphics of the processor, and the NVIDIA card has none. `take`
-still stops the desktop, because the desktop keeps the NVIDIA driver in use. It says so and asks first, or needs `-y`
-when no one is there to answer. No recovery timer starts, because the monitor stays on. `scuro gpu give` starts the
+still stops the desktop, because the desktop keeps the NVIDIA driver in use. It tells you this and asks first. In a
+script, it needs `-y`. No recovery timer starts, because the monitor stays on. `scuro gpu give` starts the
 desktop again.
 
 ### More than one card
 
-With one supported card that the host drives, `take` uses it. With several it lists them and you name one:
+If the host uses one supported card, `take` chooses it. If the host uses more than one, `take` lists them. Then give the
+address of one card:
 
 ```
 scuro gpu take 0000:02:00.0       # addresses are in: scuro gpu ls
 scuro gpu give 0000:02:00.0       # give back one card (plain `give` returns all that were taken)
 ```
 
-When another card uses the same host driver (two NVIDIA cards, say), `take` moves only the chosen card to vfio-pci and
+When another card uses the same host driver (for example two NVIDIA cards), `take` moves only the chosen card to vfio-pci and
 leaves the other with its driver. It stops the desktop only if the chosen card has a monitor, and it refuses if a
-process has the card's device files open. A card handed over this way stays ready for VMs when a VM ends, until
-`give`. For several VMs with one card each, put each card's address in that VM's policy (`gpu.card`), take every card, then
+process has the card's device files open. This card stays ready for VMs when a VM ends, until you run
+`scuro gpu give`. For several VMs with one card each, put each card's address in that VM's policy (`gpu.card`), take every card, then
 start the VMs.
 
 To have a card ready for VMs at every boot:
@@ -162,14 +163,14 @@ sudo scuro gpu unreserve 0000:02:00.0     # the host uses it again after its nex
 ```
 
 A reserved card moves to vfio-pci before the desktop starts, so its monitors stay dark. Reserving the only card removes
-the local display, and the command asks first when a monitor is attached. If a card is still with the host after a
-boot, the log says why: `journalctl -u 'scuro-gpu-reserve@*'`.
+the local display, and the command asks first when a monitor is attached. If the host still uses the card after a
+start, read the reason in the log: `journalctl -u 'scuro-gpu-reserve@*'`.
 
-Hardware validation covers single-card configurations.
+The hardware tests use one card. Several cards in one host are not tested.
 
 ## How the driver volume works
 
-The policy picks the GPU kernel and the driver volume, and the guest loads the driver from the volume:
+The policy selects the GPU kernel and the driver volume, and the guest loads the driver from the volume:
 
 - `"boot": {"kernel": "gpu"}` starts the image on the host's selected signed GPU kernel (`scuro kernel ls`)
   instead of the kernel it was built with.
@@ -202,7 +203,7 @@ GPU setup never replaces an installed driver volume, because an encrypted vault 
 version of Scuro adds newer files, such as the wipe tool, the volume gets the next revision and a name of its own, and `scuro upgrade` lists the driver as out of date.
 A build of an installed revision can have different files, for example after an update of the compiler. Setup then keeps the installed volume and says so.
 Keep the previous driver volumes while a machine or backup uses them. `scuro vault upgrade NAME` lets a machine with an
-encrypted vault use the new pair. Until the new key is committed, `scuro start -recover NAME` can start the previous pair.
+encrypted vault use the new kernel and driver. As long as the vault still has its previous key, `scuro start -recover NAME` can start the previous pair.
 
 The memory wipe runs before anything of the machine's own system starts, and again when the machine stops.
 
@@ -223,11 +224,11 @@ For a native GPU workload, write a spec with `"kernel": "gpu"` and `"nvidia": "V
 Large files such as models belong in signed read-only volumes (`images/build-volume.sh`). A policy attaches them with
 `volumes`. The guest checks every block as it reads, and cannot write to the volume or run programs from it
 ([storage](storage.md#read-only-volumes)). For example, `sh images/build-volume.sh my-model DIR` makes a signed volume
-of a model folder, and `"volumes": [{"name": "my-model", "mount": "/models"}]` in a policy mounts it.
+of a model directory, and `"volumes": [{"name": "my-model", "mount": "/models"}]` in a policy mounts it.
 
 A VM can also be a long-running service that the host and other VMs reach, such as a model server (for example
 llama.cpp's `llama-server`) in a copy of the Debian GPU machine. Copy `~/.config/scuro/policies/debian-gpu.json` to
-`model-server.json` in the same folder, set its `name` to `model-server`, and add the server's port to its `listen`
+`model-server.json` in the same directory, set its `name` to `model-server`, and add the server's port to its `listen`
 rule, naming `host` and any VM that may call it. The copy keeps `"image": {"name": "debian", ...}`, so it boots the Debian image:
 
 ```json
@@ -252,7 +253,7 @@ curl http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/jso
 
 `scuro forward` listens on loopback only, runs as you rather than as the daemon, and works only if the VM's `listen`
 rule names `host`. Each run makes a new key, readable only by your user and deleted when the forward stops. Without the
-key, requests get 401, and requests must use a local `Host` name, which stops web pages reaching it by DNS rebinding.
+key, requests get 401. Requests must also use a local `Host` name, so a web page cannot use the port (DNS rebinding).
 For VM-to-VM connections, the caller's `routes` and the server's `listen` rules must both
 allow the connection. The host forward's bearer key does not apply to these routes.
 
@@ -263,30 +264,33 @@ To keep background forwards active after logout, run `loginctl enable-linger` on
 
 ## Memory wipe
 
-GPU memory can retain data between assignments. On supported NVIDIA
+GPU memory can keep the data of a VM after the VM stops. On supported NVIDIA
 configurations, the guest agent wipes the card before the workload runs and
 attempts a second wipe after the workload exits. If the startup wipe fails,
 the VM stops before running the workload.
 
-The wipe tool allocates available GPU memory, writes zeros and reads samples
-back. The root helper treats every assignment as potentially dirty, including
-after a clean shutdown or the first launch after an upgrade. A guest console
-message is diagnostic only. Device resets and the wipe need qualification
-on the hardware and driver in use.
+The wipe tool writes zeros to all GPU memory that it can get, and reads samples
+back. After each VM, the root helper records that the card can still have data,
+also after a clean shutdown. It does not rely on a message from the guest. Test
+the reset and the wipe with your card and driver before you rely on them.
 
-If the root helper cannot finish cleanup, it keeps the VM's UID guard under
-`/var/lib/scuro/vm-uid-guards` and logs the VM, UID and affected devices.
-A failed GPU release also quarantines the card. These guards survive helper
-restarts. With Scuro stopped, inspect the journal, confirm the old processes
-are gone, check that the indicated VM's files are back under root ownership,
-and have the administrator reset any quarantined devices. Remove only the
-guard for the repaired UID, then start Scuro again.
+Each VM has its own UID on the host. If the root helper cannot finish the
+cleanup after a VM, it does not use this UID for another VM. It keeps a file for
+the UID in `/var/lib/scuro/vm-uid-guards`, and writes the VM, the UID and the
+devices to its journal. If the GPU was not released, the card stays locked
+(`quarantined`). A restart of the root helper does not change this. To repair it:
+
+1. Stop Scuro, and read `sudo journalctl -u scuro-helper`.
+2. Make sure that the old processes are gone, and that the files of this VM belong
+   to root again.
+3. Reset the locked devices. A reboot of the host also resets them.
+4. Delete only the file of this UID, then start Scuro again.
 
 | Where | Setting | Effect |
 |---|---|---|
 | Policy | `gpu.vram_wipe` left out | Wipe (default) |
 | Policy | `gpu.vram_wipe: "required"` | Wipe even if the host turned it off |
-| Policy | `gpu.vram_wipe: "off_insecure"` | This VM skips both wipes. A subsequent wipe-enabled guest runs its startup wipe |
+| Policy | `gpu.vram_wipe: "off_insecure"` | This VM skips both wipes. The next VM with the wipe on wipes the memory when it starts |
 | Helper | `-insecure-no-vram-wipe` | No wipe for any VM that does not say `required` |
 
 The root helper logs a warning each time a VM starts with the wipe off.
@@ -299,17 +303,17 @@ Limits:
 - Memory the driver keeps for itself (firmware and page tables, usually well under 5%) cannot be allocated, so it is not
   zeroed. The wipe cannot verify the contents of that memory.
 - A killed VM leaves its data in the card until the next GPU VM's first wipe. In between, the card is with the host.
-- This does not protect against a malicious host. That is the job of the confidential tier, which is not built yet.
+- This does not protect against a malicious host. That needs confidential-computing hardware, which Scuro does not use yet.
 
 ## When something goes wrong
 
 | What you see | Meaning | What to do |
 |---|---|---|
-| `a desktop session is running` | `take` will not pull the card from a live desktop | Stop it (`sudo systemctl stop display-manager`) and try again |
+| `a desktop session is running` | `take` does not take the card while a desktop session runs | Stop it (`sudo systemctl stop display-manager`) and try again |
 | `could not unload nvidia_uvm` | A process still has `/dev/nvidia*` open | Run `sudo fuser -v /dev/nvidia*` to identify the process. Stop that process. |
 | `in use by the host nvidia driver` | `scuro start` before `scuro gpu take` | Run `scuro gpu take` |
-| `in use by NAME` after the VM stopped | The root helper could not finish release and kept the card quarantined | Read `sudo journalctl -u scuro-helper -n 40 --no-pager` and follow the [cleanup recovery](#memory-wipe) procedure |
-| Empty console, VM keeps running | The guest is stuck before the kernel | Check the root helper journal with `sudo journalctl -u scuro-helper -n 40 --no-pager` |
+| `in use by NAME` after the VM stopped | The root helper could not release the card and keeps it locked | Read `sudo journalctl -u scuro-helper -n 40 --no-pager` and follow the [cleanup recovery](#memory-wipe) procedure |
+| Empty console, VM keeps running | The kernel of the guest did not start | Read the journal of `scuro-helper`: `sudo journalctl -u scuro-helper -n 40 --no-pager` |
 | `Failed to initialize NVML` | The driver in the guest could not open the card | Read the full `scuro logs` output |
 | `is not supported` or `no supported GPU` | The card is not an NVIDIA GPU of the Turing generation or newer | Use CPU VMs, or a host with a [supported GPU](#supported-gpus) |
 | `no installed nvidia driver volume fits` or `was built for another kernel` | No driver volume matches the card and the selected GPU kernel | Run `scuro gpu setup` |

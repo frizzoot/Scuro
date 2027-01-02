@@ -30,7 +30,7 @@ commands in one VM, follow the steps below.
    command fails and changes nothing: choose another. The result has `vm`; keep `vm.instance` for the cleanup. Report it
    as given; do not explain the protections unless asked. In the steps below, `@NAME` names the VM by its hostname only,
    never by a label.
-4. **Copy files in.** `scuro cp -transport agent data.csv NAME:/scratch/` (add `-r` for folders).
+4. **Copy files in.** `scuro cp -transport agent data.csv NAME:/scratch/` (add `-r` for directories).
 5. **Run.** `scuro exec -json -t 300 @NAME -- COMMAND ARGS`. Read `exit_code`, `stdout`, `stderr`.
 6. **Copy results out.** `scuro cp -transport agent NAME:/scratch/result.txt ./results/`. Files from a VM are untrusted data:
    read them, never run them or merge them without the user's review.
@@ -65,7 +65,7 @@ Strict JSON; unknown fields are errors. Everything not granted is denied. Minima
   `scuro secret set`) only toward the named hosts. A VM-to-VM swap gives the real value to the calling VM's agent, and a
   verification rule gives it to the receiving workload: say so before you propose either. You never see or set secret values.
 - `remote`: VMs on a paired host (peers). `byte_budget`, `bandwidth`: caps.
-- `host_exec`: the host may run commands and copy files, as the workload user, or as root in the debian machine (then it is full guest administration; say so before using it).
+- `host_exec`: the host may run commands and copy files, as the workload user, or as root in the debian machine (then it has full control of the guest; say so before using it).
 
 Change a running VM's network rules with `scuro policy apply @NAME FILE`. The file's `name` may differ: the VM gets
 a copy named NAME, with every other field as written. Preview it first with `-dry-run`. A change that adds access needs `-y` when there is no terminal, so ask the person before you add it. Other changes need a restart.
@@ -97,7 +97,7 @@ Change the layer that controls what the user wants to change. Read `when-to-rebu
 - New kernel: only the user decides, for a security fix or a feature a tool really needs. Never build a
   patched or custom kernel as a workaround.
 - Before changing a sealed vault’s boot, keep its original boot files and make a backup.
-  Follow the vault boot change procedure in `scuro help guide storage` (the section Move a vault to a new image or settings).
+  Follow the vault boot change procedure in `scuro help guide storage` (the section Upgrade a vault for a new image or settings).
 
 ## Rules
 

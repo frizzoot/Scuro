@@ -7,8 +7,8 @@ With compatible policies, the guest agents also encrypt VM-to-VM streams end to 
 Scuro requires TLS 1.3 and the `X25519MLKEM768` key exchange on authenticated
 Scuro links. The group combines X25519 with the post-quantum ML-KEM-768
 algorithm. Scuro uses ML-DSA-65 signatures to authenticate the handshakes.
-The key exchange protects session keys. Authentication proves which endpoints
-hold the expected identities.
+The key exchange protects the session keys. The signatures prove the identity
+of both ends.
 
 Use images with the current guest agent. If an update changes a host's
 peer identity, pair it again. Keep compatible boot files for sealed vaults
@@ -18,11 +18,11 @@ See [When to rebuild](when-to-rebuild.md).
 
 ## The secure channel
 
-When the secure channel is enabled, the guest agent and policy router use TLS 1.3 with pinned ML-DSA-65 keys. The channel covers outbound connections, `scuro forward`, `scuro ssh`, and `scuro cp`. It also carries the guest side of VM-to-VM routes (`NAME.scuro`).
+When the secure channel is enabled, the guest agent and policy router use TLS 1.3 with ML-DSA-65 keys that both sides know. The channel covers outbound connections, `scuro forward`, `scuro ssh`, and `scuro cp`. It also carries the guest side of VM-to-VM routes (`NAME.scuro`).
 
 **Why it is needed.** vsock tells the host which *VM* is on the far end, but not which *process* on the host. Without
-the channel, any local user could reach any port inside a guest, skipping the policy router and its policy, or pose as the
-router while it was not running and read or change a guest's traffic.
+the channel, any local user could reach any port inside a guest, skipping the policy router and its policy, or act as
+the router while it does not run, and read or change the traffic of a guest.
 
 **How it works.**
 
@@ -30,16 +30,16 @@ router while it was not running and read or change a guest's traffic.
    The daemon only ever holds the public half.
 2. The root helper puts the policy router's public key on each guest's kernel command line. Only root on the host can set that, and
    the guest reads it before anything else runs.
-3. The guest agent creates its key in memory and enrolls with the policy router. The router pins the first key
-   the VM presents and refuses a different one. An unprivileged native workload runs as another user and cannot
+3. The guest agent creates its key in memory and enrolls with the policy router. The router saves the first key
+   that the VM presents and refuses a different one. An unprivileged native workload runs as another user and cannot
    read the key. Root inside a Debian machine or an imported Linux guest can access the guest agent's memory and use
    the existing key. The host still enforces the VM's policy.
 4. Every stream after that is mutual TLS: the guest agent checks the policy router's key, and the policy router checks the guest agent's key for
    that VM. Routing decisions are still made by the policy router, from the policy.
 
 The root helper signs only the exact input of a TLS 1.3 handshake and refuses anything else, so it cannot be asked to sign
-data or certificates. If the root helper cannot be reached when the daemon starts, the daemon does not start. If it goes away
-later, new handshakes fail and no VM gets service. Because the key outlives the daemon, a restarted daemon can reconnect
+data or certificates. If the root helper cannot be reached when the daemon starts, the daemon does not start. If it stops
+later, new handshakes fail and no VM can connect. The key stays in the root helper, so a restarted daemon can reconnect
 to running VMs ([running VMs](running-vms.md#if-the-daemon-restarts)).
 
 A compromised daemon can still ask for signatures while it runs, so it can act as the policy router for that time. It cannot
@@ -91,7 +91,7 @@ forwards is ciphertext. `scuro ps -v` shows it as `E2E` on the line under each r
 3. The guest agent loads the identity and keeps its key in locked memory. An unprivileged native workload
    cannot read it. Root in Debian or an imported Linux guest can access it. If end-to-end encryption is on
    and the disk is missing or invalid, the native workload does not start.
-4. Every VM-to-VM stream opens a TLS 1.3 session from agent to agent, inside the stream the policy router splices. The caller
+4. Every VM-to-VM stream opens a TLS 1.3 session from agent to agent, inside the stream that the policy router forwards. The caller
    checks that the other end holds a certificate for the name it asked for, and the callee checks that the caller's
    certificate names the VM the policy router says the stream is from.
 
@@ -106,17 +106,17 @@ and a second layer on the secure channel when the policy enables it.
 
 - **Metadata.** The policy router still sees which VMs talk, on which port, when and how much. It has to, to apply policy.
 - **Host root.** Root can read guest memory. Only confidential-computing hardware (AMD SEV-SNP, Intel TDX) protects
-  against a dishonest host, and Scuro does not support it yet.
+  against a host that you cannot trust, and Scuro does not support it yet.
 - **Who can be started.** Whoever controls the daemon can stop a VM and start another with the same name. That VM still
-  has to boot a signed image, and its peers see a genuine certificate for that name.
+  has to boot a signed image, and other VMs accept its certificate for that name.
 - **Credential swap.** The policy router cannot swap a credential inside these streams, so the calling VM's own agent does it
   before encryption ([secrets](secrets.md)).
 - **`scuro forward`, `ssh` and `cp`.** These end on the host, so they use the secure channel only.
 
 ### Between paired hosts
 
-A VM can call a VM on a [paired host](peers.md). The session is the same, and each host's helper vouches for the other
-host's VM, so neither router reads the stream. Certificates identify names and keys, not boot measurements or which
+A VM can call a VM on a [paired host](peers.md). The session is the same. The root helper of each host
+signs the keys of its VMs, so neither router can read the stream. Certificates identify names and keys, not boot measurements or which
 run of a VM it is. Both VMs need end-to-end on, or both `off_insecure`.
 
 ### Turning it off

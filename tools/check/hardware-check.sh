@@ -645,7 +645,7 @@ t_gpu_name() {
 }
 t_gpu_take() { scuro gpu take -y "$CARD"; }
 t_gpu_policy() {
-  # scuro gpu setup writes the policy to the user's folder. The copy names
+  # scuro gpu setup writes the policy to the user's directory. The copy names
   # the card this run takes, so the VM cannot get another one.
   src=${XDG_CONFIG_HOME:-$HOME/.config}/scuro/policies/debian-gpu.json
   [ -f "$src" ] || src=/etc/scuro/policies/debian-gpu.json

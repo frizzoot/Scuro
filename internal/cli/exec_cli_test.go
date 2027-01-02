@@ -315,7 +315,7 @@ func TestCopyThroughAgentBothWays(t *testing.T) {
 	fakeAgentDaemon(t, true)
 	local := t.TempDir()
 	os.WriteFile(filepath.Join(local, "in.txt"), []byte("payload"), 0o644)
-	remote := filepath.Join(t.TempDir(), "vm") + "/" // the "VM" is a folder here
+	remote := filepath.Join(t.TempDir(), "vm") + "/" // the "VM" is a directory here
 
 	a, vm, err := parseCp([]string{filepath.Join(local, "in.txt"), "box:" + remote}, io.Discard)
 	if err != nil {

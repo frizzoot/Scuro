@@ -85,7 +85,7 @@ func (i Identity) Validate() error {
 func ParseStamp(id string, i Identity) (Identity, error) {
 	p := strings.Split(id, ":")
 	if len(p) != 5 || p[0] != "scuro.v1" {
-		return Identity{}, errors.New("Scuro build provenance unavailable. Use make build")
+		return Identity{}, errors.New("this build of Scuro does not name its source. Use make build")
 	}
 	i.Version, i.Revision, i.SourceState, i.Agent = p[1], p[2], p[3], p[4]
 	if i.Agent == Unknown {
@@ -105,7 +105,7 @@ func HashExecutable(f *os.File) (string, error) {
 		return "", err
 	}
 	if !st.Mode().IsRegular() || st.Size() < 1 || st.Size() > maxBinary || st.Mode().Perm()&0111 == 0 {
-		return "", errors.New("not a bounded regular executable")
+		return "", errors.New("not a regular file, or too large")
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err

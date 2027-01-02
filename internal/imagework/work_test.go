@@ -100,7 +100,7 @@ func TestCommittingAndForeignWorkAreKept(t *testing.T) {
 	foreign := createWork(t, base, stageRecord("other"))
 	foreign.Close()
 	rows, err := Recover(base, Stage, "fixture", false, nil)
-	if err != nil || len(rows) != 1 || rows[0].State != "retained" || !strings.Contains(rows[0].Reason, "may have committed") {
+	if err != nil || len(rows) != 1 || rows[0].State != "retained" || !strings.Contains(rows[0].Reason, "has possibly installed") {
 		t.Fatalf("%+v %v", rows, err)
 	}
 	if _, err := os.Stat(foreign.Path); err != nil {
@@ -271,7 +271,7 @@ func TestForeignKernelPinIsKeptBeforeCgroupLookup(t *testing.T) {
 	}
 	d.Close()
 	rows, err := Recover(base, Pin, "fixture", false, func(Record) string { t.Fatal("foreign process references queried locally"); return "" })
-	if err != nil || len(rows) != 1 || rows[0].State != "retained" || !strings.Contains(rows[0].Reason, "another kernel") {
+	if err != nil || len(rows) != 1 || rows[0].State != "retained" || !strings.Contains(rows[0].Reason, "before the last reboot") {
 		t.Fatal(rows, err)
 	}
 	if _, err := os.Stat(d.Path); err != nil {

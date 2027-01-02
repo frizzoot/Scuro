@@ -267,7 +267,7 @@ func TestRemoveVMLeavesProjects(t *testing.T) {
 
 // Deleting a project shows what goes, only the project file, and what
 // stays: every VM with its saved policy, the access the policies give, and
-// any other file in the folder. It deletes only a personal project, and
+// any other file in the directory. It deletes only a personal project, and
 // only by a review that is still true, the project file byte for byte.
 func TestProjectDelete(t *testing.T) {
 	d := projectDaemon(t)
@@ -282,7 +282,7 @@ func TestProjectDelete(t *testing.T) {
 
 	out, _ := projectRun(t, 0, "delete", "-dry-run", "app")
 	for _, want := range []string{"Deletion of the project app", "Deleted        The project file ~/.config/scuro/projects/app/scuro.json",
-		"Folder         ~/.config/scuro/projects/app. Kept, with 1 other file: notes.txt",
+		"Directory      ~/.config/scuro/projects/app. Kept, with 1 other file: notes.txt",
 		"Kept           The VMs api, db, web, with their saved policies, vaults and disks", "Access         Unchanged. Deleting a project changes no policy",
 		"Still Allowed  web to api on port 8080", "Nothing was deleted"} {
 		if !strings.Contains(out, want) {
@@ -300,7 +300,7 @@ func TestProjectDelete(t *testing.T) {
 	}
 
 	// A review that is no longer true deletes nothing: a project file
-	// changed in place, or another file in the folder.
+	// changed in place, or another file in the directory.
 	record := filepath.Join(appDir, app.ProjectFile)
 	for _, change := range []func(){
 		func() { writeProjectFile(t, record, readProjectFile(t, record)+"\n") },
@@ -320,7 +320,7 @@ func TestProjectDelete(t *testing.T) {
 	}
 
 	out, _ = projectRun(t, 0, "delete", "-y", "app")
-	if !strings.Contains(out, "OK: Deleted the project app") || !strings.Contains(out, "Folder  Kept, with the other files") || !strings.Contains(out, "No VM or policy was changed") {
+	if !strings.Contains(out, "OK: Deleted the project app") || !strings.Contains(out, "Directory  Kept, with the other files") || !strings.Contains(out, "No VM or policy was changed") {
 		t.Fatal(out)
 	}
 	if _, err := os.Stat(record); !os.IsNotExist(err) {
@@ -348,14 +348,14 @@ func TestProjectDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// An empty project goes with its folder.
+	// An empty project goes with its directory.
 	projectRun(t, 0, "create", "empty")
 	out, _ = projectRun(t, 0, "delete", "-y", "empty")
-	if !strings.Contains(out, "Folder  Deleted") {
+	if !strings.Contains(out, "Directory  Deleted") {
 		t.Fatal(out)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "empty")); !os.IsNotExist(err) {
-		t.Fatal("the empty folder is still there:", err)
+		t.Fatal("the empty directory is still there:", err)
 	}
 
 	// A project file that cannot be read is deleted all the same.
@@ -370,7 +370,7 @@ func TestProjectDelete(t *testing.T) {
 	}
 	projectRun(t, 0, "delete", "-y", "old")
 
-	// A folder without a project file is not a project.
+	// A directory without a project file is not a project.
 	notes := filepath.Join(dir, "notes")
 	if err := os.MkdirAll(notes, 0700); err != nil {
 		t.Fatal(err)
@@ -409,7 +409,7 @@ func TestProjectDelete(t *testing.T) {
 		t.Fatalf("%d files left", len(entries))
 	}
 
-	// A project folder elsewhere belongs to the user: only its file says so.
+	// A project directory elsewhere belongs to the user: only its file says so.
 	other := t.TempDir()
 	writeProjectFile(t, filepath.Join(other, app.ProjectFile), `{"version": 1, "members": [], "routes": [], "host_exec": []}`)
 	if _, errs := projectRun(t, 1, "delete", "-y", other); !strings.Contains(errs, "outside the personal projects") {

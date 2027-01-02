@@ -73,7 +73,7 @@ func (d *Daemon) vaultStream(conn net.Conn, uid int, req helperipc.Request) {
 	// completion response rather than relaying it as archive data.
 	var result helperipc.Response
 	if err := proto.ReadMax(answer, helperipc.TypeResponse, &result, helperipc.MaxFrame); err != nil {
-		result.Error = "vault: restore completion could not be confirmed; inspect scuro vault show " + req.Name + " before retrying"
+		result.Error = "vault: cannot confirm that the restore is complete. Check it with scuro vault show " + req.Name + " before the next try"
 	}
 	proto.WriteMax(c, TypeResponse, result, helperipc.MaxFrame)
 	g.Close()

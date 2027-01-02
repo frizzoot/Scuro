@@ -548,18 +548,18 @@ func (m *dashModel) accessPage(pg *detailPage, v helperipc.VMInfo, d *helperipc.
 // reasonCause is the cause that each text of a recent refusal stands for.
 // Several causes share a text: explainSite tells them apart by the policy.
 var reasonCause = map[string]router.Cause{
-	"Not allowed by the policy":                       router.NoRule,
-	"Port is always blocked":                          router.PortBlocked,
-	"Name resolves to a denied address":               router.ResolvesToBlockedAddress,
-	"Inspection is off on this host":                  router.InspectionOff,
-	"Workload networking is blocked by host controls": router.NetworkingBlocked,
-	"Connect rate exceeded":                           router.RateLimited,
-	"Byte budget used up":                             router.BudgetUsed,
-	"Byte budget unknown after daemon restart":        router.BudgetUnknown,
-	"Too many open streams":                           router.TooManyStreams,
-	"Malformed request":                               router.Malformed,
-	"Policy no longer allows this destination":        router.PolicyChanged,
-	"Request cap per host reached":                    router.RequestLimit,
+	"Not allowed by the policy":                router.NoRule,
+	"Port is always blocked":                   router.PortBlocked,
+	"Name resolves to a denied address":        router.ResolvesToBlockedAddress,
+	"Inspection is off on this host":           router.InspectionOff,
+	"A network block is active for this VM":    router.NetworkingBlocked,
+	"Connect rate exceeded":                    router.RateLimited,
+	"Byte budget used up":                      router.BudgetUsed,
+	"Byte budget unknown after daemon restart": router.BudgetUnknown,
+	"Too many open streams":                    router.TooManyStreams,
+	"Malformed request":                        router.Malformed,
+	"Policy no longer allows this destination": router.PolicyChanged,
+	"Request cap per host reached":             router.RequestLimit,
 }
 
 // explainDenial says what a recent refusal means for this VM. It reads the
@@ -770,7 +770,7 @@ func (m *dashModel) securityPage(pg *detailPage, v helperipc.VMInfo, d *helperip
 	}
 	from := "Saved. Used at the next start"
 	if d.Live {
-		from = "In force (router report)"
+		from = "Active (router report)"
 	}
 	pol.kv("Hash", app.Dash(d.PolicyHash), "")
 	if d.Live && d.SavedPolicyHash != "" {

@@ -30,7 +30,7 @@ sudo systemctl reload scuro-firewall
 ```
 
 If the host's DNS resolvers change, run `sudo scuro firewall refresh`. It reads the
-current `/etc/resolv.conf` and reloads the firewall rules.
+current `/etc/resolv.conf` and loads the new firewall rules.
 
 ## Reaching the local network
 
@@ -40,7 +40,7 @@ reserved ranges, the metadata addresses of the big clouds, and the networks this
 directly connected to (re-read every 30 seconds). A name that resolves to any of them is
 refused too.
 
-To let a VM reach a service on your LAN, two things must say yes:
+To let a VM reach a service on your LAN, two settings must allow it:
 
 1. The policy has an egress rule with a `cidr` inside the private range, `"access": "full"` and
    `"internal": true`, for example
@@ -54,7 +54,7 @@ To let a VM reach a service on your LAN, two things must say yes:
 
 The choice is saved in `/etc/scuro/firewall.json`, so a later install keeps it. Metadata
 addresses, loopback and this host's own addresses stay closed even inside an opened range.
-Only IP ranges are opened this way, never host names, so DNS cannot point a name at your LAN.
+You can open only IP ranges this way, not host names. So a wrong DNS answer cannot give access to your LAN.
 
 ## Reaching a service on the host
 
@@ -111,14 +111,12 @@ whatever key the workload sends.
 
 ### What it does not do
 
-- It is TCP to a port you named, not access to the host. The service is trusted code on your
-  machine, and a VM that can talk to it can attack it. Expose only services you would expose
-  to a stranger on that port.
+- It opens one TCP port, and not the host. But a VM that can reach a service can also attack it.
+  So open only a port that you would also open to a person whom you do not trust.
 - Without credential swap, the router passes TCP traffic through, including TLS.
   Credential swap for a host service requires plain HTTP.
-- Speed limits and byte budgets count this traffic like any outside host.
-- A swapped response is held back by the length of the secret, so the last bytes of a streamed
-  answer can arrive a moment after the rest.
+- Speed limits and byte budgets count this traffic like the traffic to an internet host.
+- With credential swap, the last bytes of a response can arrive a moment later than the other bytes.
 
 `scuro policy show` lists the entry in the **This Host** row, and `scuro ps -v` shows
 `host.scuro:PORT` among the VM's destinations. A failed connection is logged with a hint to
@@ -126,16 +124,16 @@ check the service and the firewall port.
 
 ## Moving files between the host and a VM
 
-Scuro does not mount a host folder into a VM. A VM sees only its own disks: the read-only
+Scuro does not mount a host directory into a VM. A VM sees only its own disks: the read-only
 image, optional signed read-only volumes, its scratch disk and its vault. Files move like this:
 
 | You want to | Use |
 |---|---|
 | Give a VM read-only data (models, datasets) | A signed volume (`volumes` in the policy), checked before the VM starts |
-| Copy a file or folder in or out | `scuro cp -transport agent` or `scuro cp -transport ssh` ([running VMs](running-vms.md#run-commands-and-copy-files)). Copying out is explicit and per path, so a VM cannot push files onto the host by itself |
+| Copy a file or directory in or out | `scuro cp -transport agent` or `scuro cp -transport ssh` ([running VMs](running-vms.md#run-commands-and-copy-files)). Copying out is explicit and per path, so a VM cannot push files onto the host by itself |
 | Keep data between runs | The vault ([storage](storage.md)) |
 | Reach a service in the VM | `scuro forward` |
 | Reach a service on the host from the VM | `host_services`, above |
 
-Treat whatever comes out of a VM as untrusted: look at it before you run it or merge it, as
-you would a stranger's pull request.
+Do not trust files that come out of a VM. Look at them before you run or merge them, as you do
+with a pull request from a person whom you do not know.

@@ -22,7 +22,7 @@ func ImageProblems(a *helperipc.Attestation, signed func(*helperipc.Attestation)
 	case a.Instance == "" && a.Manifest == "": // the daemon of alpha 1
 		return []string{"the running Scuro services are older than this command and do not say which image the VM booted, so its root filesystem and kernel were not compared. To restart the services, stop the VMs first, then run: sudo systemctl restart scuro-helper.service scuro.service"}
 	case a.Image == "" || a.Manifest == "":
-		return []string{"could not tell which image the VM booted, so its root filesystem and kernel were not compared (use -quote-only to skip this check)"}
+		return []string{"Scuro does not know which image the VM booted, so its root filesystem and kernel were not compared (use -quote-only to skip this check)"}
 	}
 	root, kernel, err := signed(a)
 	if err != nil {

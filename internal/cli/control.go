@@ -65,12 +65,12 @@ func controlCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if r.Control == nil {
-		term.UIErr(stderr, "The daemon does not support workload controls. Update the installation")
+		term.UIErr(stderr, "The daemon is too old for the network block and VM pause. Update Scuro")
 		return 1
 	}
 	if action != "" {
 		if !r.Control.Durable {
-			term.UIErr(stderr, "Controls require a durable daemon state directory")
+			term.UIErr(stderr, "The daemon has no state directory, so it cannot keep a network block or VM pause")
 			return 1
 		}
 		if !*yes && !confirmYes(stdin, stdout, app.ControlQuestion(action, r.Control)) {
@@ -133,13 +133,13 @@ func writeControlJSON(stdout, stderr io.Writer, action, problem string, s *helpe
 // writeControlStatus prints the controls as aligned `Label  Value` rows, the
 // same shape as the rows under a start, then one row per VM in scope.
 func writeControlStatus(w io.Writer, s *helperipc.ControlStatus) {
-	scope := "My Workloads"
+	scope := "My VMs"
 	if s.All {
 		scope = "Whole Host"
 	}
 	rows := [][2]string{{"Scope", scope}, {"Networking", app.ControlNetworkText(s)}, {"VMs", app.ControlVMText(s)}}
 	if s.HostNetwork || s.HostVMs {
-		rows = append(rows, [2]string{"Administrator", "Active"})
+		rows = append(rows, [2]string{"Root Control", "Active"})
 	}
 	if s.Unknown > 0 {
 		rows = append(rows, [2]string{"Unknown Owner", fmt.Sprintf("%d %s", s.Unknown, term.Plural(s.Unknown, "VM", "VMs"))})

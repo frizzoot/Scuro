@@ -94,7 +94,7 @@ type Config struct {
 	// PeerKeyPath is the root-only file holding this host's peer identity key
 	// (docs/peers.md), made on first start. "": no peer identity.
 	PeerKeyPath string
-	// PeersDir holds administrator-managed peers.json and the helper-published public identity
+	// PeersDir holds peers.json, which only root changes, and the public identity that the helper writes,
 	// read by the daemon/CLI. "": cross-host certificates/publication disabled.
 	PeersDir string
 	// VaultDir holds the persistent vault disks (docs/storage.md), e.g.
@@ -488,7 +488,7 @@ func (s *Server) Do(req helperipc.Request) helperipc.Response {
 		return s.recoverImages(req.Image)
 	case helperipc.OpImageReconcile:
 		if !helperipc.ValidImageName(req.Image) {
-			return fail(errors.New("helper: reconciliation requires exactly one image"))
+			return fail(errors.New("helper: an interrupted update needs the name of one image"))
 		}
 		return s.reconcileImages(req.Image)
 	case helperipc.OpBuildInfo:

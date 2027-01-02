@@ -169,7 +169,7 @@ func (s *Secrets) read(name string) (storedSecret, error) {
 		}
 		plain, err := s.open(v)
 		if err != nil {
-			return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged or was not sealed by this host. Retain it for review", name)
+			return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged or was made on another host. Keep the file, or remove the secret as root", name)
 		}
 		p, err := credential.Stored([]byte(plain))
 		if strictjson.IsNewer(err) {
@@ -182,7 +182,7 @@ func (s *Secrets) read(name string) (storedSecret, error) {
 		v.Sealed, v.sealedOnDisk = "", true
 	}
 	if v.validatePlain() != nil {
-		return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged or unsupported. Retain it for review", name)
+		return storedSecret{}, fmt.Errorf("secret %s: stored file is damaged or has an unknown format. Keep the file, or remove the secret as root", name)
 	}
 	return v, nil
 }
@@ -387,7 +387,7 @@ type resetRetained struct {
 }
 
 func (e *resetRetained) Error() string {
-	return fmt.Sprintf("the new secret store is active, but the old store may still be in %s: %v. Review that private directory before removing it", e.path, e.err)
+	return fmt.Sprintf("the new secret store is active, but the old store may still be in %s: %v. Check that directory before you remove it", e.path, e.err)
 }
 
 func (e *resetRetained) Unwrap() error { return e.err }
@@ -411,7 +411,7 @@ func (s *Secrets) Reset(sl Sealer) (int, error) {
 	for _, e := range entries {
 		name := e.Name()
 		if !e.Type().IsRegular() || (name != storeKeyFile && !strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".tmp-")) {
-			return 0, fmt.Errorf("unexpected entry %s. Inspect it before resetting the store", filepath.Join(s.dir, name))
+			return 0, fmt.Errorf("unexpected entry %s. Check it before you reset the store", filepath.Join(s.dir, name))
 		}
 		if strings.HasSuffix(name, ".json") {
 			count++
@@ -538,7 +538,7 @@ func (s *Secrets) write(v storedSecret) error {
 	// The rename already committed the update. A sync error leaves its
 	// durability uncertain.
 	if err := syncSecretDirectory(s.dir); err != nil {
-		return fmt.Errorf("secret update committed but durability could not be confirmed: %w", err)
+		return fmt.Errorf("the secret changed, but this is possibly not saved on the disk: %w", err)
 	}
 	return nil
 }
@@ -792,7 +792,7 @@ func (d *Daemon) resetSecrets(uid int, req helperipc.Request) helperipc.Response
 	var retained *resetRetained
 	switch {
 	case errors.As(err, &retained):
-		d.Log.Error("secret store reset could not confirm cleanup", "path", retained.path, "err", retained.err, "by_uid", uid)
+		d.Log.Error("could not remove the old secret store after a reset", "path", retained.path, "err", retained.err, "by_uid", uid)
 		return fail(err)
 	case err != nil:
 		return fail(fmt.Errorf("the secret store was not reset, and no secret was removed: %w", err))

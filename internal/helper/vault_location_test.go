@@ -236,7 +236,7 @@ func TestVaultMoveInterruptedBeforeSelection(t *testing.T) {
 	restarted := testServer(t)
 	restarted.cfg.VaultDir = s.cfg.VaultDir
 	sweepVaultStaging(restarted.cfg.VaultDir, restarted.log)
-	if _, err := restarted.placeVault(helperipc.VaultPlacement{Name: "vlt", Parent: pool, Mount: testVaultMount(t, pool)}); err == nil || !strings.Contains(err.Error(), "destination exists") {
+	if _, err := restarted.placeVault(helperipc.VaultPlacement{Name: "vlt", Parent: pool, Mount: testVaultMount(t, pool)}); err == nil || !strings.Contains(err.Error(), "destination already exists") {
 		t.Fatalf("collision: %v", err)
 	}
 	if got := restarted.vaultDir("vlt"); got != src {

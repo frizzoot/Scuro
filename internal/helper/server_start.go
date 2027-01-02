@@ -266,7 +266,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	// From here on, undo everything on failure.
 	if err = s.guardUID(r); err != nil {
 		s.releaseReservation(r, true, false)
-		return info, fmt.Errorf("could not retain the VM UID guard: %w", err)
+		return info, fmt.Errorf("cannot save the record that locks the UID of the VM: %w", err)
 	}
 	var cleanups []func() error
 	var gpuCleanupErr, cgroupCleanupErr error
@@ -279,7 +279,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 			}
 			s.finishReservation(r, cleanupErr, gpuCleanupErr)
 			if cleanupErr != nil || gpuCleanupErr != nil {
-				err = fmt.Errorf("%w. Setup cleanup incomplete, inspect the helper journal: %v", err, errors.Join(cleanupErr, gpuCleanupErr))
+				err = fmt.Errorf("%w. The cleanup is not complete. Read the journal of scuro-helper: %v", err, errors.Join(cleanupErr, gpuCleanupErr))
 			}
 		}
 	}()
@@ -307,7 +307,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		}
 		rep := s.cfg.Sysfs.Preflight(p.GPU.Devices)
 		if !rep.OK() {
-			return info, fmt.Errorf("helper: GPU preflight failed: %v", rep.Problems)
+			return info, fmt.Errorf("helper: this host cannot give the GPU to a VM: %v", rep.Problems)
 		}
 		if _, err = s.cfg.Sysfs.Bind(p.GPU.Devices); err != nil {
 			var bindErr *gpu.BindError
@@ -657,7 +657,7 @@ func (s *Server) reap(r *running, gpus []string) {
 			gpuErr = fmt.Errorf("GPU release requires an empty cgroup: %w", cleanupErr)
 		}
 		if gpuErr != nil {
-			s.log.Error("GPU release failed; card quarantined", "name", s.nameOf(r), "err", gpuErr)
+			s.log.Error("cleanup of a GPU failed; no VM can use the card", "name", s.nameOf(r), "err", gpuErr)
 		}
 	}
 	for _, n := range r.vfio {
@@ -734,7 +734,7 @@ func (s *Server) checkBootRelease(p *policy.Policy, image string, img *Image, se
 			matched = matched || digest == img.ManifestDigest
 		}
 		if !matched {
-			return 0, fmt.Errorf("helper: the policy of %s pins other images than this one (its signed manifest digest is %s)", p.Name, img.ManifestDigest)
+			return 0, fmt.Errorf("helper: the policy of %s does not allow this image (its signed manifest digest is %s)", p.Name, img.ManifestDigest)
 		}
 	}
 	minRel, err := ReadMinRelease(s.cfg.MinReleaseDir, image, s.cfg.requireRoot())

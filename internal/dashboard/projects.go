@@ -71,7 +71,7 @@ func (m *dashModel) setProjects(r dashResult) {
 	*sel, _ = reselect(paths(), key, *sel)
 }
 
-// keepOpened keeps a project opened by its folder for the session, when the
+// keepOpened keeps a project opened by its directory for the session, when the
 // index does not list it, so Home can select it too. One that could not be
 // read is not kept.
 func (m *dashModel) keepOpened(p app.ProjectResult) {
@@ -90,8 +90,8 @@ func (m *dashModel) openProject(path string) *app.DashAction {
 	return m.viewAction(viewProjects)
 }
 
-// projectInputPath is a folder or file the user typed. A bare word is a
-// folder here, never the personal project of that name.
+// projectInputPath is a directory or file the user typed. A bare word is a
+// directory here, never the personal project of that name.
 func projectInputPath(input string) string {
 	if input == "~" || strings.HasPrefix(input, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -164,9 +164,9 @@ func (m *dashModel) projectKey(k dashKey) *app.DashAction {
 	case keyRune:
 		switch k.r {
 		case 'o':
-			m.askText("Project folder or file:", modeView, func(path string) *app.DashAction {
+			m.askText("Project directory or file:", modeView, func(path string) *app.DashAction {
 				if path == "" {
-					m.say("Enter a folder or project file", true)
+					m.say("Enter a directory or project file", true)
 					return nil
 				}
 				return m.openProject(projectInputPath(path))
@@ -251,7 +251,7 @@ func (m *dashModel) projectPage(w, room int) []string {
 		row("Members", members, "", "")
 		row("Routes", routes, "", "")
 	}
-	row("Folder", term.Clean(app.HomeShort(filepath.Dir(p.Path))), term.AnsiDim, "")
+	row("Directory", term.Clean(app.HomeShort(filepath.Dir(p.Path))), term.AnsiDim, "")
 
 	if notes := p.Notes(); len(notes) > 0 && len(p.Members) > 0 || p.Problem != "" {
 		pg.gap()
@@ -308,7 +308,7 @@ func (m *dashModel) projectPage(w, room int) []string {
 			}
 			row := []tcell{{term.Clean(f.Name), term.AnsiBold}, {f.KindLabel(), ""}, {state, stateStyle}, {exec, execStyle}, {term.Clean(f.PolicyLabel()), policyStyle}}
 			if !vms {
-				row = slices.Delete(row, 2, 3) // a folder of policy files has no state
+				row = slices.Delete(row, 2, 3) // a directory of policy files has no state
 			}
 			rows = append(rows, row)
 		}

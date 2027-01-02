@@ -165,7 +165,7 @@ func TestPolicyPageNeverReplacesTheCommandLineFile(t *testing.T) {
 		t.Errorf("link:\n%s", out)
 	}
 
-	// db.json in a second folder, after the first 200 files.
+	// db.json in a second directory, after the first 200 files.
 	first := map[string]string{"web.json": rcWeb, "backup.json": rcDB}
 	for i := len(first); i < 200; i++ {
 		first[fmt.Sprintf("p%03d.json", i)] = strings.Replace(rcDB, `"name":"db"`, fmt.Sprintf(`"name":"p%03d"`, i), 1)

@@ -22,7 +22,7 @@ func (b *Builder) checkManagedModules(s *Spec, kernel *kernelstore.Info) error {
 	dir := filepath.Join(b.Root, "build", "nvidia", s.NVIDIA, kernel.KernelSHA256)
 	file, err := os.OpenFile(filepath.Join(dir, "kernel.json"), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return fmt.Errorf("no signed NVIDIA %s module build for kernel %s. Build modules against this kernel's retained source/output before building the image", s.NVIDIA, kernel.KernelSHA256)
+		return fmt.Errorf("no signed NVIDIA %s module build for kernel %s. Build the modules in the build directory of this kernel, then build the image", s.NVIDIA, kernel.KernelSHA256)
 	}
 	defer file.Close()
 	st, err := file.Stat()

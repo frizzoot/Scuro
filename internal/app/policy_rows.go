@@ -65,18 +65,18 @@ func PolicyRows(p *policy.Policy) []PolicyRow {
 	case policy.TierNative:
 		row("Image Rule", "signed image required")
 	case policy.TierOCI:
-		row("Image Rule", "signed image, or container image pinned by digest")
+		row("Image Rule", "signed image, or container image allowed by its digest")
 	default:
-		row("Image Rule", "image pinned by hash")
+		row("Image Rule", "image allowed by its hash")
 	}
 	var pins []string
 	for _, d := range p.Image.Digests {
 		pins = append(pins, shortDigest(d))
 	}
 	if len(pins) == 0 {
-		pins = []string{"none (any image that meets the rule)"}
+		pins = []string{"any image that meets the rule"}
 	}
-	row("Image Pins", pins...)
+	row("Images", pins...)
 
 	row("vCPUs", strconv.Itoa(p.Resources.VCPUs))
 	row("Memory", term.SizeMiB(p.Resources.MemoryMiB))

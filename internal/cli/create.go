@@ -93,14 +93,14 @@ func createCmd(args []string, stdout, stderr io.Writer) int {
 	from := fs.String("from", "debian", "the policy to copy: a name from the policy directories, or a file")
 	image := fs.String("image", "", "installed image (default: the policy's image.name, or the image named like the policy)")
 	dryRun := fs.Bool("dry-run", false, "show the new VM's policy and start plan, and save nothing")
-	start := fs.Bool("start", false, "start the new VM at once")
+	start := fs.Bool("start", false, "start the new VM immediately")
 	connect := fs.Bool("connect", false, "start the new VM, wait for SSH and log in. Needs a terminal")
 	asJSON := fs.Bool("json", false, "write the result as JSON")
 	project := fs.String("project", "", "add the new VM to this project, by name or path")
 	hostname := fs.String("hostname", "", "the new VM's hostname (default: made from the label)")
-	forget := fs.Bool("forget-on-stop", false, "with -start: keep no definition after the VM stops. A vault or imported disk stays")
-	reuseVault := fs.Bool("reuse-vault", false, "with -start and -hostname: attach the vault a removed VM of that hostname left behind")
-	reuseDisk := fs.Bool("reuse-disk", false, "with -start and -hostname: attach the imported disk a removed VM of that hostname left behind")
+	forget := fs.Bool("forget-on-stop", false, "with -start: delete the definition when the VM stops. A vault or imported disk stays")
+	reuseVault := fs.Bool("reuse-vault", false, "with -start and -hostname: use the vault of a removed VM that had this hostname")
+	reuseDisk := fs.Bool("reuse-disk", false, "with -start and -hostname: use the imported disk of a removed VM that had this hostname")
 	operands, err := parseAnywhere(fs, args)
 	if err != nil {
 		return 2
@@ -277,7 +277,7 @@ func createCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if *asJSON {
 		if len(resp.VMs) != 1 || resp.VMs[0].Name != name || resp.VMs[0].Instance == "" {
-			term.UIErr(stderr, "Started VM identity is uncertain. Inspect scuro ps before cleanup")
+			term.UIErr(stderr, "Cannot confirm which VM was started. Check it with scuro ps before you remove anything")
 			return 1
 		}
 		// The row describes the VM the daemon started: its label and image

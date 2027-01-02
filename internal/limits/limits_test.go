@@ -51,7 +51,7 @@ func TestLoadNeedsATrustedFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Load(filepath.Join(dir, "limits.json"), true); err == nil {
-		t.Fatal("a folder that anyone can write was accepted")
+		t.Fatal("a directory that anyone can write was accepted")
 	}
 }
 

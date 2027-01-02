@@ -8,14 +8,14 @@ For a native workload, the guest agent (PID 1) sets the restrictions in the tabl
 it starts the program.
 
 On a [Debian machine](debian.md), the guest agent starts `sshd` as root on the writable
-system in the vault. SSH users can administer the machine with `sudo`. Commands that
+system in the vault. SSH users can become root in the machine with `sudo`. Commands that
 the policy permits through `network.host_exec` run as root. The VM, QEMU sandbox,
 router policy and kernel module lock still apply.
 
 | Layer | What the workload gets |
 |---|---|
 | User | The IDs from `workload.json`, never root. No extra groups |
-| `no_new_privs` | Set, so a setuid program or file capability in the image gives it nothing |
+| `no_new_privs` | Set, so a setuid program or a file capability in the image gives it no more rights |
 | Capabilities | Every set empty, including the bounding set, so even a process that became uid 0 could not gain one |
 | `/tmp`, `/run`, `/dev/shm` | tmpfs with `noexec,nosuid,nodev`: nothing written there can run |
 | `/proc` | `hidepid=invisible`, `noexec,nosuid,nodev` |
@@ -35,8 +35,8 @@ the privileges it needs to run the VM because it restricts one locked thread and
 
 ## Around the guest: the QEMU sandbox
 
-QEMU is the largest piece of code between a guest and the host. If a guest ever escaped into QEMU, the sandbox decides
-what it lands in. QEMU runs as its own per-VM user with a seccomp filter, in its own mount, PID, IPC and network namespaces, and
+QEMU is the largest program between a guest and the host. If a guest gets control of QEMU, the sandbox limits what it
+can do on the host. QEMU runs as its own per-VM user with a seccomp filter, in its own mount, PID, IPC and network namespaces, and
 sees only this:
 
 | Path inside | What it is | Access |
@@ -62,7 +62,7 @@ QEMU must be installed under `/usr`, as every distribution package is. To turn t
 started` log line says `qemu_sandbox=false`.
 
 QEMU runs in an empty network namespace. It has no network card, host interface, address, or route.
-These limits block QEMU access to the host network and host loopback services.
+So QEMU cannot reach the host network or the services on the host.
 The root helper opens the vsock device for the guest link and gives QEMU only the open
 descriptor. The kernel ties that device to the network namespace of the process that opens it, and
 current systemd versions isolate vsock per namespace. The control sockets of QEMU are files.
@@ -87,13 +87,14 @@ An `ExecStart` setting in `/etc/systemd/system/scuro.service.d/` overrides the u
 It can hide later changes, including installation options such as `SCURO_PEERS`.
 Run `systemctl cat scuro` to see the files in effect.
 
-If the router panics while handling one guest's stream, only that stream closes. The daemon logs the panic and carries on, so
+If the router has an internal error (a Go panic) in the stream of one guest, only that stream closes. The daemon logs the error and continues, so
 one bad stream does not stop every VM's network (look for "panic while handling a guest stream" in `journalctl -u
-scuro`). If the daemon or helper dies, egress stops and nothing is let through.
+scuro`). If the daemon or the root helper stops, no VM has a network connection.
 
 ## Router limits
 
-The policy router takes connection permits as soon as it knows which VM is calling, before doing any TLS work:
+The policy router limits the connections of each VM. It counts a connection as soon as it knows the VM, before the TLS
+handshake:
 
 | Resource | Whole router | Per VM |
 |---|---|---|
@@ -101,8 +102,7 @@ The policy router takes connection permits as soon as it knows which VM is calli
 | Authentications and enrollments at once | 64 | 8 |
 
 Connections over the limit are closed immediately, with no waiting queue, and the log reports them at most every 30
-seconds. These are limits on concurrency. They are not a promise of fair scheduling: several hostile VMs could still use
-up the global limit together. Slow responses are cut off too: an upstream's status line and headers may total at most
-64 KiB and must arrive within 60 seconds. A bad one gets a generic 502 and the log leaves out the raw headers, which
-can hold credentials. Response bodies are streamed with no such limit, and an opaque relay is controlled by its
-byte and rate limits ([policy](policy.md#speed-and-data-limits)).
+seconds. These limits do not divide the capacity between VMs: several hostile VMs together can still use all streams of
+the router. Responses have limits too. The status line and the headers of a response can have at most 64 KiB and must
+arrive within 60 seconds. Otherwise the VM gets the status 502. The log does not show the headers, because they can have
+credentials. The body of a response has no such limit. Only the byte and rate limits apply to it ([policy](policy.md#speed-and-data-limits)).

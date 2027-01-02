@@ -47,7 +47,7 @@ func (m *dashModel) gpuHandoff(take bool) *app.DashAction {
 		}
 		m.askStorage("Hand "+c.Addr+" to VMs? This stops the desktop, including the screen you may be looking at. This asks for your password. [y/N]",
 			app.DashAction{Req: helperipc.Request{Op: opGPUHandoff}, Argv: []string{"start", c.Addr}, Local: true,
-				Busy: "handing the GPU to VMs", Done: "Handed the GPU to VMs"}, true)
+				Busy: "handing the GPU to VMs", Done: "The GPU is available for VMs"}, true)
 		return nil
 	}
 	switch c.State {
@@ -55,7 +55,7 @@ func (m *dashModel) gpuHandoff(take bool) *app.DashAction {
 		m.say(fmt.Sprintf("Give Back to Host needs a card that no VM uses. %s is in use by %s. Stop that VM first", c.Addr, term.Clean(c.Holder)), true)
 		return nil
 	case helperipc.CardHost, helperipc.CardUnbound, helperipc.CardQuarantined, helperipc.CardUnsupported:
-		m.say(fmt.Sprintf("Give Back to Host needs a card handed to VMs. %s is %s (%s)", c.Addr, state, term.Clean(note)), true)
+		m.say(fmt.Sprintf("Give Back to Host needs a card that the host gave to VMs. %s is %s (%s)", c.Addr, state, term.Clean(note)), true)
 		return nil
 	}
 	m.askStorage("Give "+c.Addr+" back to the host? If Take for VMs stopped the desktop, the desktop starts again. This asks for your password. [y/N]",

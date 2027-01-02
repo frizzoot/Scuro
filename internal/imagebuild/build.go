@@ -80,8 +80,8 @@ type Builder struct {
 	Sleep func(time.Duration)
 	// Helper is the absolute path of the root-owned scuro-helper that
 	// publishes the image and reads its package inventory. Empty means the
-	// one built in Root/bin, for a source or release folder. A build in a
-	// user's state folder must name the installed one: a program in a folder
+	// one built in Root/bin, for a source or release directory. A build in a
+	// user's state directory must name the installed one: a program in a directory
 	// the user can write is never run with sudo.
 	Helper string
 	// Agent is the guest agent that Assemble's tree holds. Empty means the
@@ -771,7 +771,7 @@ func (b *Builder) Publish(dir, name string) error {
 		minDir = "/var/lib/scuro/min-release"
 	}
 	// A source checkout was built before, so its matching helper publishes the
-	// image rather than an older installed one. A build in a state folder
+	// image rather than an older installed one. A build in a state directory
 	// uses the installed helper that the caller named.
 	argv := []string{b.helper(b.Root), "publish-image", "-name", name, "-images", instRoot, "-min-release", minDir}
 	if b.DeferMinRelease {

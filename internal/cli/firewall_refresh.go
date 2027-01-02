@@ -17,7 +17,7 @@ import (
 
 // firewallRefreshCmd makes the ruleset again with the address and port of each
 // paired host (peers.json) and loads it when it changed. A systemd path unit
-// runs it as root whenever an administrator changes the peer list, so pairing needs
+// runs it as root whenever the peer list changes, so pairing needs
 // no firewall command. Nothing is opened but those endpoints.
 func firewallRefreshCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
@@ -108,7 +108,7 @@ func applyFirewallRules(path, nft, rules string, run func(...string) error) erro
 }
 
 // syncDir puts the names in dir on the disk, so that a renamed file survives a
-// power cut.
+// power failure.
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {

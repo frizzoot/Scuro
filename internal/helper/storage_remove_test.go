@@ -298,7 +298,7 @@ func TestVaultRemoveOwner(t *testing.T) {
 
 // A disk listing names only entries that can be disks, and a record whose
 // image is not an image name is unreadable, so no control character from
-// the disk folder reaches a terminal.
+// the disk directory reaches a terminal.
 func TestDiskListRefusesControlCharacters(t *testing.T) {
 	s := testServer(t)
 	s.cfg.DiskDir = t.TempDir()

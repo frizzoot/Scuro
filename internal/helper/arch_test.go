@@ -100,7 +100,7 @@ func TestRestoreBackupOfAnotherArchitecture(t *testing.T) {
 			}
 			entries, _ := os.ReadDir(s.cfg.VaultDir)
 			if left := c.want != "" && len(entries) != 0; left || c.want == "" && len(entries) != 1 {
-				t.Errorf("the vault folder has %v", entries)
+				t.Errorf("the vault directory has %v", entries)
 			}
 		})
 	}

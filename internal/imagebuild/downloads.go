@@ -20,9 +20,9 @@ import (
 // Building a system image needs about a hundred Debian packages. debootstrap
 // downloads them one at a time, and a pinned build takes them from the slow
 // snapshot archive. So the build asks debootstrap for the list first, downloads
-// several packages at a time into a folder it keeps, and lets debootstrap take
+// several packages at a time into a directory it keeps, and lets debootstrap take
 // them from there. debootstrap still checks the archive's signature and every
-// package itself: a wrong file in the folder is downloaded again.
+// package itself: a wrong file in the directory is downloaded again.
 
 // parallelDownloads is how many packages are downloaded at a time.
 const parallelDownloads = 4
@@ -66,12 +66,12 @@ func (src *systemSource) debootstrapArgs(s *Spec, target string) []string {
 		"--include=" + strings.Join(include, ","), src.release, target, src.mirror}
 }
 
-// debDir is the folder that keeps downloaded packages between builds. An
+// debDir is the directory that keeps downloaded packages between builds. An
 // unchanged package is used again after the snapshot moves.
 func (b *Builder) debDir() string { return filepath.Join(b.Root, "build", "debian-packages") }
 
 // DownloadSystem downloads the packages that the image of spec needs, without
-// building it. It needs no administrator access.
+// building it. It does not need root.
 func (b *Builder) DownloadSystem(s *Spec) error {
 	if s.System == nil {
 		return fmt.Errorf("the image %s has no system packages to download", s.Name)
@@ -88,7 +88,7 @@ func (b *Builder) DownloadSystem(s *Spec) error {
 }
 
 // downloadSystem fills debDir with the packages of the system and of the
-// installer. It returns a folder with the package index, for debootstrap.
+// installer. It returns a directory with the package index, for debootstrap.
 func (b *Builder) downloadSystem(src *systemSource, s *Spec) (string, error) {
 	key := "live"
 	if src.pinned {
@@ -196,13 +196,13 @@ func lastLine(s string) string {
 	return s[strings.LastIndex(s, "\n")+1:]
 }
 
-// debFile is the name debootstrap gives a package in its cache folder.
+// debFile is the name debootstrap gives a package in its cache directory.
 func debFile(p systemlist.Package) string {
 	return strings.Replace(p.Name+"_"+p.Version+"_"+p.Architecture+".deb", ":", "%3a", 1)
 }
 
 // fetchChecked returns an archive package that matches the index, from the
-// folder of kept packages or from the first archive that has it.
+// directory of kept packages or from the first archive that has it.
 func (b *Builder) fetchChecked(archives []string, p systemlist.Package) ([]byte, error) {
 	if err := p.Check(); err != nil {
 		return nil, err

@@ -78,7 +78,7 @@ func TestInstallSystemEndToEnd(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(root, dpkgInstallConfig)); !os.IsNotExist(err) {
 		t.Errorf("the dpkg setting of the install is left: %v", err)
 	}
-	// apt's own folder in the cache is still there.
+	// apt's own directory in the cache is still there.
 	if _, err := os.Stat(filepath.Join(root, debCacheDir, "partial")); err != nil {
 		t.Error(err)
 	}

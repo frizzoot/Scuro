@@ -306,7 +306,7 @@ func TestOCIWritableMappingReachesSignedWorkload(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil || !containsOCI(out, "ephemeral scratch") {
+	if err != nil || !containsOCI(out, "copied to the scratch disk") {
 		t.Fatalf("%v %s", err, out)
 	}
 	assertNoPolicyTemps(t, p)
@@ -340,8 +340,8 @@ func TestOCIWritableMappingPreflight(t *testing.T) {
 	}
 }
 
-// A package ships no images/mkosi. Outside a source or release folder the
-// import builds in the user's state folder with the installed guest agent.
+// A package ships no images/mkosi. Outside a source or release directory the
+// import builds in the user's state directory with the installed guest agent.
 func TestOCIImportWithoutSourceTreeUsesInstalledAgent(t *testing.T) {
 	args, _ := ociFixture(t, true, "")
 	var rest []string
@@ -378,7 +378,7 @@ func TestOCIImportWithoutSourceTreeUsesInstalledAgent(t *testing.T) {
 		t.Fatalf("workspace: agent %q helper %q root %q", got.Agent, got.Helper, got.Root)
 	}
 	if st, err := os.Stat(filepath.Join(state, "scuro", "build")); err != nil || st.Mode().Perm() != 0o700 {
-		t.Fatalf("build folder: %v %v", st, err)
+		t.Fatalf("build directory: %v %v", st, err)
 	}
 
 	ready := ops.checkSigner

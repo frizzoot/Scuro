@@ -276,7 +276,7 @@ func tryCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if len(resp.VMs) != 1 || resp.VMs[0].Name != name || resp.VMs[0].Instance == "" {
-		term.UIErr(stderr, "Started VM identity is uncertain. Inspect scuro ps before cleanup")
+		term.UIErr(stderr, "Cannot confirm which VM was started. Check it with scuro ps before you remove anything")
 		return 1
 	}
 	j := &tryJob{name: name, instance: resp.VMs[0].Instance, vaultID: resp.VMs[0].VaultID, task: "trial", agent: agent, log: stderr, ctx: ctx}
@@ -487,9 +487,9 @@ func (j *tryJob) recovery(c tryCleanup, disk string, copyLeft bool) string {
 	running := c.VM != "removed" && c.VM != "stopped"
 	switch {
 	case disk == "kept" && c.VM != "running":
-		return "A disk named " + j.name + " still exists. Scuro cannot confirm it belongs to this trial. Inspect it with scuro disk ls before deleting anything"
+		return "A disk named " + j.name + " still exists. Scuro cannot confirm that it belongs to this trial. Check it with scuro disk ls before you remove anything"
 	case disk == "unknown" && c.VM != "running":
-		return "Scuro could not verify removal of the temporary disk for " + j.name + ". Check scuro storage ls and the helper logs before deleting anything. An empty list alone cannot confirm removal"
+		return "Scuro could not verify removal of the temporary disk for " + j.name + ". Check scuro storage ls and the journal of scuro-helper before you delete anything. An empty list does not prove the removal"
 	case c.VM == "unknown" || !known && remove != "":
 		return "Check the VM with scuro ps -a and its storage with scuro storage ls before deleting anything"
 	case copyLeft && !running:
@@ -497,7 +497,7 @@ func (j *tryJob) recovery(c tryCleanup, disk string, copyLeft bool) string {
 		if remove == "" {
 			return "The trial VM was removed before all files were copied"
 		}
-		return "The trial VM was removed before all files were copied. Review the remaining resources before running " + remove
+		return "The trial VM was removed before all files were copied. Check what is left before you run " + remove
 	case copyLeft && remove == "":
 		return "Copy the files with scuro cp " + j.name + ":PATH DIR"
 	case copyLeft:
@@ -505,7 +505,7 @@ func (j *tryJob) recovery(c tryCleanup, disk string, copyLeft bool) string {
 	case remove == "":
 		return ""
 	case c.Err != nil:
-		return "Review the remaining resources before running " + remove
+		return "Check what is left before you run " + remove
 	}
 	return ""
 }
@@ -579,7 +579,7 @@ func (j *tryJob) ready(limit time.Duration, agent, session, keep bool) error {
 	}
 	v, ok := app.VMOfName(vms, j.name)
 	if !ok || v.Instance != j.instance {
-		return fmt.Errorf("%s stopped or changed. Inspect scuro logs -n 20 %s", j.name, j.name)
+		return fmt.Errorf("%s stopped or changed. Read its log: scuro logs -n 20 %s", j.name, j.name)
 	}
 	port, err := sshPortOf(v, 0)
 	if err != nil {

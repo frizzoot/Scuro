@@ -25,7 +25,7 @@ import (
 )
 
 // fakeVMs is a daemon with one VM at most, a guest agent that works in a
-// host folder (vm), and a record of the requests that change something.
+// host directory (vm), and a record of the requests that change something.
 type fakeVMs struct {
 	mu      sync.Mutex
 	vm      string // the "VM's" home directory
@@ -525,7 +525,7 @@ func TestTryTurnsOffAVMThatIsStillStarting(t *testing.T) {
 
 // Over ssh the copies run in a child `scuro cp`. Its standard output goes
 // nowhere, so scp shows no progress meter, and an -out copy arrives through
-// the staging folder.
+// the staging directory.
 func TestTrySSHCopiesAreQuiet(t *testing.T) {
 	newFakeVMs(t)
 	noInterrupts(t)
@@ -839,9 +839,9 @@ func TestTryFailedCommandWithMissingOutput(t *testing.T) {
 	}
 }
 
-// A file that appears in the -to folder while the command runs, such as the
+// A file that appears in the -to directory while the command runs, such as the
 // result of another trial, is never replaced. The copy stays in its staging
-// folder.
+// directory.
 func TestTryNeverReplacesAFileThatAppeared(t *testing.T) {
 	f := newFakeVMs(t)
 	noInterrupts(t)

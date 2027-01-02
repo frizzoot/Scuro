@@ -111,7 +111,7 @@ func (r ProjectResult) IsVMMember(name string) bool {
 	return slices.ContainsFunc(r.Members, func(m MemberState) bool { return m.Name == name && m.Kind == "vm" })
 }
 
-// ReadProject reads and checks the project at path: its folder or its file.
+// ReadProject reads and checks the project at path: its directory or its file.
 // The VM members' policies come from be. A nil be reads no VM policy.
 func ReadProject(path string, be Backend) ProjectResult {
 	return ReadProjectAt(ProjectPath(path), NewVMPolicies(be))
@@ -191,7 +191,7 @@ func readProjectOnce(path string, vms *vmPolicies) ProjectResult {
 	return r
 }
 
-// ProjectPath is the absolute path of a project's file, given its folder or
+// ProjectPath is the absolute path of a project's file, given its directory or
 // its file.
 func ProjectPath(path string) string {
 	if info, err := os.Lstat(path); err == nil && info.IsDir() {
@@ -240,9 +240,9 @@ func OpenProjectFile(path string) (*os.Root, *policy.Project, error) {
 }
 
 // missingProject says what is missing when the project file path cannot
-// be found: the path that was given, or the project file of a folder that
+// be found: the path that was given, or the project file of a directory that
 // exists. A project named by a path that is not there is not reported as
-// a problem of the folder above it.
+// a problem of the directory above it.
 func missingProject(path string) error {
 	dir := filepath.Dir(path)
 	if filepath.Base(path) != ProjectFile {
@@ -253,7 +253,7 @@ func missingProject(path string) error {
 	return errors.New(HomeShort(dir) + " does not exist")
 }
 
-// ProjectName is the name of the folder that holds the project file.
+// ProjectName is the name of the directory that holds the project file.
 func ProjectName(path string) string {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
@@ -276,7 +276,7 @@ type memberRead struct {
 }
 
 // readMembers reads each member's policy: a VM member's from Scuro, a file
-// member's from the project folder.
+// member's from the project directory.
 func readMembers(root *os.Root, p *policy.Project, vms *vmPolicies) memberRead {
 	out := memberRead{unread: map[string]bool{}, states: []MemberState{}}
 	for _, m := range p.Members {
@@ -299,7 +299,7 @@ func readMember(root *os.Root, m policy.ProjectMember, vms *vmPolicies) (PolicyE
 }
 
 // loadMember reads a member's policy: a VM member's from Scuro, a file
-// member's from the project folder. The policy must be valid and name the
+// member's from the project directory. The policy must be valid and name the
 // member. It returns the policy, its text and, for a VM, the saved policy a
 // change starts from. A project check and a change read it the same way.
 func loadMember(root *os.Root, m policy.ProjectMember, vms *vmPolicies) (PolicyEnd, []byte, string, error) {
@@ -606,13 +606,13 @@ func (r ProjectResult) CanAccept() bool {
 }
 
 // projectRef is how a command line names the project: its name for a
-// personal project, else the path of its folder.
+// personal project, else the path of its directory.
 func projectRef(r ProjectResult) string { return projectRefOf(r.Path) }
 
 // projectRefOf is the project at path as one shell word, ready to paste
-// into a command: "" for the project in the current folder, the name of a
-// personal project, or the path of its folder: ./ and the path below the
-// current folder, or the full path with ~ for the home folder, whichever
+// into a command: "" for the project in the current directory, the name of a
+// personal project, or the path of its directory: ./ and the path below the
+// current directory, or the full path with ~ for the home directory, whichever
 // is shorter. The word is quoted only when it needs to be.
 func projectRefOf(path string) string {
 	if base, err := PersonalProjects(); err == nil && filepath.Dir(filepath.Dir(path)) == base {
@@ -625,7 +625,7 @@ func projectRefOf(path string) string {
 	}
 	shown := term.Clean(HomeShort(dir))
 	if err == nil {
-		// A path below the current folder, when it is no longer.
+		// A path below the current directory, when it is no longer.
 		if rel, err := filepath.Rel(wd, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") && len(rel)+2 <= len(shown) {
 			shown = "./" + term.Clean(rel)
 		}

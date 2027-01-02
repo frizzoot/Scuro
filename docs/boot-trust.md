@@ -18,7 +18,7 @@ It prints the measurements, then confirms two things:
 [`scuro attest -json NAME`](cli.md#using-scuro-in-scripts) reports the result in separate `quote`, `image` and `host` fields.
 
 The `policy` row is the hash of the policy the policy router holds for the VM right now. It names the rules, so you
-can compare two VMs or check that a policy file is the one in force. The TPM did not sign it, and `policy apply` changes
+can compare two VMs or check that a VM uses a policy file. The TPM did not sign it, and `policy apply` changes
 it.
 
 ## What is measured
@@ -34,9 +34,9 @@ Scuro records boot measurements in TPM register **PCR 15**, in the order below.
 | `workload-start` | The point at which the guest agent started the workload |
 
 A TPM register can only be extended, never set or reset without a reboot, and the TPM's signing key only signs data the
-TPM produced itself. So even root inside the guest cannot make the TPM vouch for a different boot after the fact. It can
+TPM produced itself. So even root inside the guest cannot change the record of the boot later. Root can
 add entries, and `scuro attest` then reports them. Attestation needs the [secure channel](channels.md), because the
-TPM's key is reported to the policy router with the channel key and pinned the same way.
+guest agent sends the TPM's key to the policy router with the channel key, and the router saves both.
 
 ## Switches
 
@@ -61,7 +61,7 @@ TPM's key is reported to the policy router with the channel key and pinned the s
 - Scuro starts one `swtpm` process per VM in its cgroup and sandbox. Usually, each boot starts with a new TPM.
   For a sealed vault, Scuro keeps the TPM state with the vault because that TPM controls the key.
   See [Vaults](storage.md#vaults).
-- A few milliseconds at boot, nothing afterward.
+- Measured boot adds a few milliseconds to the start of a VM. It uses no time after the start.
 
 ## Cryptographic scope
 
@@ -77,5 +77,5 @@ See [Post-quantum protections](security.md#post-quantum-protections).
   prove the host is honest. That needs confidential-computing hardware, which Scuro does not support yet.
 - The TPM devices (`/dev/tpm*`) belong to guest root. An unprivileged native workload cannot use them.
   Root in a [Debian machine](debian.md) can use them, but cannot rewrite the boot measurements already recorded.
-- Guest firmware Secure Boot is not used: with QEMU's direct kernel boot, the signed-manifest check is what enforces
-  which kernel runs.
+- Guest firmware Secure Boot is not used: with QEMU's direct kernel boot, Scuro checks the kernel against the
+  signed manifest instead.

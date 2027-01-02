@@ -1,5 +1,5 @@
 #!/bin/sh
-# Write the files in this folder again, with the code of v0.1.0-alpha.1 and
+# Write the files in this directory again, with the code of v0.1.0-alpha.1 and
 # made-up data. Usage: sh testdata/alpha1/make.sh
 # The keys and signatures are random, so every run gives other files. There is
 # no need to run this again: the point is that these files never change.

@@ -147,7 +147,7 @@ const (
 	// Name over the peer link and answers with the host name it reports in Log.
 	OpPeerPing   = "peer-ping"
 	OpPeerStatus = "peer-status"
-	// OpPeerRefresh reloads administrator-owned trust and closes revoked links.
+	// OpPeerRefresh reads the trusted peers again and closes the links of removed peers.
 	// It accepts no trust data and cannot change the peer list.
 	OpPeerRefresh = "peer-refresh"
 	// OpPeerEndorse (daemon to helper) signs a statement, with the peer key
@@ -656,7 +656,7 @@ type DiskInfo struct {
 	InUse     bool   `json:"in_use"`
 	Ephemeral bool   `json:"ephemeral,omitempty"`
 	Created   int64  `json:"created,omitempty"`
-	// Unreadable: the disk's folder exists but its record cannot be read,
+	// Unreadable: the disk's directory exists but its record cannot be read,
 	// so the disk may still hold data. Only Name is set.
 	Unreadable bool `json:"unreadable,omitempty"`
 }

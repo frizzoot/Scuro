@@ -3,7 +3,7 @@
 #
 #   images/gpu/build-nvidia-modules.sh KERNEL_SRC VERSION [KERNEL_OUT] [SOURCE_COMMIT]
 #
-# KERNEL_OUT is the output folder of a kernel built with O= (scuro kernel
+# KERNEL_OUT is the output directory of a kernel built with O= (scuro kernel
 # build gpu keeps both; scuro gpu setup runs this with them).
 # When the guest kernel enforces module signatures (images/kernel/gpu.config), the
 # modules are signed with that kernel build's own key.
@@ -37,10 +37,10 @@ BASE="$(build_dir "$ROOT")/nvidia/$VER"
 OUT="$BASE/$KERNEL_SHA"
 if [ -f "$OUT/kernel.json" ] && [ -f "$OUT/nvidia.ko" ] && [ -f "$OUT/nvidia-uvm.ko" ]; then
   cli_ok "Reused the NVIDIA $VER modules for this kernel"
-  cli_rows Folder "$OUT"
+  cli_rows Directory "$OUT"
   exit 0
 fi
-[ ! -e "$OUT" ] || { cli_error "Cannot build the modules. An unfinished build is in $OUT"; cli_hint "Inspect the folder and move it aside"; exit 1; }
+[ ! -e "$OUT" ] || { cli_error "Cannot build the modules. An unfinished build is in $OUT"; cli_hint "Examine this directory, then move it or delete it"; exit 1; }
 mkdir -p "$BASE"
 STAGE=$(mktemp -d "$BASE/.build-$KERNEL_SHA.XXXXXXXX")
 WORK="$STAGE/src"
@@ -118,4 +118,4 @@ printf '{"kernel_sha256":"%s","certificate_sha256":"%s","nvidia":"%s","nvidia_sh
 chmod 0755 "$STAGE"
 mv -T "$STAGE" "$OUT"
 cli_ok "Built the NVIDIA $VER modules"
-cli_rows Kernel "$KREL" Source "$SOURCE" Folder "$OUT"
+cli_rows Kernel "$KREL" Source "$SOURCE" Directory "$OUT"

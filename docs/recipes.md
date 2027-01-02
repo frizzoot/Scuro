@@ -115,11 +115,11 @@ Then build `workbench` once with its offline policy:
 scuro build -y workbench
 ```
 
-In the folder of a Scuro source checkout, the same command builds with the
+In the directory of a Scuro source checkout, the same command builds with the
 [image build tools](images.md#build-an-image) of the host. Add `-backend builder` there to use the
 builder VM.
 
-The AI agent's whole job, as one command. `scuro try` starts a new VM from the `workbench`
+The complete task of the AI agent is one command. `scuro try` starts a new VM from the `workbench`
 policy with a name of its own, copies `data.csv` in, runs the command, copies `result.txt` out
 and removes the VM. If the copy fails, the VM stays so the file can be copied by hand:
 
@@ -132,8 +132,8 @@ cat "$work/result.txt"
 
 Expect `5`. The command runs in `/scratch`, the home directory of the Workbench workload.
 `scuro try` returns the status of the command. With `-json` it prints the status, the output
-and the copied files as one object, and exits with 0 when every Scuro step worked, whatever the
-status of the command. A job that uses `-json` checks both: the exit status of `scuro try`,
+and the copied files as one object, and exits with 0 when every Scuro step worked, also if the
+command in the VM failed. A job that uses `-json` checks both: the exit status of `scuro try`,
 then the fields. This example needs `jq`. It uses a new directory, because `scuro try` never
 replaces a file that is already there:
 
@@ -183,7 +183,7 @@ If a step failed, read `scuro logs workbench` before the removal. `scuro exec` r
 command's exit status. With `-json` it returns 0 when the command ran and puts the command's
 status in `exit_code`, so a script that uses `-json` must check that field.
 
-To give the AI agent these as tools with limits you set, add the MCP server. For Claude Code:
+To give these commands to the AI agent as tools with limits that you set, add the MCP server. For Claude Code:
 
 ```sh
 mkdir -p "$HOME/scuro-exchange" &&
@@ -199,12 +199,12 @@ instructions. More in [using Scuro from an AI agent](agents.md).
 
 ## 2. A container image as a VM
 
-An application you have as a container image runs in its own VM, with a policy deciding what it may reach. Nothing from
+An application in a container image can run in its own VM, and a policy decides what it can reach. Nothing from
 the container runs on your host during the import. The installed importer needs no source checkout.
 
 Before you build the container, check the [import requirements](import.md#import-a-container-image):
 `mkfs.erofs` 1.7 or newer, `veritysetup`, a verified signed CPU kernel, and a local signing key that
-the administrator trusts for the image name `demo-web`
+the host trusts for the image name `demo-web`
 ([prepare a signing key](import.md#prepare-a-signing-key-on-a-package-install)).
 
 ```sh
@@ -229,7 +229,7 @@ printf 'GET / HTTP/1.0\r\nHost: localhost\r\n\r\n' | scuro forward -stdio demo-w
 ```
 
 If the guest is still booting, wait for its secure channel in `scuro ps` and
-retry the HTTP request. Expect HTTP 200. If the request fails, find where with the
+retry the HTTP request. Expect HTTP 200. If the request fails, find the cause with the
 [three service checks](running-vms.md#ssh-and-forwarded-ports): the policy, then
 `scuro forward check demo-web 8080`, then the request. Stop the VM with `scuro stop demo-web`.
 
@@ -242,8 +242,8 @@ More in [importing](import.md).
 
 ## 3. A VM you already have
 
-A QEMU or libvirt VM keeps its own operating system and runs under Scuro's containment: no network card, a sandboxed
-QEMU and an owner. Your disk file is only read, and the VM works on its own copy.
+A QEMU or libvirt VM keeps its own operating system and runs with the isolation of Scuro. It has no network card, and
+its QEMU process runs in a sandbox. Scuro only reads your disk file. The VM works on its own copy.
 
 ```sh
 scuro import ~/vms/old-server.qcow2
@@ -259,8 +259,8 @@ virsh dumpxml web > web.xml
 scuro import -libvirt web.xml
 ```
 
-The import lists what it cannot carry over (network cards, host devices, shared folders) and asks before signing, because
-signing says the disk is yours. To check it: `scuro console old-server` reaches the login prompt, and inside the guest
+The import lists what it cannot import (network cards, host devices, shared directories). It asks before it signs, because
+your signature tells Scuro to trust the disk. To check it: `scuro console old-server` reaches the login prompt, and inside the guest
 `ip link` shows only the loopback interface.
 
 An imported VM boots its own kernel, so it is offline and has no verified root or measured boot. To give it policy
@@ -270,10 +270,10 @@ networking, health and a clean stop, add the guest agent:
 scuro agent install old-server
 ```
 
-If installation fails, keep the VM disk and resolve the reported error before retrying.
-After a successful install, the saved VM still has its own policy, with the old disk hash, and its
-own disk with the previous guest. Copy out any changes you need, verify the copy, and stop the VM.
-When you are ready to discard its private disk and start from the updated image, run:
+If the installation fails, keep the disk of the VM, correct the error and try again.
+After a successful installation, the saved VM still has its own policy with the old disk hash, and its
+own disk without the guest agent. Copy the files that you need out of the VM, check them, and stop the VM.
+The next block deletes the disk of the VM with all its data, and starts the VM from the new image:
 
 ```sh
 scuro disk rm old-server &&

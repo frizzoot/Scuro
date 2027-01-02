@@ -328,7 +328,7 @@ func checkBindDriver(d Device) error {
 	// Unbinding a display device from a live graphics driver can block
 	// indefinitely. Require the host to release it first.
 	if d.IsDisplay() && d.Driver != "" && d.Driver != vfioDriver {
-		return fmt.Errorf("gpu: %s is in use by the host %s driver. Hand it to VMs with: scuro gpu take %s", d.Addr, d.Driver, d.Addr)
+		return fmt.Errorf("gpu: %s is in use by the host %s driver. Take it for VMs with: scuro gpu take %s", d.Addr, d.Driver, d.Addr)
 	}
 	return nil
 }

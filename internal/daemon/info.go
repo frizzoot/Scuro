@@ -31,7 +31,7 @@ func (d *Daemon) info(name string) helperipc.Response {
 	if _, up, err := d.helperVM(name); err != nil {
 		return helperipc.Response{Error: err.Error()}
 	} else if up {
-		return helperipc.Response{Error: "the live VM's policy could not be recovered; its saved definition is not authority over this instance"}
+		return helperipc.Response{Error: "the policy of the running VM could not be recovered. Its saved definition can be different"}
 	}
 	sv, ok := d.saved().Get(name)
 	if !ok {
@@ -70,7 +70,7 @@ func addLive(d *helperipc.VMDetail, v *router.VM) {
 	}
 	if v.BudgetUncertain() {
 		d.BudgetState = "unknown"
-		d.Budget = []string{"Usage before daemon restart is unknown; limited traffic is blocked until the next budget period or an explicit VM restart"}
+		d.Budget = []string{"The daemon restarted, so the used byte budget is unknown. Limited traffic is blocked until the next budget period or until the VM is restarted"}
 		return
 	}
 	used := map[string]router.BudgetUse{}

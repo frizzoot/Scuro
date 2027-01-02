@@ -69,7 +69,7 @@ func (m *dashModel) removalQuestion(r dashResult) {
 	items := []menuItem{{label: "Cancel", note: "Keep the VM"}}
 	if rv.KeepsStorage() {
 		info = append(info, "", "The policy goes with the VM. Save Policy keeps a copy, for a new VM with the hostname "+rv.Name+" that attaches the kept storage.")
-		items = append(items, menuItem{label: "Save Policy", note: "Write " + rv.Name + ".json to the policy folder, then ask again"})
+		items = append(items, menuItem{label: "Save Policy", note: "Write " + rv.Name + ".json to the policy directory, then ask again"})
 	}
 	items = append(items, menuItem{label: "Remove", note: "Remove the VM and Its Policy", danger: true})
 	reviewed := reviewedRows(rv.Rows())

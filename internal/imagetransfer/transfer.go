@@ -140,7 +140,7 @@ func transfer(ctx context.Context, args []string, update, dry bool, approve func
 			return fmt.Errorf("release %d is not newer than installed/recorded release %d", next.Release, max(floor, old.Release))
 		}
 		fmt.Printf("Image %s   release %d -> %d\nPublisher SHA-256  %s\nInstalled  %s\nProposed   %s\n", name, old.Release, next.Release, next.Signer, old.ManifestDigest, next.ManifestDigest)
-		fmt.Println("The release floor will advance. Back up sealed vaults first. Each needs separate approval with scuro vault upgrade NAME before the next boot.")
+		fmt.Println("This host will then refuse older releases. Back up sealed vaults first. Each needs separate approval with scuro vault upgrade NAME before the next boot.")
 		if dry {
 			return nil
 		}
@@ -165,7 +165,7 @@ func transfer(ctx context.Context, args []string, update, dry bool, approve func
 		return fmt.Errorf("publishing failed. Run scuro image to see whether %s was installed: %w", name, err)
 	}
 	if update {
-		fmt.Printf("OK: Updated %s. Previous build retained. Trust and VM definitions unchanged.\n", name)
+		fmt.Printf("OK: Updated %s. The previous build is still on the host. Trusted keys and saved VMs did not change.\n", name)
 		return nil
 	}
 	fmt.Printf("OK: Installed %s\n    No keys or VM definitions changed\n    Make a VM with it: scuro create -image %s -from POLICY.json LABEL\n", name, name)

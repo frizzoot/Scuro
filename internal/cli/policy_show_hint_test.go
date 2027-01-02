@@ -22,7 +22,7 @@ func TestPolicyShowMissingName(t *testing.T) {
 		if rc := run(args, &out, &errb); rc != 1 {
 			t.Fatalf("%v: exit %d\n%s", args, rc, errb.String())
 		}
-		if !strings.Contains(errb.String(), "Hint: To inspect a VM, run scuro info VM. To inspect a policy file, run scuro policy show FILE") {
+		if !strings.Contains(errb.String(), "Hint: To see the rules of a VM, run scuro info VM. To see those of a policy file, run scuro policy show FILE") {
 			t.Errorf("%v:\n%s", args, errb.String())
 		}
 	}

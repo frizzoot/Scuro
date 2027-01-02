@@ -14,7 +14,7 @@ an existing Scuro installation. Use it to create VMs, open terminals, copy files
 and review network access.
 
 AI agents can inspect VMs through the Model Context Protocol (MCP) server.
-If you grant permission, they can start and use VMs under saved policies.
+If you allow it, they can start and use VMs with your saved policies.
 
 ![The terminal dashboard with four running VMs, their use of CPU and memory, and the protections of the selected VM](.github/dashboard.webp)
 
@@ -31,7 +31,7 @@ If you grant permission, they can start and use VMs under saved policies.
   runs the task, copies `result.txt` to the host, and removes the VM and its vault.
   [Try one isolated task](docs/recipes.md#try-one-isolated-task)
 - **Connect isolated environments.** The policy router allows a client VM to reach a
-  service VM when the client’s `routes` rule and the service’s `listen` rule agree.
+  service VM when the `routes` rule of the client and the `listen` rule of the service both allow it.
   Run `scuro info client` to see why a connection was denied. For external sites,
   `scuro net activity client` lists opened and refused connections while the VM runs.
   [Configure connections between VMs](docs/policy.md#how-vms-reach-each-other)
@@ -47,14 +47,14 @@ If you grant permission, they can start and use VMs under saved policies.
 ## What’s included
 
 - **VM manager.** Manages running and saved KVM VMs. Each VM runs in a sandboxed QEMU
-  process without a virtual network card or shared folders.
+  process without a virtual network card or shared directories.
 - **Policy router.** Checks guest connection requests against the VM’s policy and
   protects authenticated Scuro channels with post-quantum cryptography.
 - **Secret manager.** Stores credentials on the host. The policy router can supply a
   credential to a specified HTTPS destination.
 - **Vault manager.** Encrypted scratch storage lasts for one run. A vault keeps data across
-  boots. Scuro can bind a vault key to boot measurements and protect backup recovery
-  data with post-quantum cryptography.
+  boots. The key of a vault can depend on the boot measurements of its VM. Post-quantum cryptography
+  protects the backups.
 - **Peer tunnel.** Connects VMs on paired hosts over SSH when both policies allow the
   connection. Peering is experimental.
 - **Image and kernel manager.** Manages guest kernels and images with hybrid
@@ -119,7 +119,7 @@ Type `exit` to disconnect. The VM keeps running, and the vault keeps your packag
 | Return after a stop | `scuro start Debian && scuro ssh Debian` | Starts the same saved system, with its packages and files. |
 | Reuse the settings | `scuro clone -start Debian Test` | Starts a separate VM with the same image and policy and new storage. Files in the first VM's vault stay there. |
 
-In the dashboard (`scuro dashboard`), press `n` on Machines: the New VM form comes filled in.
+In the dashboard (`scuro dashboard`), press `n` on Machines. The New VM form is already filled in.
 Change any setting, then choose **Create and Connect**. [Try one isolated task](docs/recipes.md#try-one-isolated-task) ·
 [When installation stops](docs/getting-started.md#when-installation-stops)
 

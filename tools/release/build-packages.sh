@@ -79,7 +79,7 @@ chmod 0755 "$stage/libexec/gpu-host.sh"
 install -m 0644 "$repo/packaging/host-setup.sh" "$stage/libexec/"
 install -m 0644 "$repo"/images/kernel/*.config "$repo"/images/kernel/cmdline.txt "$stage/libexec/kernel/"
 install -m 0755 "$repo"/images/kernel/*.sh "$stage/libexec/kernel/"
-# scuro gpu setup: the driver volume build, in the source folder's layout.
+# scuro gpu setup: the driver volume build, in the source directory's layout.
 install -m 0644 "$repo/packaging/ui.sh" "$stage/libexec/packaging/"
 install -m 0755 "$repo/images/build-volume.sh" "$stage/libexec/images/"
 install -m 0755 "$repo/images/gpu/build-driver.sh" "$repo/images/gpu/build-nvidia-modules.sh" "$stage/libexec/images/gpu/"

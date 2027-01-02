@@ -15,9 +15,9 @@ import (
 )
 
 // fakeSudo stands in for sudo, which the scripts run each privileged command
-// with. It works below a folder instead of in /etc and notes each command. The
+// with. It works below a directory instead of in /etc and notes each command. The
 // command with the number SCURO_TEST_STOP and those after it do not run, as in
-// a power cut. The write with the number SCURO_TEST_FULL fills the disk.
+// a power failure. The write with the number SCURO_TEST_FULL fills the disk.
 const fakeSudo = `#!/bin/sh
 n=1
 if [ -e "$SCURO_TEST_ROOT/commands" ]; then
@@ -58,7 +58,7 @@ func readCommands(t *testing.T, root string) [][]string {
 }
 
 // notOnDisk follows the commands and returns what they left open: the files
-// whose content a power cut can empty, and the files and folders whose name
+// whose content a power failure can empty, and the files and directories whose name
 // it can lose.
 func notOnDisk(commands [][]string) (data, names map[string]bool) {
 	data, names = map[string]bool{}, map[string]bool{}
@@ -195,14 +195,14 @@ var setupSteps = []struct {
 		"/etc/scuro/policies/debian.json": "",
 	}},
 	{"apparmor", `setup_swtpm_apparmor apparmor/swtpm-scuro || [ $? -eq 2 ]`, map[string]string{
-		"/etc/apparmor.d/local/usr.bin.swtpm": "# rule of the administrator\n# BEGIN scuro\nold\n# END scuro\n",
+		"/etc/apparmor.d/local/usr.bin.swtpm": "# rule of the host\n# BEGIN scuro\nold\n# END scuro\n",
 	}},
 	{"owner", `setup_owner package`, map[string]string{
 		"/etc/scuro/installer": "source\n",
 	}},
 }
 
-// A power cut or a full disk during an install leaves each file as it was or
+// A power failure or a full disk during an install leaves each file as it was or
 // complete, never empty, and the next install finishes the work.
 func TestHostSetupSurvivesPowerCut(t *testing.T) {
 	for _, step := range setupSteps {
@@ -249,7 +249,7 @@ func TestHostSetupSurvivesPowerCut(t *testing.T) {
 				}
 				for i, c := range commands {
 					n := i + 1
-					what := fmt.Sprintf("power cut at command %d", n)
+					what := fmt.Sprintf("power failure at command %d", n)
 					root := host()
 					if out, err := hostSetup(t, root, step.script, "SCURO_TEST_STOP="+strconv.Itoa(n)); err == nil && step.name != "apparmor" {
 						// (A host whose swtpm profile cannot be read has none to change.)
@@ -284,7 +284,7 @@ func TestHostSetupSurvivesPowerCut(t *testing.T) {
 
 var unfinished = regexp.MustCompile(`\.[A-Za-z0-9]{6}$`) // the names of mktemp
 
-// newFiles are the unfinished files and folders below root/etc.
+// newFiles are the unfinished files and directories below root/etc.
 func newFiles(t *testing.T, root string) []string {
 	t.Helper()
 	var found []string
@@ -325,7 +325,7 @@ for p in $pids; do wait "$p" || exit 1; done`)
 	}
 }
 
-// The printed commands work for a folder with any name.
+// The printed commands work for a directory with any name.
 func TestQuoted(t *testing.T) {
 	for _, text := range []string{"/usr/share/scuro/keys/a-1.pub", "/home/me/My Files/a.pub", "it's; $(touch x) `x` \"\\", "", "~/a", "*"} {
 		out, err := exec.Command("sh", "-c", `. ./host-setup.sh; quoted "$1"`, "sh", text).Output()
@@ -338,8 +338,8 @@ func TestQuoted(t *testing.T) {
 	}
 }
 
-// An empty key or a folder that is gone can be a damaged install, or an
-// administrator who took the trust away. The installer writes the key again only
+// An empty key or a directory that is gone can be a damaged install, or
+// root took the trust away on purpose. The installer writes the key again only
 // when the first install did not finish, and asks in all other cases.
 func TestReleaseKeyRepair(t *testing.T) {
 	good := readTestFile(t, kernelKey)
@@ -347,25 +347,25 @@ func TestReleaseKeyRepair(t *testing.T) {
 	const none = "none"
 	for name, c := range map[string]struct {
 		key, installer string // none: the file is missing
-		folder         bool   // the key folder exists without the key
+		folder         bool   // the key directory exists without the key
 		used           bool   // the host has a selected kernel
 		want           string // the key file after the install
 		says           string
 		refuses        bool
 	}{
-		"first install":            {key: none, installer: none, want: good},
-		"no folder, finished":      {key: none, installer: "package\n", used: true, want: none, says: "/etc/scuro/kernel-keys is missing, so no kernel can start", refuses: true},
-		"no folder, no kernel yet": {key: none, installer: "source\n", want: good}, // the source installer writes its record first
-		"no folder, no installer":  {key: none, installer: none, used: true, want: good},
-		"valid":                    {key: good, installer: "package\n", want: good},
-		"another valid key":        {key: other, installer: none, want: other},
-		"removed":                  {key: none, folder: true, installer: "package\n", want: none},
-		"removed, unfinished":      {key: none, folder: true, installer: none, want: none},
-		"empty, no installer":      {key: "", installer: none, want: good, says: "The first install did not finish"},
-		"empty, empty installer":   {key: "", installer: "", want: good, says: "The first install did not finish"},
-		"empty, finished":          {key: "", installer: "package\n", want: "", says: "is empty or damaged", refuses: true},
-		"damaged, finished":        {key: "\x00\x00\x00", installer: "source\n", want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
-		"damaged, unfinished":      {key: "\x00\x00\x00", installer: none, want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
+		"first install":               {key: none, installer: none, want: good},
+		"no directory, finished":      {key: none, installer: "package\n", used: true, want: none, says: "/etc/scuro/kernel-keys is missing, so no kernel can start", refuses: true},
+		"no directory, no kernel yet": {key: none, installer: "source\n", want: good}, // the source installer writes its record first
+		"no directory, no installer":  {key: none, installer: none, used: true, want: good},
+		"valid":                       {key: good, installer: "package\n", want: good},
+		"another valid key":           {key: other, installer: none, want: other},
+		"removed":                     {key: none, folder: true, installer: "package\n", want: none},
+		"removed, unfinished":         {key: none, folder: true, installer: none, want: none},
+		"empty, no installer":         {key: "", installer: none, want: good, says: "The first install did not finish"},
+		"empty, empty installer":      {key: "", installer: "", want: good, says: "The first install did not finish"},
+		"empty, finished":             {key: "", installer: "package\n", want: "", says: "is empty or damaged", refuses: true},
+		"damaged, finished":           {key: "\x00\x00\x00", installer: "source\n", want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
+		"damaged, unfinished":         {key: "\x00\x00\x00", installer: none, want: "\x00\x00\x00", says: "is empty or damaged", refuses: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -432,7 +432,7 @@ func TestReleaseKeySourceIsDamaged(t *testing.T) {
 		t.Errorf("%v: %s", err, out)
 	}
 	if _, err := os.Stat(root + "/etc/scuro/kernel-keys"); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("a key folder was made: %v", err)
+		t.Errorf("a key directory was made: %v", err)
 	}
 }
 
@@ -455,14 +455,14 @@ func TestFirewallKeepsSavedSettings(t *testing.T) {
 	}
 }
 
-func TestSetupKeepsAdministratorFiles(t *testing.T) {
+func TestSetupKeepsFilesOfTheHost(t *testing.T) {
 	root := t.TempDir()
 	const policy, local = "/etc/scuro/policies/debian.json", "/etc/apparmor.d/local/usr.bin.swtpm"
 	writeTestFile(t, root+policy, "{}\n")
 	if out, err := hostSetup(t, root, "setup_debian_policy ../images/debian/policy.json"); err != nil || out != "kept\n" {
 		t.Errorf("%v: %s", err, out)
 	}
-	writeTestFile(t, root+policy, "") // a power cut
+	writeTestFile(t, root+policy, "") // a power failure
 	if out, err := hostSetup(t, root, "setup_debian_policy ../images/debian/policy.json"); err != nil || out != "installed\n" {
 		t.Errorf("%v: %s", err, out)
 	}

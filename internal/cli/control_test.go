@@ -130,10 +130,10 @@ func TestControlStatusRowsAreAligned(t *testing.T) {
 	var b bytes.Buffer
 	writeControlStatus(&b, &helperipc.ControlStatus{TrafficBlocked: true, Network: true, HostVMs: true, Unknown: 1,
 		VM: []helperipc.ControlVM{{Name: "web", State: "paused"}, {Name: "builder", State: "running", Problem: "QMP unavailable"}}})
-	want := "Scope          My Workloads\n" +
+	want := "Scope          My VMs\n" +
 		"Networking     Blocked\n" +
-		"VMs            Administrator · 1/2 paused\n" +
-		"Administrator  Active\n" +
+		"VMs            Paused by root · 1/2 paused\n" +
+		"Root Control   Active\n" +
 		"Unknown Owner  1 VM\n" +
 		"    web      Paused\n" +
 		"    builder  Running  QMP unavailable\n"

@@ -30,13 +30,13 @@ func (d *Daemon) bindRuntime(v *router.VM, info helperipc.VMInfo, forget bool) {
 			return err
 		}
 		if r == nil {
-			return errors.New("helper returned no runtime acknowledgment")
+			return errors.New("the helper did not confirm that it saved the record of the running VM")
 		}
 		if r.Error != "" {
 			return errors.New(r.Error)
 		}
 		if len(r.VMs) != 1 || !sameRuntimeVM(info, r.VMs[0]) {
-			return errors.New("VM instance changed while retaining runtime state")
+			return errors.New("another VM started while the record of this VM was saved")
 		}
 		return nil
 	})
@@ -50,14 +50,14 @@ func (d *Daemon) RestoreRunning() error {
 		return nil
 	}
 	if d.Controls == nil || d.Controls.dir == "" {
-		return errors.New("daemon reconnection requires durable control state")
+		return errors.New("the daemon needs a state directory to reconnect the network of running VMs")
 	}
 	r, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpList})
 	if err != nil {
 		return err
 	}
 	if r == nil {
-		return errors.New("helper returned no live inventory")
+		return errors.New("the helper did not list the running VMs")
 	}
 	if r.Error != "" {
 		return errors.New(r.Error)
@@ -67,15 +67,15 @@ func (d *Daemon) RestoreRunning() error {
 	seenCIDs := map[uint32]bool{}
 	for _, info := range r.VMs {
 		if seenNames[info.Name] || seenCIDs[info.CID] {
-			return errors.New("helper live inventory has duplicate names or CIDs")
+			return errors.New("the list of running VMs from the helper has a name or CID twice")
 		}
 		seenNames[info.Name] = true
 		seenCIDs[info.CID] = true
 	}
 	for _, info := range r.VMs {
 		if err := d.restoreOne(info); err != nil {
-			d.recoveryProblems[info.Instance] = "Retained without network reconnection: " + err.Error()
-			d.Log.Error("VM reconnection refused; live instance retained", "name", info.Name, "instance", info.Instance, "err", err)
+			d.recoveryProblems[info.Instance] = "The VM runs, but without a network: " + err.Error()
+			d.Log.Error("could not reconnect the network of a running VM; the VM keeps running", "name", info.Name, "instance", info.Instance, "err", err)
 		}
 	}
 	return nil
@@ -83,20 +83,20 @@ func (d *Daemon) RestoreRunning() error {
 
 func (d *Daemon) restoreOne(info helperipc.VMInfo) error {
 	if info.Instance == "" || info.PID <= 0 || info.CID < 3 || info.OwnerUID == nil || *info.OwnerUID < 0 {
-		return errors.New("helper did not identify the exact live owner and instance")
+		return errors.New("the helper did not confirm the running VM and its owner")
 	}
 	r, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpRuntimeLoad, Name: info.Name, ExpectedInstance: info.Instance})
 	if err != nil {
 		return err
 	}
 	if r == nil {
-		return errors.New("helper returned no runtime record")
+		return errors.New("the helper has no record of this running VM")
 	}
 	if r.Error != "" {
 		return errors.New(r.Error)
 	}
 	if len(r.VMs) != 1 || !sameRuntimeVM(info, r.VMs[0]) {
-		return errors.New("live VM identity changed during reconnection")
+		return errors.New("another VM started during the reconnection")
 	}
 	v, forget, noInspect, err := router.RestoreRuntime(info, r.Runtime)
 	if err != nil {
@@ -112,10 +112,10 @@ func (d *Daemon) restoreOne(info helperipc.VMInfo) error {
 		trust = chansec.EncodePin(d.ID.Public)
 	}
 	if v.Secure != secure || r.RuntimeTrust != trust || noInspect != d.NoInspect {
-		return errors.New("running VM protection settings differ from this daemon")
+		return errors.New("the VM was started with other protection settings than this daemon uses")
 	}
 	if !info.NoAgent && v.EndToEnd != v.Pol().Network.EndToEndOn() {
-		return errors.New("retained policy does not match the live end-to-end protection")
+		return errors.New("the end-to-end encryption in the saved policy is not the one that the VM runs with")
 	}
 	d.bindRuntime(v, info, forget)
 	d.VMs.Add(v)
@@ -132,7 +132,7 @@ func (d *Daemon) restoreOne(info helperipc.VMInfo) error {
 		text = []byte(sv.Policy)
 	}
 	if err := d.saved().Put(SavedVM{Name: info.Name, Image: info.Image, Owner: v.Owner, Policy: string(text), Forget: forget, KeepMinRelease: keepMinRelease, Instance: info.Instance, LoginKeys: keys}); err != nil {
-		d.Log.Warn("reconnected VM could not be saved for a later boot", "name", info.Name, "err", err)
+		d.Log.Warn("could not save the definition of a running VM for its next start", "name", info.Name, "err", err)
 	}
 	d.Log.Info("VM reconnected", "name", info.Name, "instance", info.Instance, "owner_uid", v.Owner, "budget_unknown", v.BudgetUncertain())
 	return nil
@@ -149,14 +149,14 @@ func (d *Daemon) annotateRecovery(rows []helperipc.VMInfo) {
 			continue
 		}
 		if live, ok := d.VMs.ByName(v.Name); ok && live.Instance == v.Instance && live.CID == v.CID && live.Recovered() {
-			v.Recovery = "Reconnected after daemon restart"
+			v.Recovery = "The network was reconnected after a restart of the daemon"
 			if live.BudgetUncertain() {
-				v.Recovery += "; byte budget unknown, limited traffic blocked"
+				v.Recovery += ". The used byte budget is unknown, so limited traffic is blocked"
 			}
 		}
 	}
 }
 
 func runtimeStartError(name string, err error) helperipc.Response {
-	return helperipc.Response{Error: fmt.Sprintf("%s remains running but its network was not registered: %v. Inspect scuro ps -a and the logs before recovery", name, err)}
+	return helperipc.Response{Error: fmt.Sprintf("%s is running, but has no network: %v. Check it with scuro ps -a and sudo journalctl -u scuro", name, err)}
 }

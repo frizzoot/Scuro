@@ -150,7 +150,7 @@ func writeAttestation(stdout, stderr io.Writer, name string, a *helperipc.Attest
 	}
 	if !r.Quote.Verified {
 		for _, p := range r.Quote.Problems {
-			term.UIErr(stderr, "Attestation failed: "+p, "Do not trust this VM. Stop it and look at: scuro logs "+name)
+			term.UIErr(stderr, "Attestation failed: "+p, "Do not trust this VM. Stop it and read its console log: scuro logs "+name)
 		}
 		for _, p := range r.Image.Problems {
 			term.UIErr(stderr, p)

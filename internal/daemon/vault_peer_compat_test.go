@@ -104,7 +104,7 @@ func TestVaultUpgradeKeepsAChangeMadeMeanwhile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if r := d.DoAs(1000, apply); !strings.Contains(r.Error, "changed meanwhile") {
+	if r := d.DoAs(1000, apply); !strings.Contains(r.Error, "changed at the same time") {
 		t.Fatalf("%+v", r)
 	}
 	if sv, _ := d.Saved.Get("demo"); sv.Policy != applied {
@@ -174,7 +174,7 @@ func TestVaultUpgradeWithoutASavedVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	status = helperipc.VaultUpgradeReady
-	if err := d.upgradeStep(SavedVM{Name: "demo", Owner: 1000, Image: "base", Policy: sv.Policy, vaultOnly: true}, sv.Policy, vaultformat.UpgradeReseal, "id"); err == nil || !strings.Contains(err.Error(), "changed meanwhile") {
+	if err := d.upgradeStep(SavedVM{Name: "demo", Owner: 1000, Image: "base", Policy: sv.Policy, vaultOnly: true}, sv.Policy, vaultformat.UpgradeReseal, "id"); err == nil || !strings.Contains(err.Error(), "changed at the same time") {
 		t.Fatal(err)
 	}
 }

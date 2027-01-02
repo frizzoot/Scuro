@@ -616,7 +616,7 @@ func explainSite(code router.Cause, host string, port int, d *helperipc.VMDetail
 	case router.PortBlocked:
 		return fmt.Sprintf("Port %d is blocked for every VM, whatever its policy allows.", port)
 	case router.ResolvesToBlockedAddress:
-		return host + " points to a private or local address, which a rule for a public name never reaches."
+		return host + " has a private or local address. A rule for a public name does not allow such an address."
 	case router.InspectionOff:
 		return "The rule for " + host + " is read-only or swaps a credential. Both need inspection. Inspection is off on this host."
 	case router.NetworkingBlocked:

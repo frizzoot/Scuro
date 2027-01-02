@@ -23,7 +23,7 @@ func projectCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 // projectInit saves scuro.json in dir. Its members are the policy files of
-// the folder, and its record is the access they give.
+// the directory, and its record is the access they give.
 func projectInit(dir string, files []string, preview bool, stdout, stderr io.Writer) int {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -32,7 +32,7 @@ func projectInit(dir string, files []string, preview bool, stdout, stderr io.Wri
 	}
 	defer root.Close()
 	if _, err := root.Lstat(app.ProjectFile); err == nil {
-		term.UIErr(stderr, "Cannot create the project. This folder already has scuro.json")
+		term.UIErr(stderr, "Cannot create the project. This directory already has scuro.json")
 		return 1
 	} else if !errors.Is(err, os.ErrNotExist) {
 		term.UIErr(stderr, term.ErrText(err))
@@ -64,7 +64,7 @@ func projectInit(dir string, files []string, preview bool, stdout, stderr io.Wri
 	return 0
 }
 
-// draftProject reads the policy files of the folder, or the files named,
+// draftProject reads the policy files of the directory, or the files named,
 // and records the access they give. Routes that do not work are returned,
 // not recorded.
 func draftProject(root *os.Root, files []string) (*policy.Project, []app.RouteCheck, error) {
@@ -87,7 +87,7 @@ func draftProject(root *os.Root, files []string) (*policy.Project, []app.RouteCh
 		}
 	}
 	if len(files) == 0 || len(files) > policy.MaxProjectMembers {
-		return nil, nil, &app.HintError{Msg: fmt.Sprintf("A project folder needs 1 to %d policy files", policy.MaxProjectMembers), Hint: hint}
+		return nil, nil, &app.HintError{Msg: fmt.Sprintf("A project directory needs 1 to %d policy files", policy.MaxProjectMembers), Hint: hint}
 	}
 	p := &policy.Project{Version: 1, Members: []policy.ProjectMember{}, Routes: []policy.ProjectRoute{}, HostExec: []string{}}
 	var ends []app.PolicyEnd
@@ -95,7 +95,7 @@ func draftProject(root *os.Root, files []string) (*policy.Project, []app.RouteCh
 	for _, file := range files {
 		file = filepath.Clean(file)
 		if !policy.ValidProjectPath(file) || file == app.ProjectFile {
-			return nil, nil, &app.HintError{Msg: fmt.Sprintf("Use a policy file inside this folder instead of %q", file), Hint: hint}
+			return nil, nil, &app.HintError{Msg: fmt.Sprintf("Use a policy file inside this directory instead of %q", file), Hint: hint}
 		}
 		end, _, err := app.ProjectPolicy(root, file)
 		if err != nil {

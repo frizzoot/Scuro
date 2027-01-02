@@ -135,7 +135,7 @@ func plainRender(m *dashModel) string {
 }
 
 // The list shows files: name, check, the hostname written in each and its
-// folder. It says nothing about which VMs use a file.
+// directory. It says nothing about which VMs use a file.
 func TestPolicyListStates(t *testing.T) {
 	cases := []struct{ file, want string }{
 		{polBase, "Valid"},
@@ -155,7 +155,7 @@ func TestPolicyListStates(t *testing.T) {
 			}
 		}
 	}
-	// Two files of the same name are told apart by their folders.
+	// Two files of the same name are told apart by their directories.
 	m := polModel(t, polBase, polBase, true)
 	other := t.TempDir()
 	os.WriteFile(filepath.Join(other, "web.json"), []byte(polBase), 0o644)
@@ -459,7 +459,7 @@ func TestApplyOutcome(t *testing.T) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}
-	if got := say(true, &helperipc.Response{Apply: &helperipc.ApplyResult{Live: true}}); got != "Saved the rules in force for the next start of web" {
+	if got := say(true, &helperipc.Response{Apply: &helperipc.ApplyResult{Live: true}}); got != "Saved the active rules for the next start of web" {
 		t.Errorf("save of live rules: %q", got)
 	}
 	if got, warn := applyOutcome("web", "base.json", false, &helperipc.Response{Apply: &helperipc.ApplyResult{Live: true, Changes: []string{"+ a"}, SaveFailed: true}}); !warn ||
@@ -500,7 +500,7 @@ func TestPolicyRowsKeepAccessAtNarrowWidths(t *testing.T) {
 		var lines []string
 		m.policyRows(p, w, &lines)
 		text := strings.Join(lines, "\n")
-		for _, want := range []string{"Full access, port 443:", "Image Pins  sha256:abababababababab", "llm-token: real value in LLAMA_API_KEY"} {
+		for _, want := range []string{"Full access, port 443:", "Images      sha256:abababababababab", "llm-token: real value in LLAMA_API_KEY"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("width %d lacks %q:\n%s", w, want, text)
 			}

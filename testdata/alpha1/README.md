@@ -6,7 +6,7 @@ Tests named `Old` read it with the code of today. They take a copy from `interna
 
 **Do not change a file here to make a test pass.** Such a failure means that an upgrade from alpha 1 would lose something. Keep the old form readable, or change the data to a new form when Scuro first reads it, with a test for that.
 
-| Folder | On a host |
+| Directory | On a host |
 | --- | --- |
 | `daemon` | `/var/lib/scuro-daemon`: VMs, held VMs and networks, secrets without a TPM |
 | `sealed-secrets` | The secrets on a host with a TPM. The tests use a stand-in for the TPM |

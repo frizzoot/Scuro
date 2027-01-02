@@ -28,7 +28,7 @@ type RemovalReview struct {
 	VaultsUnknown      bool
 	Disk               *helperipc.DiskInfo
 	DisksUnknown       bool
-	// DiskUnreadable: a disk folder with the name exists, but its record
+	// DiskUnreadable: a disk directory with the name exists, but its record
 	// cannot be read, so its size and whether it can be reused are not
 	// known. DisksUnknown is set too.
 	DiskUnreadable bool
