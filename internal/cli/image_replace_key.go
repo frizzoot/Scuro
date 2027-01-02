@@ -117,6 +117,9 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 		return err
 	}
 	writeKeyUse(out, old, use)
+	if _, mine := k.ownKey(old); !mine {
+		term.UIWarn(out, "You have no file of this key. If it belongs to another builder, this host would take their images for yours and refuse their next ones")
+	}
 	if dry {
 		term.UINote(out, "Dry run. No changes.")
 		return nil
@@ -175,6 +178,20 @@ func (k keyReplacer) current() (key imagesig.PublicKey, private bool) {
 		return imagesig.PublicKey{}, false
 	}
 	return key, false
+}
+
+// ownKey is the public key with this ID, if the user has or had its pair.
+func (k keyReplacer) ownKey(id string) (imagesig.PublicKey, bool) {
+	if key, _ := k.current(); key.ID == id {
+		return key, true
+	}
+	replaced, _ := filepath.Glob(filepath.Join(k.dir, "image-signing.old-*.pub"))
+	for _, file := range replaced {
+		if key, err := imagesig.ReadPublicFile(file); err == nil && key.ID == id {
+			return key, true
+		}
+	}
+	return imagesig.PublicKey{}, false
 }
 
 // next is the new key of an interrupted replacement, or nil.
