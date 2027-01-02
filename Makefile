@@ -11,7 +11,7 @@ export GOTOOLCHAIN
 
 # Every directory under cmd/ is a binary, so adding one needs no Makefile edit.
 BINS := $(notdir $(wildcard cmd/*))
-.PHONY: all build check test race mac sbom clean FORCE
+.PHONY: all build check test race mac mac-vm sbom clean FORCE
 
 all: build
 
@@ -69,6 +69,19 @@ mac:
 	@if [ "$$(uname -s)" = Darwin ]; then \
 		$(TEST_GO) $(MAC_TESTS:%=./internal/%) && $(TEST_GO) -run TestOtherSystems ./internal/cli; \
 	else echo "The tests need a Mac"; fi
+
+# mac-vm: the tests of VMs on a Mac with Apple Silicon, for a Mac with Xcode or its
+# command line tools. The signature "-" needs no account at Apple. See
+# tools/mac/README.md.
+VZ := tools/mac/scuro-vz
+mac-vm:
+	@mkdir -p bin/mac
+	$(GO) build $(GOFLAGS) -o bin/mac/mac ./tools/mac
+	swiftc -O -swift-version 5 -target arm64-apple-macos14.0 -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist \
+		-Xlinker $(VZ)/Info.plist $(VZ)/main.swift -o bin/mac/scuro-vz
+	cp bin/mac/scuro-vz bin/mac/scuro-vz-sandboxed
+	codesign --force --sign - --entitlements $(VZ)/plain.entitlements bin/mac/scuro-vz
+	codesign --force --sign - --entitlements $(VZ)/sandboxed.entitlements bin/mac/scuro-vz-sandboxed
 
 # SBOM: embedded module info and checksums of the binaries, plus a CycloneDX
 # document (bin/sbom.cdx.json) covering the host tools and the Debian image.

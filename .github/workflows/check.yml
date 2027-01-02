@@ -55,3 +55,17 @@ jobs:
         run: uname -m; sw_vers; xcrun --show-sdk-version; sysctl kern.hv_support
       - name: make mac
         run: mkdir /private/tmp/go && TMPDIR=/private/tmp/go make mac
+      # This runner cannot run VMs. It compiles the tests of VMs on a Mac and checks
+      # what they can do without one.
+      - name: make mac-vm
+        run: |
+          make mac-vm
+          mkdir -p /private/tmp/scuro-mac /private/tmp/go
+          export TMPDIR=/private/tmp/go CGO_ENABLED=0 SCURO_VZ_FILES=/private/tmp/scuro-mac
+          for program in scuro-vz scuro-vz-sandboxed; do
+            codesign --display --entitlements - "bin/mac/$program"
+            "bin/mac/$program" facts
+            "bin/mac/$program" reach 127.0.0.1 9 | tee /private/tmp/reach
+            SCURO_VZ=$PWD/bin/mac/$program go test -count=1 -v ./tools/mac
+          done
+          grep -qx 'Operation not permitted' /private/tmp/reach
