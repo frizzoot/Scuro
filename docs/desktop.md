@@ -14,6 +14,11 @@ and requires an existing Scuro installation. The command line and the
    On Windows 11, open `scuro-desktop.exe` and select the host in the window
    header to choose the WSL2 distribution that contains Scuro.
 
+To manage Scuro on another Linux computer, select the host in the window header, then
+**Add Host**. Desktop connects with the SSH client of your system and an SSH key. Compare the
+key of the host before the first connection. The other computer needs Scuro, and the
+account must be able to run `scuro doctor` there without `sudo`.
+
 Desktop runs `scuro` commands under your Linux account. It uses the same VMs,
 projects, and policies that you see in the terminal. If you make a change in
 the terminal, press **F5** in Desktop to refresh the list.
@@ -31,6 +36,14 @@ the VM now or **Save Stopped** to start it later.
 
 ## Work with VMs
 
+- **Live View.** Open a running VM, then **Live View**. It displays the use of the CPU, memory and
+  disks, the blocked requests, the recent activity and the console log, and updates automatically.
+  **Allow Read-Only** displays the new rule for a blocked site before you add it. **Open Shell** and
+  **Open Terminal** open a terminal on the same page.
+- **Network block.** **Block Network** blocks the network of one running VM. Logins, commands and
+  copies from the host still work. **Restore Network** ends the block.
+- **New build of an image.** Under **Host**, open **Upgrades** and select **Review Rebuild**. Desktop
+  displays what changes before the build starts.
 - **Copy files.** Select **Copy Files** on a running VM. Its policy must allow
   SSH from the host or host commands. Desktop uses SSH if both are available.
 - **Connect VMs.** Open a [project](projects.md) on **Home**. Select

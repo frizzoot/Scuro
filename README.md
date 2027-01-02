@@ -11,7 +11,7 @@ Scuro includes a command-line interface (CLI) and a terminal dashboard.
 [Scuro Desktop](https://github.com/frizzoot/Scuro-Desktop) is a graphical app for
 Linux and Windows 11 with WSL2. It is a **separate, optional download** and requires
 an existing Scuro installation. Use it to create VMs, open terminals, copy files,
-and review network access.
+and review network access. It can also manage Scuro on other Linux computers over SSH.
 
 AI agents can inspect VMs through the Model Context Protocol (MCP) server.
 If you allow it, they can start and use VMs with your saved policies.
@@ -65,7 +65,7 @@ If you allow it, they can start and use VMs with your saved policies.
 - **Agent tools.** Includes JSON output, `scuro exec`, a portable skill, and an MCP server
   with read-only access by default.
 - **Terminal dashboard.** Shows the host and its VMs. Use it to manage VMs and inspect their
-  policies.
+  policies. Live View displays the resource use, blocked requests and log of one VM next to its terminal.
 
 ## Quick start
 
