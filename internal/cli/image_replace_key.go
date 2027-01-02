@@ -37,7 +37,7 @@ func imageReplaceKey(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	fs.Usage = flagUsage(fs, stderr)
 	fs.SetOutput(stderr)
 	old := fs.String("old", "", "ID of the key to replace (default: your signing key)")
-	dry := fs.Bool("dry-run", false, "show what the key signed, and change nothing")
+	dry := fs.Bool("dry-run", false, "list what the old key signed, and change nothing")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -64,9 +64,9 @@ func imageReplaceKey(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		},
 		confirm: func() error {
 			if !canPrompt(stdout) {
-				return errors.New("a new signing key requires confirmation in a terminal. No changes")
+				return errors.New("the replacement requires confirmation in a terminal. No changes")
 			}
-			if !confirmYes(stdin, stdout, "Sign all of these with a new key? Go on only if you know them all") {
+			if !confirmYes(stdin, stdout, "Sign all of these items with a new key? Continue only if you recognize each item") {
 				return errors.New("replacement canceled. No changes")
 			}
 			return nil
@@ -118,7 +118,7 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 	}
 	writeKeyUse(out, old, use)
 	if _, mine := k.ownKey(old); !mine {
-		term.UIWarn(out, "You have no file of this key. If it belongs to another builder, this host would take their images for yours and refuse their next ones")
+		term.UIWarn(out, "The key folder has no copy of this key. Do not replace the key of another person, because this host would then refuse their next images")
 	}
 	if dry {
 		term.UINote(out, "Dry run. No changes.")
@@ -188,7 +188,7 @@ func (k keyReplacer) noKey(out io.Writer) error {
 		}
 	}
 	term.UIRows(out, rows...)
-	return errors.New("no signing key in " + k.dir + ". Give the ID of the old key with -old")
+	return errors.New("no signing key in " + k.dir + ". Run the command again with -old and the ID of the old key")
 }
 
 // makeDir makes dir and its missing parents, so that they survive a power
@@ -292,8 +292,8 @@ func (k keyReplacer) finish(next imagesig.PublicKey, out io.Writer) error {
 
 func (k keyReplacer) report(next imagesig.PublicKey, out io.Writer) {
 	term.UIOK(out, "Replaced the image signing key")
-	term.UIRows(out, [2]string{"Key", next.ID}, [2]string{"Private Key", filepath.Join(k.dir, keyFile)}, [2]string{"Old Key", filepath.Join(k.dir, "image-signing.old-*")})
-	term.UINote(out, "Back up the new private key off this machine. Vault backups from before need the old public key.")
+	term.UIRows(out, [2]string{"Key", next.ID}, [2]string{"Private Key", filepath.Join(k.dir, keyFile)}, [2]string{"Old Key Files", filepath.Join(k.dir, "image-signing.old-*")})
+	term.UINote(out, "Back up the new private key on another computer. Vault backups from before the replacement still need the old public key.")
 }
 
 // trustedIn is the row for a file that trusts a key.
@@ -314,7 +314,7 @@ func writeKeyUse(out io.Writer, id string, use helper.KeyUse) {
 	for _, g := range use.Grants {
 		rows = append(rows, trustedIn(g))
 	}
-	for _, kind := range [][2]string{{helper.SignedImage, "Images"}, {helper.SignedBuild, "Kept for Vaults"}, {helper.SignedVolume, "Volumes"}} {
+	for _, kind := range [][2]string{{helper.SignedImage, "Images"}, {helper.SignedBuild, "Builds for Vaults"}, {helper.SignedVolume, "Volumes"}} {
 		var names []string
 		for _, i := range use.Items {
 			if i.Kind != kind[0] {
@@ -332,7 +332,7 @@ func writeKeyUse(out io.Writer, id string, use helper.KeyUse) {
 	}
 	term.UIRows(out, rows...)
 	for _, dir := range use.Unusable {
-		term.UIWarn(out, "The signature in %s is not valid now, and stays as it is", dir)
+		term.UIWarn(out, "The signature in %s is already invalid. Scuro does not replace it", dir)
 	}
-	term.UINote(out, "Only the signatures change. The images, their release numbers and the vaults stay as they are.")
+	term.UINote(out, "Only the signatures change. The images, their release numbers and the vaults do not change.")
 }

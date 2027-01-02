@@ -63,7 +63,7 @@ type KeyUse struct {
 func (u KeyUse) Replaceable() error {
 	for _, g := range u.Grants {
 		if filepath.Base(g.File) == helperipc.ReleaseKeyFile {
-			return fmt.Errorf("%s is the key of the Scuro releases, so another key cannot take its place", g.Key.ID)
+			return fmt.Errorf("cannot replace %s. It is the key of the Scuro releases", g.Key.ID)
 		}
 	}
 	return nil
@@ -237,7 +237,7 @@ func (u *KeyUse) add(id string, keys []imagesig.PublicKey, kind, dir string, nam
 func ReplaceLocalKey(in io.Reader) error {
 	data, err := io.ReadAll(io.LimitReader(in, maxKeyReplacement+1))
 	if err != nil || len(data) > maxKeyReplacement {
-		return errors.New("cannot read a bounded key replacement")
+		return errors.New("the key replacement is too large or cannot be read")
 	}
 	var r KeyReplacement
 	if err := strictjson.Unmarshal(data, &r); err != nil {
@@ -256,7 +256,7 @@ func ReplaceLocalKey(in io.Reader) error {
 func (s KeyStores) Replace(r KeyReplacement) error {
 	next, err := imagesig.ParsePublic(r.New)
 	if err != nil || !bytes.Equal(r.New, imagesig.MarshalPublic(next)) {
-		return errors.New("expected one public key without limits")
+		return errors.New("the new public key is not valid")
 	}
 	if next.ID == r.Old {
 		return errors.New("the new key is the old key")
@@ -292,7 +292,7 @@ func (s KeyStores) Replace(r KeyReplacement) error {
 	}
 	for _, item := range use.Items {
 		if err := item.verify(keys, r.Signatures[item.ID()]); err != nil {
-			return fmt.Errorf("the %s %s has changed or has no signature of the new key. Nothing was changed. Run the command again", item.Kind, item.Name)
+			return fmt.Errorf("the %s %s changed or was installed after the list was made. Nothing was changed. Run the command again", item.Kind, item.Name)
 		}
 	}
 
@@ -310,7 +310,7 @@ func (s KeyStores) Replace(r KeyReplacement) error {
 	}
 	for _, item := range use.Items {
 		if err := replaceSignature(item, r.Signatures[item.ID()], s.Root); err != nil {
-			return fmt.Errorf("the %s %s did not get its new signature: %w. Both keys stay trusted. Run the command again", item.Kind, item.Name, err)
+			return fmt.Errorf("cannot sign the %s %s with the new key: %w. This host still trusts both keys. Run the command again", item.Kind, item.Name, err)
 		}
 	}
 	if err := s.endTrust(r.Old, use.Grants, added); err != nil {
@@ -325,14 +325,14 @@ func (s KeyStores) Replace(r KeyReplacement) error {
 func (s KeyStores) endTrust(old string, grants []KeyGrant, added []string) error {
 	left, err := s.Uses(old)
 	if err != nil {
-		return fmt.Errorf("%w. Both keys stay trusted. Run the command again", err)
+		return fmt.Errorf("%w. This host still trusts both keys. Run the command again", err)
 	}
 	if len(left.Items) > 0 {
-		return fmt.Errorf("the %s %s was installed with a signature of the old key meanwhile. Both keys stay trusted. Run the command again", left.Items[0].Kind, left.Items[0].Name)
+		return fmt.Errorf("the %s %s was installed with the old key during the replacement. This host still trusts both keys. Run the command again", left.Items[0].Kind, left.Items[0].Name)
 	}
 	for i, g := range grants {
 		if err := os.Rename(added[i], g.File); err != nil {
-			return fmt.Errorf("the old key stays trusted in %s: %w. Run the command again", g.File, err)
+			return fmt.Errorf("this host still trusts the old key in %s: %w. Run the command again", g.File, err)
 		}
 	}
 	return nil

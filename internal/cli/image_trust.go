@@ -147,7 +147,7 @@ func (s localSigner) status(name string) (state, next, action string, err error)
 	if occupied {
 		action := "Ask the administrator to review " + s.destination + " before adding a grant"
 		if key, err := imagesig.ReadPublicFile(s.destination); err == nil && key.ID != s.id {
-			action = "The host trusts another key in " + s.destination + ". If that was your key, run scuro image replace-key -old " + key.ID
+			action = s.destination + " holds another key. If it is your old key, run scuro image replace-key -old " + key.ID
 		}
 		return "conflict", "", action, nil
 	}

@@ -183,7 +183,7 @@ func TestReplaceALostKey(t *testing.T) {
 	if err := k.run("", false, &out); err == nil || !strings.Contains(err.Error(), "nothing to replace") {
 		t.Fatal("replaced a key that the host never trusted:", err)
 	}
-	const other = "belongs to another builder"
+	const other = "has no copy of this key"
 	if strings.Contains(out.String(), other) {
 		t.Fatal("does not know the key of the user:", out.String())
 	}

@@ -256,7 +256,7 @@ but does not hold your private key cannot make the host boot their image.
 The archive installer makes your key pair and installs the public half. A Debian package
 install starts with the release publisher for `debian`. **Back up `image-signing.key`.**
 If one file is missing or the pair does not match, restore the original pair. If the private
-key is lost, or if someone else can have it, [replace the key](#replace-your-signing-key).
+key is lost or may have leaked, [replace the key](#replace-your-signing-key).
 
 ### Trust your local signing key
 
@@ -292,8 +292,8 @@ private key. Its own scope limits what you can grant. A volume-only key cannot b
 Only installation asks for confirmation in a terminal and runs the installed helper with
 `sudo`. It receives the reviewed public key and scopes and creates
 `/etc/scuro/image-keys/local-<user>.pub`. If you need more names later, run the command
-again with the new names: the file keeps the names that it has. Scuro never replaces a file
-that holds another key. Grants add up across files.
+again with the new names. Scuro adds them to the file and keeps the earlier names. It never
+replaces a file that holds another key. Grants add up across files.
 A narrow grant cannot reduce earlier trust for all names. If all requested names are already
 covered, Scuro leaves the store alone. Neither `-dry-run` nor `-check` changes trust.
 `-check` fails if the pair is unusable or the host does not cover every requested scope.
@@ -307,49 +307,74 @@ signing trust only. Installation still checks the image and release.
 
 ### Replace your signing key
 
-Do this when someone else can have your private key, or when you have lost it. Do not only
-make a new key: what the old key signed would not start again. First look at what the old key
-signed on this host:
+Replace your signing key when one of these is true:
+
+- You lost the private key.
+- The private key may have leaked, so another person may have a copy of it. Examples are a stolen
+  computer, or a backup that other people can read.
+
+It is not enough to make a new key with `scuro image keygen`, because the host still trusts the old key.
+If you then remove that trust, the images that the old key signed no longer start. Use
+`scuro image replace-key`, which signs those images with the new key and then removes the trust.
+
+First list what the old key signed on this host:
 
 ```sh
 scuro image replace-key -dry-run
 ```
 
-The result has the files that trust the old key, the images, the older builds that vaults
-need, and the volumes. Somebody with your private key can sign an image too. If you do not
-know one of them, remove it before you continue. Then replace the key:
+The list shows the files that trust the old key, the images, the older builds that vaults need, and the
+volumes. A person with a copy of your private key can sign images too. If you do not recognize an item,
+remove it before you continue. Then replace the key:
 
 ```sh
 scuro image replace-key
 ```
 
-The command makes a new pair and signs the same images, builds and volumes with it. The host
-then trusts the new key for the same names, and no longer trusts the old key. The images,
-their release numbers and the vaults stay as they are, and a VM that runs is not affected. If
-the command stops halfway, run it again. Until it is done, the host trusts both keys.
-If an image was installed or removed after you saw the list, the command changes nothing and
-tells you to run it again.
+The command makes a new key pair and signs every item in the list with it. The host then trusts the
+new key for the same image names, and no longer trusts the old key. The images, their release numbers
+and the vaults do not change. Running VMs are not affected.
 
-- **Back up the new private key.** The old pair stays beside it as `image-signing.old-*`.
-- **If you have no `image-signing.pub` either**, or the folder `~/.config/scuro` is gone, give
-  the ID of the old key with `-old`. Run `scuro image replace-key` without it to see the keys
-  that this host trusts, with their files and names. Yours is usually in `local-<user>.pub`.
-  If you already made a new pair with `scuro image keygen`, `-old` puts that pair in place of
-  the old key.
-  You cannot replace the key of the Scuro releases, `scuro-release.pub`. The command warns you
-  if you have no file of the key. Do not replace the key of [another
-  builder](#trust-another-builder): this host would refuse the next images from them.
-- **On each other host** that trusts the old key, install the new public key in
-  `/etc/scuro/image-keys/` and delete the old one. Until you do this, the old key can still
-  sign for that host. Then copy the images again with `scuro image pull`.
-- **Vault backups from before** have an image build with the old signature. To restore one,
-  trust the old public key again for the name of that image: put it in
-  `/etc/scuro/image-keys/` with a [`scope` line](#limit-a-key-to-some-image-names). After the
-  restore, run `scuro image replace-key -old KEY-ID`. It signs the restored build with your
-  current key and ends the trust again. It is easier to make new backups after you replace
-  the key.
+While the command runs, the host trusts both keys. If the command stops before it is complete, run it
+again. If another image of the old key is installed after the list is made, the command stops and asks
+you to run it again.
 
-This does not change the kernel signing keys. Those are a different pair.
+**Back up the new private key.** Scuro keeps the files of the old key in the same folder, as
+`image-signing.old-*`.
+
+#### If the key files are gone
+
+If `image-signing.pub` is also lost, or the whole folder `~/.config/scuro`, Scuro cannot know which key
+was yours. Run `scuro image replace-key`. It lists the keys that this host trusts, with the file and the
+image names of each key. Your key is usually in `local-<user>.pub`. Then run the command with its ID:
+
+```sh
+scuro image replace-key -old KEY-ID
+```
+
+If you already made a new key with `scuro image keygen`, this command uses that key.
+
+- Do not replace the key of [another builder](#trust-another-builder). This host would then refuse
+  their next images. The command shows a warning when your key folder has no copy of the key.
+- Scuro does not replace `scuro-release.pub`, the key of the Scuro releases.
+
+#### Other hosts
+
+Other hosts still trust the old key. On each of them, install the new public key in
+`/etc/scuro/image-keys/` and delete the old one. Then copy the images again with `scuro image pull`.
+
+#### Older vault backups
+
+A vault backup from before the replacement can contain an image build that the old key signed. Make new
+backups after you replace the key. To restore an older backup:
+
+1. Put the old public key in `/etc/scuro/image-keys/` again, with a
+   [`scope` line](#limit-a-key-to-some-image-names) for the name of that image.
+2. Restore the backup.
+3. Run `scuro image replace-key -old KEY-ID` with the ID of the old key. It signs the restored build
+   with your current key. The host then no longer trusts the old key.
+
+The kernel signing keys are a different key pair. This command does not change them.
 
 ### Trust another builder
 
