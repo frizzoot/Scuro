@@ -71,7 +71,11 @@ func (*hostWork) check(u *upgrader, steps []upgrade.Item) error {
 		}
 	}
 	if problems := fit.Current().Check(fit.Need{Who: "The upgrade", Disks: u.diskNeeds(steps)}); len(problems) > 0 {
-		return hint(errors.New(problems[0]), append(problems[1:], "Free some space, or upgrade one component at a time with -only")...)
+		less := "Free some space, or upgrade one component at a time with -only"
+		if u.o.image != "" { // that is one component
+			less = "Free some space, then run the same command again"
+		}
+		return hint(errors.New(problems[0]), append(problems[1:], less)...)
 	}
 	return nil
 }

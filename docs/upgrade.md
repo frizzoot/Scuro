@@ -108,6 +108,32 @@ confirm it.
 - **A running VM keeps the earlier build until it restarts.** An encrypted vault needs its own upgrade: stop the VM,
   then run `scuro upgrade -only machines`. While a VM with such a vault runs, its image cannot be replaced.
 
+### Rebuild review in other programs
+
+Another program, such as Scuro Desktop, can display the review and then start the build:
+
+```sh
+scuro upgrade -check -json -image workbench
+scuro upgrade -image workbench -review DIGEST -y
+```
+
+The first command changes nothing. In its JSON reply, the object `rebuild` of the image contains the review:
+
+- `state` reports whether the build is possible: `rebuildable`, `needs_review` or `blocked`. `problems` lists the reasons
+  for the last two.
+- `changes` compares the new build with the installed one. It has `kernel` (`installed`, `new` and `changes`),
+  `agent_changes`, `debian`, `packages`, and `builder` with the size of the builder VM and the hosts that it can read
+  from. If `packages_known` is true, Scuro knows from the saved recipe which packages were requested for the installed
+  build, and `added` and `removed` list the difference.
+- `used_by` lists the VMs of this user that use the image.
+- `review` is a digest of the installed build, all inputs of the new build, and `state` with its reasons. If one of these
+  changes, the digest changes too.
+
+The second command builds the image only if the digest is still the same, so nothing can change between the review and
+the build. With `-review` and `-y`, Scuro asks for no confirmation, even for an image that needs a review. A program must
+therefore show the review to a person, and use the digest only after this person has agreed. To use `-update-packages`,
+add it to both commands.
+
 ## Running VMs
 
 Scuro never stops a VM without `-restart`. A running VM keeps its old kernel and image. A VM without an

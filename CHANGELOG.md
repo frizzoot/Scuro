@@ -141,10 +141,11 @@
   image has the same packages as the old one, with the current kernel and guest agent.
   `-update-packages` also updates the packages. Scuro lists the changes and asks for confirmation
   before the build, and installs nothing if the image or its signing key changed after the review.
-  In a Scuro source directory, the command still uses the saved recipe. Only `-root DIR` chooses the
-  build file of that directory, which can contain other packages. `scuro upgrade -check` reports for
-  each image whether Scuro can build it again, with the reason if it cannot. [Image
-  rebuild](docs/upgrade.md#image-rebuild) describes the process.
+  In a Scuro source directory, the command still uses the saved recipe. Only `-root DIR` chooses
+  the build file of that directory, which can contain other packages. `scuro upgrade -check`
+  reports for each image whether Scuro can build it again, with the reason if it cannot. With
+  `-json` and `-review DIGEST`, another program can present the changes for review and then start
+  exactly this build. [Image rebuild](docs/upgrade.md#image-rebuild) describes the process.
 
 - `scuro upgrade` no longer prints "Everything is up to date" if it could not compare a component,
   such as an imported disk or an image with an unreadable manifest. It now reports how many

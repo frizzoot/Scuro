@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -23,13 +24,53 @@ import (
 	"scuro/internal/textsafe"
 )
 
+// mcpClient sends its lines, and closes the connection when it has the answers that
+// it waits for. The server gives a client that left only a short time.
+type mcpClient struct {
+	io.Reader
+	mu      sync.Mutex
+	out     bytes.Buffer
+	missing int
+	done    chan struct{}
+}
+
+func (c *mcpClient) Read(b []byte) (int, error) {
+	n, err := c.Reader.Read(b)
+	if err == io.EOF {
+		select {
+		case <-c.done:
+		case <-time.After(time.Minute):
+		}
+	}
+	return n, err
+}
+
+func (c *mcpClient) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.missing--; c.missing == 0 {
+		close(c.done)
+	}
+	return c.out.Write(b)
+}
+
 // mcpTalk sends lines to a server and returns the answers by id.
 func mcpTalk(t *testing.T, s *mcpServer, lines ...string) map[string]map[string]any {
 	t.Helper()
-	var out bytes.Buffer
-	if err := s.serve(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
+	return mcpTalkFor(t, s, 0, lines...)
+}
+
+// mcpTalkFor is mcpTalk for a client that waits for this many answers.
+func mcpTalkFor(t *testing.T, s *mcpServer, answers int, lines ...string) map[string]map[string]any {
+	t.Helper()
+	c := &mcpClient{Reader: strings.NewReader(strings.Join(lines, "\n") + "\n"), missing: answers, done: make(chan struct{})}
+	if answers == 0 {
+		close(c.done)
+	}
+	if err := s.serve(c, c); err != nil {
 		t.Fatal(err)
 	}
+	out := &c.out
 	res := map[string]map[string]any{}
 	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		if l == "" {
@@ -155,12 +196,19 @@ func TestMCPToolSetFollowsFlags(t *testing.T) {
 
 func call(t *testing.T, s *mcpServer, tool, args string) (string, bool) {
 	t.Helper()
-	r := mcpTalk(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":`+args+`}}`)
+	r := mcpTalkFor(t, s, 1, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":`+args+`}}`)
 	if e, ok := r["1"]["error"]; ok {
 		return e.(map[string]any)["message"].(string), true
 	}
-	res := r["1"]["result"].(map[string]any)
-	return res["content"].([]any)[0].(map[string]any)["text"].(string), res["isError"].(bool)
+	raw, err := json.Marshal(r["1"]["result"])
+	var res struct {
+		Content []struct{ Text string }
+		IsError bool
+	}
+	if err != nil || json.Unmarshal(raw, &res) != nil || len(res.Content) == 0 {
+		t.Fatalf("no result of %s %s: %v", tool, args, r)
+	}
+	return res.Content[0].Text, res.IsError
 }
 
 func TestMCPReadOnlyToolsRunScuroJSON(t *testing.T) {

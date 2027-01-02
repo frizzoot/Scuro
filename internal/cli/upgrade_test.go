@@ -52,7 +52,7 @@ type fakeHost struct {
 	dead     bool   // it was
 	sick     string // VM that never answers
 	card     bool
-	portable upgrade.RebuildState // the image is from the isolated builder
+	portable upgrade.RebuildState // the image is from the isolated builder, and its rebuild has the review "sha256:now"
 	problem  string               // why the image cannot be verified
 	disk     bool                 // the image is an imported disk
 }
@@ -95,7 +95,7 @@ func (h *fakeHost) facts(app.UpgradeDeps) (*app.UpgradeFacts, error) {
 		KernelKind: "cpu", KernelVersion: version(h.imageCPU), KernelSHA256: sum(h.imageCPU), Agent: fmt.Sprintf("agent-%d", h.agent)}}
 	f.Images[0].Problem, f.Images[0].Disk = h.problem, h.disk
 	if h.portable != "" {
-		f.Images[0].Spec, f.Images[0].Rebuild = false, &upgrade.ImageRebuild{State: h.portable, Problems: []string{"No recipe is saved"}}
+		f.Images[0].Spec, f.Images[0].Rebuild = false, &upgrade.ImageRebuild{State: h.portable, Problems: []string{"No recipe is saved"}, Review: "sha256:now"}
 	}
 	for name, vm := range h.vms {
 		m := upgrade.Machine{Name: name, Image: "debian", KernelKind: "cpu", Running: vm.running, Paused: name == h.paused, Saved: true, Sealed: vm.sealed != ""}
@@ -519,7 +519,7 @@ func TestUpgradeOfTheGPUDriver(t *testing.T) {
 
 func TestUpgradeOptionsThatDoNotGoTogether(t *testing.T) {
 	for _, args := range [][]string{{"-json"}, {"-no-backup", "-backup-dir", "/b", "-recipient-file", "/r"}, {"-backup-dir", "/b"}, {"-only", "programs"}, {"extra"},
-		{"-image", "debian", "-only", "images"}, {"-image", "debian", "-restart"}, {"-image", "debian", "-no-backup"}, {"-image", ""}, {"-update-packages"}} {
+		{"-image", "debian", "-only", "images"}, {"-image", "debian", "-restart"}, {"-image", "debian", "-no-backup"}, {"-image", ""}, {"-update-packages"}, {"-review", "sha256:now"}, {"-image", "debian", "-review", ""}, {"-check", "-image", "debian", "-review", "sha256:now"}} {
 		var out, errs bytes.Buffer
 		if rc := upgradeCmd(args, strings.NewReader(""), &out, &errs); rc != 2 || errs.Len() == 0 {
 			t.Errorf("%v: %d %q", args, rc, errs.String())
@@ -622,6 +622,10 @@ func TestUpgradeOfOneImage(t *testing.T) {
 		"offline":                    {state: upgrade.Rebuildable, host: stopped, o: upgradeOptions{yes: true, offline: true}, rc: 1, says: "a build downloads packages"},
 		"offline, a build file":      {host: stopped, o: upgradeOptions{yes: true, offline: true}, rc: 1, says: "a build downloads packages"},
 		"offline check":              {state: upgrade.Rebuildable, host: stopped, o: upgradeOptions{check: true, offline: true}, rc: 3, says: "Build Here"},
+		"reviewed elsewhere":         {state: upgrade.NeedsReview, host: stopped, o: upgradeOptions{yes: true, review: "sha256:now"}, log: "image debian", says: "These VMs still use the earlier build"},
+		"changed after the review":   {state: upgrade.NeedsReview, host: stopped, o: upgradeOptions{yes: true, review: "sha256:then"}, rc: 1, says: "changed after the review. Nothing was built"},
+		"changed, and its recipe is": {state: upgrade.Rebuildable, host: stopped, o: upgradeOptions{yes: true, review: "sha256:then"}, rc: 1, says: "changed after the review. Nothing was built"},
+		"a digest for a build file":  {host: stopped, o: upgradeOptions{yes: true, review: "sha256:now"}, rc: 1, says: "-review is for an image that the isolated builder made"},
 		"blocked":                    {state: upgrade.Blocked, host: stopped, o: upgradeOptions{yes: true}, rc: 1, says: "cannot be upgraded now"},
 		"a vault in use":             {state: upgrade.Rebuildable, o: upgradeOptions{yes: true}, rc: 1, says: "Stop these VMs, then run the same command again"},
 		"from a build file":          {host: stopped, o: upgradeOptions{yes: true}, log: "image debian", says: "Upgraded 1 component"},

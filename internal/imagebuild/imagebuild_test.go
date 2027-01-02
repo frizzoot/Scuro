@@ -247,6 +247,26 @@ func TestBuildCommands(t *testing.T) {
 	}
 }
 
+// The caller can look again at what the user agreed to, after a build of some minutes.
+func TestBeforePublishStopsTheInstallation(t *testing.T) {
+	root, kernel := newTree(t)
+	fr := &fakeRunner{t: t, root: root}
+	signed := false
+	b := &Builder{Root: root, Run: fr, Install: true, InstallDir: "/inst/images", MinReleaseDir: "/inst/min-release",
+		Sign:          func(dir, name string) error { signed = true; return fakeSign(dir, name) },
+		BeforePublish: func() error { return errors.New("the recipe changed") },
+		Published: func(string, string) func(error) {
+			t.Error("recorded a build that is not installed")
+			return func(error) {}
+		}}
+	if err := b.Build(&Spec{Name: "demo", Kernel: kernel}); err == nil || err.Error() != "the recipe changed" || !signed {
+		t.Errorf("signed %t, %v", signed, err)
+	}
+	if all := strings.Join(fr.cmds, "\n"); strings.Contains(all, "publish-image") {
+		t.Errorf("installed the image:\n%s", all)
+	}
+}
+
 func TestInventoryCaptureFailureNeverAssembles(t *testing.T) {
 	root, kernel := newTree(t)
 	fr := &fakeRunner{t: t, root: root}

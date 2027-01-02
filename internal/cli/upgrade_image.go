@@ -34,8 +34,10 @@ type imageRebuilds struct {
 	debian   *helperipc.ImageInfo // the image that the builder starts
 }
 
-// rebuildInput is everything that decides what the new build has in it.
+// rebuildInput is everything that decides what the new build has in it, and the
+// build that it replaces.
 type rebuildInput struct {
+	Replaces       string          `json:"replaces"`
 	Spec           imagebuild.Spec `json:"spec"`
 	WorkloadSHA256 string          `json:"workload_sha256"`
 	Compression    string          `json:"compression"`
@@ -44,12 +46,21 @@ type rebuildInput struct {
 	Signer         string          `json:"signer"`
 }
 
+// rebuildReview is what a person agrees to: the build, and what Scuro was sure or not
+// sure about. With the same inputs, a rebuild can need more attention than before.
+type rebuildReview struct {
+	rebuildInput
+	State   upgrade.RebuildState `json:"state"`
+	Reasons []string             `json:"reasons"` // for a review, without the words of a message
+	Saved   bool                 `json:"saved"`   // the recipe is the saved one of the image
+	Origin  recipe.Origin        `json:"origin"`
+}
+
 // rebuildPlan is a rebuild with the files and values that carry it out.
 type rebuildPlan struct {
 	upgrade.ImageRebuild
 	image       helperipc.ImageInfo // the build that it replaces
 	isolated    bool                // the image is, or can be, from the isolated builder
-	packages    []string            // that the saved recipe of that build asks for
 	resolved    *imagebuild.Resolved
 	kernel      *kernelstore.Info // that the new build gets
 	origin      recipe.Origin
@@ -65,8 +76,9 @@ const otherWays = "If the image was imported, import it again. If it has a build
 func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPlan {
 	p := rebuildPlan{image: im, compression: "lz4", from: recipe.FromScuro}
 	p.State, p.Signer, p.AgentSHA256 = upgrade.Rebuildable, h.signer.ID, h.agent
-	review := func(format string, a ...any) {
-		p.State = upgrade.NeedsReview
+	reasons := []string{}
+	review := func(reason, format string, a ...any) {
+		p.State, reasons = upgrade.NeedsReview, append(reasons, reason)
 		p.Problems = append(p.Problems, fmt.Sprintf(format, a...))
 	}
 	var blocked []string
@@ -95,21 +107,18 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 	p.isolated = err != nil || found != nil // also if the recipe cannot be used
 	switch {
 	case err != nil:
-		review("The saved recipe cannot be used: %s", term.ErrText(err))
+		review("recipe_unusable", "The saved recipe cannot be used: %s", term.ErrText(err))
 	case found == nil:
-		review("No recipe is saved for this image")
+		review("recipe_missing", "No recipe is saved for this image")
 	case !found.Verified || found.Publisher != im.Publisher:
-		review("The saved recipe is not signed with the key of this image")
+		review("recipe_signature", "The saved recipe is not signed with the key of this image")
 		found = nil
 	case !found.Installed:
-		review("The saved recipe is for another build of this image")
+		review("recipe_other_build", "The saved recipe is for another build of this image")
 	}
 	switch {
 	case found != nil:
 		spec := found.Inputs.Spec
-		if found.Installed { // another build can have had other packages
-			p.packages = spec.Packages
-		}
 		p.origin, p.from, p.compression = found.Origin, found.Inputs.SnapshotFrom, found.Inputs.Compression
 		p.Recipe = originText(found.Origin)
 		if d, derr := imagebuild.LoadDefaults(h.root); derr == nil && d.Release == spec.Release && d.Snapshot > spec.Snapshot {
@@ -138,12 +147,12 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 		}
 		return p
 	}
-	in := rebuildInput{Spec: p.resolved.Spec, Compression: p.compression, AgentSHA256: h.agent, Signer: h.signer.ID}
+	in := rebuildInput{Replaces: im.Manifest, Spec: p.resolved.Spec, Compression: p.compression, AgentSHA256: h.agent, Signer: h.signer.ID}
 	if in.WorkloadSHA256, err = workloadDigest(p.resolved); err != nil {
 		blocked = append(blocked, term.ErrText(err))
 	}
 	if found != nil && in.WorkloadSHA256 != found.Inputs.WorkloadSHA256 {
-		review("This Scuro has another version of the %s workload", filepath.Base(filepath.Dir(in.Spec.Workload)))
+		review("workload_changed", "This Scuro has another version of the %s workload", filepath.Base(filepath.Dir(in.Spec.Workload)))
 	}
 	if k := h.kernel(p.resolved); k != nil {
 		p.kernel, p.KernelSHA256, in.KernelSHA256 = k, k.KernelSHA256, k.KernelSHA256
@@ -151,14 +160,35 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 		blocked = append(blocked, "The builder needs the signed CPU kernel: "+p.resolved.KernelProblem)
 	}
 	p.Snapshot = p.resolved.Spec.Snapshot
+	p.Changes = p.changes()
+	if found != nil && found.Installed { // another build can have had other packages
+		p.Changes.Since(found.Inputs.Spec.Packages)
+	}
 	blocked = append(blocked, h.host(im.Name)...)
 	if len(blocked) > 0 {
 		p.State, p.Problems = upgrade.Blocked, append(p.Problems, blocked...)
 	}
-	if data, err := json.Marshal(in); err == nil {
-		p.Inputs = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
+	if data, err := json.Marshal(rebuildReview{in, p.State, reasons, found != nil, p.origin}); err == nil {
+		p.Review = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
 	}
 	return p
+}
+
+// changes compares the build of p with the installed one, without the packages.
+func (p *rebuildPlan) changes() *upgrade.RebuildChanges {
+	spec := p.resolved.Spec
+	c := &upgrade.RebuildChanges{AgentChanges: p.image.AgentSHA256 != p.AgentSHA256, Debian: spec.Release, Packages: append([]string{}, spec.Packages...)}
+	c.Kernel.Installed = p.image.Kernel
+	if p.kernel != nil {
+		c.Kernel.New, c.Kernel.Changes = p.kernel.Version, p.image.KernelSHA256 != p.kernel.KernelSHA256
+	}
+	if vm, err := imagebuild.BuilderVMPolicy("scuro-builder"); err == nil {
+		c.Builder = upgrade.RebuildBuilder{VCPUs: vm.Resources.VCPUs, MemoryMiB: vm.Resources.MemoryMiB, VaultMiB: vm.Resources.VaultMiB}
+		for _, e := range vm.Network.Egress {
+			c.Builder.Reads = append(c.Builder.Reads, e.Host)
+		}
+	}
+	return c
 }
 
 // host says what this host still needs for a build of the image.
@@ -272,53 +302,43 @@ func isPortable(i upgrade.Item) bool { return i.Action == upgrade.Rebuild && i.R
 func (u *upgrader) showRebuild(i upgrade.Item) {
 	p := u.portable[i.Name]
 	rows := [][2]string{{"Recipe", p.Recipe}}
-	if r := p.resolved; r != nil {
-		if k := p.kernel; k != nil {
-			text := k.Version
+	if c := p.Changes; c != nil {
+		if k := c.Kernel; k.New != "" {
+			text := k.New
 			switch {
-			case p.image.KernelSHA256 == k.KernelSHA256:
+			case !k.Changes:
 				text += " (no change)"
-			case p.image.Kernel == k.Version:
+			case k.Installed == k.New:
 				text += " (same version, new build)"
-			case p.image.Kernel != "":
-				text = p.image.Kernel + " to " + text
+			case k.Installed != "":
+				text = k.Installed + " to " + text
 			}
 			rows = append(rows, [2]string{"Kernel", text})
 		}
 		agent := "From This Scuro Version"
-		if p.image.AgentSHA256 == p.AgentSHA256 {
+		if !c.AgentChanges {
 			agent += " (no change)"
 		}
 		rows = append(rows, [2]string{"Guest Agent", agent})
-		archive := "Debian " + r.Spec.Release + ", archive date " + snapshotDate(p.Snapshot)
-		if len(p.packages) > 0 && !p.NewPackages {
+		archive := "Debian " + c.Debian + ", archive date " + snapshotDate(p.Snapshot)
+		if c.Known && !p.NewPackages {
 			archive += " (no change)"
 		}
 		rows = append(rows, [2]string{"Packages", archive})
 		if p.NewerSnapshot != "" {
 			rows = append(rows, [2]string{"Newer Archive", snapshotDate(p.NewerSnapshot) + ". To use it, add -update-packages"})
 		}
-		if len(p.packages) > 0 {
-			for _, c := range []struct {
-				label     string
-				from, not []string
-			}{{"Added", r.Spec.Packages, p.packages}, {"Removed", p.packages, r.Spec.Packages}} {
-				if d := slices.DeleteFunc(slices.Clone(c.from), func(name string) bool { return slices.Contains(c.not, name) }); len(d) > 0 {
-					rows = append(rows, [2]string{c.label, strings.Join(d, " ")})
-				}
-			}
-		} else {
-			rows = append(rows, [2]string{"Package List", strings.Join(r.Spec.Packages, " ")})
+		if !c.Known {
+			rows = append(rows, [2]string{"Package List", strings.Join(c.Packages, " ")})
 		}
-		rows = append(rows, [2]string{"Signing Key", p.Signer})
-		if vm, err := imagebuild.BuilderVMPolicy("scuro-builder"); err == nil {
-			var hosts []string
-			for _, e := range vm.Network.Egress {
-				hosts = append(hosts, e.Host)
-			}
-			rows = append(rows, [2]string{"Builder", fmt.Sprintf("A temporary VM with %d vCPUs and %s of memory. It can only read from %s",
-				vm.Resources.VCPUs, term.SizeMiB(vm.Resources.MemoryMiB), strings.Join(hosts, " and "))})
+		if len(c.Added) > 0 {
+			rows = append(rows, [2]string{"Added", strings.Join(c.Added, " ")})
 		}
+		if len(c.Removed) > 0 {
+			rows = append(rows, [2]string{"Removed", strings.Join(c.Removed, " ")})
+		}
+		rows = append(rows, [2]string{"Signing Key", p.Signer}, [2]string{"Builder", fmt.Sprintf("A temporary VM with %d vCPUs and %s of memory. It can only read from %s",
+			c.Builder.VCPUs, term.SizeMiB(c.Builder.MemoryMiB), strings.Join(c.Builder.Reads, " and "))})
 	}
 	if used := u.usedBy(i.Name, ""); len(used) > 0 {
 		rows = append(rows, [2]string{"Used By", strings.Join(used, ", ")})
@@ -341,28 +361,32 @@ func (u *upgrader) showSubstitute() {
 // image or anything that goes into the new build is not the reviewed one.
 func (u *upgrader) rebuildImage(name string) error {
 	reviewed := u.portable[name]
-	changed := errors.New("the image, its recipe or this host changed after the review. Nothing was built. Run the command again")
-	im, err := installedImage(name)
+	changed := errors.New("the image, its recipe or this host changed after the review. Nothing was installed. Run the command again")
+	// again is the current plan, if it is still the reviewed one.
+	again := func() (p rebuildPlan, err error) {
+		im, err := installedImage(name)
+		if err != nil {
+			return p, err
+		}
+		host, err := readImageRebuilds(u.rebuilds.root)
+		if err != nil {
+			return p, err
+		}
+		if im == nil || host == nil || im.Publisher != reviewed.Signer {
+			return p, changed
+		}
+		if p = host.plan(*im, u.o.packages); p.State == upgrade.Blocked || p.Review != reviewed.Review {
+			return p, changed
+		}
+		return p, nil
+	}
+	p, err := again()
 	if err != nil {
 		return err
-	}
-	if im == nil || im.Manifest != reviewed.image.Manifest || im.Publisher != reviewed.Signer {
-		return changed
-	}
-	host, err := readImageRebuilds(u.rebuilds.root)
-	if err != nil {
-		return err
-	}
-	if host == nil {
-		return changed
-	}
-	p := host.plan(*im, u.o.packages)
-	if p.State != reviewed.State || p.Inputs != reviewed.Inputs {
-		return changed
 	}
 	key := filepath.Join(app.DefaultKeyDir(), keyFile)
-	b := newImageBuilder(host.root, key, u.out, u.err)
-	b.Unpinned, b.Compression, b.DeferMinRelease, b.Replaces, b.Publisher = false, p.compression, true, im.Manifest, reviewed.Signer
+	b := newImageBuilder(u.rebuilds.root, key, u.out, u.err)
+	b.Unpinned, b.Compression, b.DeferMinRelease, b.Replaces, b.Publisher = false, p.compression, true, p.image.Manifest, reviewed.Signer
 	r, err := b.ResolveSaved(p.resolved.Spec, false)
 	if err != nil {
 		return err
@@ -374,6 +398,7 @@ func (u *upgrader) rebuildImage(name string) error {
 	if err != nil {
 		return err
 	}
+	b.BeforePublish = func() error { _, err := again(); return err }
 	b.Published = keeper.published
 	return runBuilderBuild(b, r, key, true, u.out, u.err)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -145,15 +146,15 @@ func TestRebuildPlanStates(t *testing.T) {
 	}
 }
 
-// Everything that goes into the build changes the digest of its inputs, and
+// Everything that goes into the build changes what a person reviews, and
 // nothing else does.
-func TestRebuildInputs(t *testing.T) {
+func TestRebuildReview(t *testing.T) {
 	h, im := rebuildHost(t, nil)
 	first := h.plan(im, false)
-	if again := h.plan(im, false); again.Inputs == "" || again.Inputs != first.Inputs {
-		t.Fatalf("%q, then %q", first.Inputs, again.Inputs)
+	if again := h.plan(im, false); again.Review == "" || again.Review != first.Review {
+		t.Fatalf("%q, then %q", first.Review, again.Review)
 	}
-	seen := []string{first.Inputs}
+	seen := []string{first.Review}
 	for name, change := range map[string]func() func(){
 		"the agent":  func() func() { h.agent = "agent-3"; return func() { h.agent = "agent-2" } },
 		"the signer": func() func() { old := h.signer.ID; h.signer.ID = "other"; return func() { h.signer.ID = old } },
@@ -166,19 +167,81 @@ func TestRebuildInputs(t *testing.T) {
 		},
 	} {
 		undo := change()
-		if p := h.plan(im, false); slices.Contains(seen, p.Inputs) {
-			t.Errorf("%s does not change the inputs", name)
+		if p := h.plan(im, false); slices.Contains(seen, p.Review) {
+			t.Errorf("%s does not change the review", name)
 		} else {
-			seen = append(seen, p.Inputs)
+			seen = append(seen, p.Review)
 		}
 		undo()
 	}
-	if p := h.plan(im, true); slices.Contains(seen, p.Inputs) {
-		t.Error("new packages do not change the inputs")
+	if p := h.plan(im, true); slices.Contains(seen, p.Review) {
+		t.Error("new packages do not change the review")
+	}
+	other := im
+	other.Manifest = "sha256:" + strings.Repeat("0", 64)
+	if p := h.plan(other, false); p.Review == "" || slices.Contains(seen, p.Review) {
+		t.Error("another installed build does not change the review")
 	}
 	h.debian.Release++
-	if p := h.plan(im, false); p.Inputs != first.Inputs {
-		t.Error("the release of the builder is no input")
+	if p := h.plan(im, false); p.Review != first.Review {
+		t.Error("the release of the builder is no part of the review")
+	}
+}
+
+// A rebuild with the same inputs is another one to review when Scuro is less sure of
+// it than before.
+func TestRebuildNeedsAnotherReview(t *testing.T) {
+	// The saved recipe and the one of Scuro make the same image.
+	h, im := rebuildHost(t, func(r *recipe.Record) { r.Inputs.Compression = "lz4" })
+	saved := h.store.Dir
+	sure := h.plan(im, true)
+	h.store.Dir = filepath.Join(t.TempDir(), "recipes")
+	fallback := h.plan(im, true)
+	if sure.State != upgrade.Rebuildable || fallback.State != upgrade.NeedsReview ||
+		!reflect.DeepEqual(sure.resolved.Spec, fallback.resolved.Spec) || sure.compression != fallback.compression {
+		t.Fatalf("%+v\n%+v", sure, fallback)
+	}
+	if sure.Review == "" || fallback.Review == "" || sure.Review == fallback.Review {
+		t.Errorf("the same review without the saved recipe: %q, %q", sure.Review, fallback.Review)
+	}
+	if again := h.plan(im, true); again.Review != fallback.Review {
+		t.Error("a second look at the same rebuild is another review")
+	}
+	h.store.Dir = saved
+	if again := h.plan(im, true); again.Review != sure.Review {
+		t.Error("the same rebuild has another review when the saved recipe is back")
+	}
+}
+
+// Programs get what the text shows, so that a review is possible without it.
+func TestRebuildChanges(t *testing.T) {
+	h, im := rebuildHost(t, func(r *recipe.Record) {
+		r.Inputs.Spec.Packages = append(slices.Clone(r.Inputs.Spec.Packages[1:]), "tmux")
+	})
+	c := h.plan(im, false).Changes
+	if c == nil || !c.Known || len(c.Added) > 0 || len(c.Removed) > 0 || !slices.Contains(c.Packages, "tmux") || c.Debian != "trixie" || !c.AgentChanges ||
+		c.Kernel.Installed != "6.18.60-scuro-cpu" || c.Kernel.New != "6.18.71-scuro-cpu" || !c.Kernel.Changes {
+		t.Errorf("the same packages: %+v", c)
+	}
+	if b := c.Builder; b.VCPUs != 2 || b.MemoryMiB != 2048 || b.VaultMiB != 6144 || !slices.Equal(b.Reads, []string{"deb.debian.org", "snapshot.debian.org"}) {
+		t.Errorf("the builder: %+v", b)
+	}
+	if c = h.plan(im, true).Changes; len(c.Added) != 1 || !slices.Equal(c.Removed, []string{"tmux"}) {
+		t.Errorf("new packages: %+v", c)
+	}
+	im.KernelSHA256, im.AgentSHA256 = "k2", "agent-2"
+	h.store.Dir = filepath.Join(t.TempDir(), "recipes")
+	if c = h.plan(im, false).Changes; c.Known || c.Kernel.Changes || c.AgentChanges || len(c.Added) > 0 || len(c.Packages) == 0 {
+		t.Errorf("no saved recipe: %+v", c)
+	}
+	h, im = rebuildHost(t, nil)
+	im.Manifest = "sha256:" + strings.Repeat("0", 64)
+	if c = h.plan(im, true).Changes; c.Known || len(c.Added) > 0 || len(c.Removed) > 0 {
+		t.Errorf("the recipe of another build does not describe the installed one: %+v", c)
+	}
+	im.Name = "mine"
+	if p := h.plan(im, false); p.Changes != nil || p.Review != "" {
+		t.Errorf("no recipe at all: %+v", p.ImageRebuild)
 	}
 }
 

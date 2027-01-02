@@ -85,7 +85,12 @@ func (u *upgrader) run() int {
 			return 1
 		case isPortable(i):
 			u.showRebuild(i)
-			if i.Rebuild.State == upgrade.NeedsReview && !u.asks {
+			if u.o.review != "" && u.o.review != i.Rebuild.Review {
+				term.UIErr(u.err, "The image, its recipe or this host changed after the review. Nothing was built", "Review the rebuild again")
+				return 1
+			}
+			// The digest says that somebody saw exactly this rebuild.
+			if i.Rebuild.State == upgrade.NeedsReview && !u.asks && u.o.review == "" {
 				term.UIErr(u.err, "A person must review this rebuild first. Nothing was changed", "Run the command in a terminal, without -y")
 				return 1
 			}

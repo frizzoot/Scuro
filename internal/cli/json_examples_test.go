@@ -749,20 +749,29 @@ func (x *examples) host(t *testing.T) {
 		{Component: upgrade.Images, Name: "own", State: upgrade.Unknown, Action: upgrade.NoAction, Note: "Its build file is not on this host"},
 		{Component: upgrade.Images, Name: "workbench", State: upgrade.Outdated, Installed: "Release 2", Reason: "Contains an outdated guest agent", Action: upgrade.Manual,
 			Command: "scuro upgrade -image workbench", Note: "No recipe is saved for this image. After a review, the isolated builder can build it again",
-			Rebuild: &upgrade.ImageRebuild{State: upgrade.NeedsReview, Recipe: "workbench of Scuro", Problems: []string{"No recipe is saved for this image"}, Inputs: "sha256:" + hexOf("a"),
-				Snapshot: "20261227T000000Z", NewerSnapshot: "20270101T000000Z", NewPackages: true, KernelSHA256: hexOf("b"), AgentSHA256: hexOf("c"), Signer: hexOf("d")}},
+			Rebuild: &upgrade.ImageRebuild{State: upgrade.NeedsReview, Recipe: "workbench of Scuro", Problems: []string{"No recipe is saved for this image"}, Review: "sha256:" + hexOf("a"),
+				Snapshot: "20261227T000000Z", NewerSnapshot: "20270101T000000Z", NewPackages: true, KernelSHA256: hexOf("b"), AgentSHA256: hexOf("c"), Signer: hexOf("d"),
+				Changes: &upgrade.RebuildChanges{AgentChanges: true, Debian: "trixie", Packages: []string{"git", "python3"}, Known: true, Added: []string{"git"}, Removed: []string{"vim"},
+					Builder: upgrade.RebuildBuilder{VCPUs: 2, MemoryMiB: 2048, VaultMiB: 6144, Reads: []string{"deb.debian.org", "snapshot.debian.org"}}},
+				UsedBy: []string{"lab"}}},
 	}
+	kernel := &items[len(items)-1].Rebuild.Changes.Kernel
+	kernel.Installed, kernel.New, kernel.Changes = "6.18.60-scuro-cpu", "6.18.71-scuro-cpu", true
 	x.note(reflect.ValueOf(items))
 	x.note(reflect.ValueOf(app.UpgradeItem{Item: items[0], Ready: true}))
 	check := []string{"upgrade", "-check", "-json", "-offline"}
 	upgradeCheck := func(items []upgrade.Item) func(stdout, stderr io.Writer) int {
 		return func(stdout, stderr io.Writer) int {
-			u := &upgrader{o: upgradeOptions{json: true, offline: true}, out: stdout, err: stderr, plan: upgrade.Plan{Items: items}}
+			u := &upgrader{o: upgradeOptions{json: true, offline: true}, out: stdout, err: stderr, plan: upgrade.Plan{Items: items},
+				facts: &app.UpgradeFacts{Facts: upgrade.Facts{Machines: []upgrade.Machine{{Name: "lab", Image: "workbench"}}}}}
 			return u.check()
 		}
 	}
 	x.compare(t, "upgrade-check", upgradeExists, check, upgradeCheck(items))
 	x.compare(t, "upgrade-check-current", 0, check, upgradeCheck(items[:1]))
+	one := items[len(items)-1]
+	one.Action, one.Available, one.Command, one.Note = upgrade.Rebuild, "New Build", "", ""
+	x.compare(t, "upgrade-check-image", upgradeExists, append(slices.Clone(check), "-image", "workbench"), upgradeCheck([]upgrade.Item{one}))
 
 	store := `{"version": 2, "peers": [
 	  {"name": "attic", "address": "192.0.2.10:7443", "fingerprint": "` + hexOf("f") + `", "paired_at": "2026-01-01T00:00:00Z"},

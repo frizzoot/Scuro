@@ -535,6 +535,7 @@ scuro upgrade -offline
 scuro upgrade -only
 scuro upgrade -recipient-file
 scuro upgrade -restart
+scuro upgrade -review
 scuro upgrade -root
 scuro upgrade -update-packages
 scuro upgrade -y

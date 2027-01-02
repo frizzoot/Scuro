@@ -27,6 +27,7 @@ type upgradeOptions struct {
 	only                               []upgrade.Component
 	image                              string
 	packages                           bool
+	review                             string
 	root, backupDir, recipientFile     string
 }
 
@@ -57,6 +58,7 @@ func upgradeCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Var((*componentFlag)(&o.only), "only", "Upgrade only this `COMPONENT`: kernel, images, gpu or machines (repeatable)")
 	fs.StringVar(&o.image, "image", "", "Upgrade only this `IMAGE`. An image from the isolated builder is built again")
 	fs.BoolVar(&o.packages, "update-packages", false, "With -image, also take the packages from the newer archive of this Scuro")
+	fs.StringVar(&o.review, "review", "", "With -image, build only if nothing has changed since the review. `DIGEST` is the value that -check -json printed")
 	fs.BoolVar(&o.restart, "restart", false, "Also restart the running VMs that use old versions")
 	fs.StringVar(&o.root, "root", "", "Scuro `DIR` with the build files of images (default: found from the current directory). With -image, its build file replaces a saved recipe")
 	fs.StringVar(&o.backupDir, "backup-dir", "", "Back up each encrypted vault to this `DIR` before its upgrade")
@@ -78,9 +80,13 @@ func upgradeCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		help(stderr)
 		return 2
 	}
-	// An empty name, such as an unset variable of a script, must not upgrade everything.
+	// An empty name, such as an unset variable of a script, must not upgrade everything or skip the review.
 	if flagGiven(fs, "image") && o.image == "" {
 		term.UIErr(stderr, "-image needs the name of an image")
+		return 2
+	}
+	if flagGiven(fs, "review") && o.review == "" {
+		term.UIErr(stderr, "-review needs the digest that scuro upgrade -check -json printed")
 		return 2
 	}
 	if why := o.conflict(); why != "" {
@@ -123,6 +129,8 @@ func (o upgradeOptions) conflict() string {
 		return "-image upgrades one image and no VM. It does not go with -only, -restart or the backup options"
 	case o.packages && o.image == "":
 		return "-update-packages needs -image"
+	case o.review != "" && (o.image == "" || o.check):
+		return "-review needs -image, and does not go with -check"
 	case o.noBackup && (o.backupDir != "" || o.recipientFile != ""):
 		return "Choose either -no-backup or -backup-dir with -recipient-file"
 	case (o.backupDir == "") != (o.recipientFile == ""):
@@ -215,11 +223,13 @@ func (u *upgrader) chosen() error {
 	if !ok {
 		return fmt.Errorf("there is no image %s on this host", u.o.image)
 	}
-	if u.o.packages && u.substitute != "" {
-		return fmt.Errorf("-update-packages is for the saved recipe, but -root chooses the build file %s. Use only one of them", u.substitute)
-	}
-	if u.o.packages && i.Rebuild == nil {
-		return fmt.Errorf("-update-packages is for an image that the isolated builder made. The image %s is not one of them", i.Name)
+	if flag := map[bool]string{true: "-update-packages", false: "-review"}[u.o.packages]; u.o.packages || u.o.review != "" {
+		if u.substitute != "" {
+			return fmt.Errorf("%s is for the saved recipe, but -root chooses the build file %s. Use only one of them", flag, u.substitute)
+		}
+		if i.Rebuild == nil {
+			return fmt.Errorf("%s is for an image that the isolated builder made. The image %s is not one of them", flag, i.Name)
+		}
 	}
 	return nil
 }
@@ -239,6 +249,9 @@ func (u *upgrader) check() int {
 	if u.o.json {
 		items := make([]app.UpgradeItem, 0, len(u.plan.Items))
 		for _, i := range u.plan.Items {
+			if r := i.Rebuild; r != nil {
+				r.UsedBy = u.usedBy(i.Name, "")
+			}
 			items = append(items, app.UpgradeItem{Item: i, Ready: i.Ready()})
 		}
 		if rc := writeJSONObject(u.out, u.err, map[string]any{

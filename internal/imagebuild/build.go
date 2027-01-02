@@ -78,6 +78,8 @@ type Builder struct {
 	ProgramsReady bool
 	// Sign signs the manifest in dir for the named image.
 	Sign func(dir, name string) error
+	// BeforePublish, if set, can still stop the publication of a signed image.
+	BeforePublish func() error
 	// Published, if set, gets the directory of a signed image and its compression
 	// just before the publication. It returns what to do after the publication,
 	// which gets the result.
@@ -757,6 +759,11 @@ func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out,
 	// Keep the release artifact for diagnostics and build-only comparisons.
 	if err := os.WriteFile(filepath.Join(out, "release"), []byte(strconv.FormatUint(imgRelease, 10)+"\n"), 0o644); err != nil {
 		return err
+	}
+	if b.BeforePublish != nil {
+		if err := b.BeforePublish(); err != nil {
+			return err
+		}
 	}
 	after := func(error) {}
 	if b.Published != nil {
