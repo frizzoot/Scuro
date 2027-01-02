@@ -119,12 +119,16 @@ func WriteFlags(w io.Writer, fs *flag.FlagSet) {
 	const col = 22
 	var b strings.Builder
 	any := false
+	synopsis := completionCmds[fs.Name()].usage
 	fs.VisitAll(func(f *flag.Flag) {
 		if !any {
 			b.WriteString("\nFlags:\n")
 			any = true
 		}
 		name, text := flag.UnquoteUsage(f)
+		if word := valueWord(synopsis, f.Name); word != "" && name != "" {
+			name = word
+		}
 		switch name {
 		case "string", "value":
 			name = "VALUE"
@@ -149,6 +153,25 @@ func WriteFlags(w io.Writer, fs *flag.FlagSet) {
 		b.WriteString(wrapAt(text, 80-col, strings.Repeat(" ", col)) + "\n")
 	})
 	io.WriteString(w, b.String())
+}
+
+// valueWords has the words for the values of flags that more than one command
+// has, so that the help always uses the same one.
+var valueWords = map[string]string{
+	"image": "IMAGE", "in": "PATH", "kernel": "FILE", "key": "FILE", "listen": "ADDRESS", "max-mib": "MIB",
+	"memory": "MIB", "memory-mib": "MIB", "name": "NAME", "out": "PATH", "peers-dir": "DIR", "policy-out": "FILE",
+	"port": "PORT", "resolv-conf": "FILE", "root": "DIR", "saved": "FILE", "scratch": "MIB", "stage": "DIR",
+	"t": "SECONDS", "to": "DIR", "wait": "SECONDS", "writable": "DIR",
+}
+
+// valueWord is the word for the value of a flag: the one in the usage lines,
+// such as SECONDS in "[-t SECONDS]", or the usual one. It can be empty.
+func valueWord(usage, flag string) string {
+	m := regexp.MustCompile(`[ [|]-` + regexp.QuoteMeta(flag) + ` ([A-Z][A-Z_=-]*(?:\.[a-z]+)?)`).FindStringSubmatch(usage)
+	if m == nil {
+		return valueWords[flag]
+	}
+	return m[1]
 }
 
 // capitalize upper-cases the first letter of s.

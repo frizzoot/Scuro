@@ -60,7 +60,7 @@ func upgradeCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.BoolVar(&o.packages, "update-packages", false, "With -image, also take the packages from the newer archive of this Scuro")
 	fs.StringVar(&o.review, "review", "", "With -image, build only if nothing has changed since the review. `DIGEST` is the value that -check -json printed")
 	fs.BoolVar(&o.restart, "restart", false, "Also restart the running VMs that use old versions")
-	fs.StringVar(&o.root, "root", "", "Scuro `DIR` with the build files of images (default: found from the current directory). With -image, its build file replaces a saved recipe")
+	fs.StringVar(&o.root, "root", "", "Scuro directory with the build files of images (default: found from the current directory). With -image, its build file replaces a saved recipe")
 	fs.StringVar(&o.backupDir, "backup-dir", "", "Back up each encrypted vault to this `DIR` before its upgrade")
 	fs.StringVar(&o.recipientFile, "recipient-file", "", "Encrypt the backups for the public key in this `FILE`")
 	fs.BoolVar(&o.noBackup, "no-backup", false, "Upgrade encrypted vaults without a backup")

@@ -11,6 +11,9 @@ import (
 	"testing"
 )
 
+// noValueWord finds a flag whose value has no better name.
+var noValueWord = regexp.MustCompile(`(?m)^  (-\S+) VALUE\b`)
+
 // TestHelpFitsEightyColumns checks that `scuro help`, `scuro help -all`,
 // and the help of every command in the command table, asked for with
 // `scuro help PATH` or `scuro PATH -h`, starts with one usage block, exits
@@ -48,6 +51,9 @@ func TestHelpFitsEightyColumns(t *testing.T) {
 			}
 			if strings.Contains(out.String(), `\n`) {
 				t.Errorf("%s shows an escaped line break", name)
+			}
+			if m := noValueWord.FindStringSubmatch(out.String()); m != nil {
+				t.Errorf("%s does not say what %s takes. Put a word for it into the usage line or between backquotes into the description", name, m[1])
 			}
 			if text, notes := strings.Fields(out.String()), strings.Fields(c.notes); strings.Count(strings.Join(text, " "), strings.Join(notes, " ")) != 1 && len(notes) > 0 {
 				t.Errorf("%s does not show the notes of the command once", name)

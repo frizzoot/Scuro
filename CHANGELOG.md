@@ -119,6 +119,9 @@
   the first beta version: the commands, files and JSON fields that do not change, the process for
   removing one of them, and the functions that are supported or experimental.
 
+- The help of each command now names the type of value that an option requires, such as
+  `-hostname HOSTNAME` or `-memory MIB`. Previously, many options showed only the word `VALUE`.
+
 - Shell completion now includes `scuro kernel build -install`, `scuro agent remove -dry-run` and
   `scuro help -all`.
 

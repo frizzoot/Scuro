@@ -33,14 +33,14 @@ func firewallCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	fs.SetOutput(stderr)
 	routerUID := fs.Int("router-uid", -1, "uid the scuro daemon runs as")
-	vmUIDs := fs.String("vm-uids", "", "per-VM uid range, e.g. 64000-64015")
+	vmUIDs := fs.String("vm-uids", "", "per-VM uid `RANGE`, e.g. 64000-64015")
 	resolv := fs.String("resolv-conf", "/etc/resolv.conf", "where to read the host's DNS resolvers")
-	allowInternal := fs.String("allow-internal", "", "private ranges policies may open with an internal rule, comma separated")
-	hostPorts := fs.String("allow-host-ports", "", "ports of services on this host that policies may open with host_services, comma separated")
+	allowInternal := fs.String("allow-internal", "", "private `RANGES` policies may open with an internal rule, comma separated")
+	hostPorts := fs.String("allow-host-ports", "", "`PORTS` of services on this host that policies may open with host_services, comma separated")
 	saved := fs.String("saved", "", "settings file from an earlier run; its ports and ranges are kept")
 	peersDir := fs.String("peers-dir", app.FirewallPeersDir, "directory with peers.json; the address and port of each paired host are opened for the router")
 	peersEnabled := fs.Bool("peers-enabled", true, "include peer endpoints in the generated ruleset")
-	settingsOut := fs.String("settings-out", "", "also write the settings behind this ruleset to FILE")
+	settingsOut := fs.String("settings-out", "", "also write the settings behind this ruleset to `FILE`")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

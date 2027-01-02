@@ -126,18 +126,18 @@ func daemonCmd(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
 	fs.Usage = flagUsage(fs, stderr)
 	fs.SetOutput(stderr)
-	sock := fs.String("socket", daemon.DefaultSocket, "CLI socket")
-	helperSock := fs.String("helper", helperipc.DefaultSocket, "helper socket")
-	usersFile := fs.String("users-file", daemon.DefaultUsersFile, "root-owned file listing the uids allowed to use the CLI, one per line; read again when it changes (manage it with scuro user ls, add and rm)")
+	sock := fs.String("socket", daemon.DefaultSocket, "`SOCKET` of the CLI")
+	helperSock := fs.String("helper", helperipc.DefaultSocket, "`SOCKET` of the helper")
+	usersFile := fs.String("users-file", daemon.DefaultUsersFile, "root-owned `FILE` listing the uids allowed to use the CLI, one per line; read again when it changes (manage it with scuro user ls, add and rm)")
 	insecure := fs.Bool("insecure-no-secure-channel", false, "INSECURE: run every VM without the authenticated, encrypted link to the router (see docs/channels.md)")
-	stateDir := fs.String("state-dir", daemon.DefaultStateDir, "directory of the saved VMs, secrets, network blocks and VM pauses; required, because scuro start NAME and running VMs need it after a restart of the daemon")
+	stateDir := fs.String("state-dir", daemon.DefaultStateDir, "`DIR` where saved VMs, secrets and control holds are kept; required, so scuro start NAME and reconnection work after a daemon restart")
 	noOwners := fs.Bool("insecure-no-vm-owners", false, "INSECURE: let every allowed user stop, read the log of, forward to and change the rules of every VM, not just their own (see docs/running-vms.md)")
 	noInspect := fs.Bool("no-inspect", false, "disable inspection for all VMs: issue no inspection CA and refuse read_only egress and destinations requiring credential swaps, even under full rules (see docs/policy.md)")
 	requireSeal := fs.Bool("require-secret-seal", false, "refuse plaintext secret storage, but allow startup with a locked TPM-sealed store (see docs/secrets.md)")
 	noSeal := fs.Bool("insecure-no-secret-seal", false, "INSECURE: keep secrets as plain 0600 files even when the host has a TPM that could seal them")
 	peers := fs.Bool("peers", false, "turn on routes to VMs on paired hosts: the helper's peer identity is used and paired hosts are read from -peers-dir (default: off; see docs/peers.md)")
 	peersDir := fs.String("peers-dir", "/var/lib/scuro", "directory with peers.json, written by the helper when you pair or remove a host")
-	peerSSHDir := fs.String("peer-ssh-dir", "/var/lib/scuro-daemon/peer-ssh", "directory for this host's ssh key for ssh:// peers, with -peers")
+	peerSSHDir := fs.String("peer-ssh-dir", "/var/lib/scuro-daemon/peer-ssh", "`DIR` for this host's ssh key for ssh:// peers, with -peers")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

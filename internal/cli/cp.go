@@ -69,7 +69,7 @@ func parseCp(args []string, stderr io.Writer) (cpArgs, string, error) {
 	fs.SetOutput(stderr)
 	fs.BoolVar(&a.recursive, "r", false, "copy directories")
 	fs.BoolVar(&a.verbose, "v", false, "show the selected transport")
-	fs.StringVar(&a.transport, "transport", "auto", "file copy transport (agent, auto, or ssh)")
+	fs.StringVar(&a.transport, "transport", "auto", "file copy `TRANSPORT`: agent, auto or ssh")
 	fs.IntVar(&a.port, "port", 0, "port of sshd in the VM (default: found from the VM's policy)")
 	fs.StringVar(&a.key, "i", "", "private key file")
 	fs.StringVar(&a.instance, "instance", "", "copy only to or from the VM instance with this ID")

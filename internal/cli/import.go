@@ -111,11 +111,11 @@ func runImport(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		name       = fs.String("name", "", "name for the image and the VM (default: the source's name)")
 		vcpus      = fs.Int("vcpus", 0, "virtual CPUs (default: from the source, else 2)")
 		memory     = fs.Int("memory", 0, "memory in MiB (default: from the source, else 2048)")
-		firmware   = fs.String("firmware", "", "firmware: bios or uefi (default: from the source, else bios)")
-		bus        = fs.String("bus", "", "disk bus: virtio, sata or nvme (default: from the source, else virtio)")
-		format     = fs.String("format", "", "disk format when the source does not say: raw, qcow2, vmdk, vhdx or vdi")
+		firmware   = fs.String("firmware", "", "firmware `TYPE`: bios or uefi (default: from the source, else bios)")
+		bus        = fs.String("bus", "", "disk `BUS`: virtio, sata or nvme (default: from the source, else virtio)")
+		format     = fs.String("format", "", "disk `FORMAT` when the source does not say: raw, qcow2, vmdk, vhdx or vdi")
 		libvirt    = fs.String("libvirt", "", "libvirt domain description (an XML file)")
-		qemuLine   = fs.String("qemu", "", "QEMU command line")
+		qemuLine   = fs.String("qemu", "", "QEMU command `LINE`")
 		qemuFile   = fs.String("qemu-file", "", "file that holds a QEMU command line")
 		policyOut  = fs.String("policy-out", "", "where to write the policy (default: ~/.config/scuro/policies/NAME.json)")
 		noPolicy   = fs.Bool("no-policy", false, "do not write a policy")
@@ -125,7 +125,7 @@ func runImport(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		gpus       listFlag
 		positional []string
 	)
-	fs.Var(&gpus, "gpu", "pass a PCI GPU through (repeatable). Needs gpu.vram_wipe off_insecure")
+	fs.Var(&gpus, "gpu", "pass the PCI GPU at this `ADDRESS` through (repeatable). Needs gpu.vram_wipe off_insecure")
 	// Flags may come before or after the disk.
 	for {
 		if err := fs.Parse(args); err != nil {
