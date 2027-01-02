@@ -83,6 +83,16 @@ func (b *Builder) erofsFlags(target *kernelstore.Info) ([]string, error) {
 	return flags, nil
 }
 
+// compressionOf is the -compress mode that the options of mkfs.erofs give.
+func compressionOf(flags []string) string {
+	for _, f := range flags {
+		if name, ok := strings.CutPrefix(f, "-z"); ok {
+			return strings.TrimSuffix(name, "hc")
+		}
+	}
+	return "none"
+}
+
 // mkfs.erofs lists each compiled-in compressor on an indented line under
 // -z, and 1.9 has an empty line inside that list. The next option ends it.
 // Older versions list the compiled-in names on one line.

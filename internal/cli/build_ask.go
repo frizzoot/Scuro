@@ -124,6 +124,10 @@ func describeSpec(root string, s *imagebuild.Spec) string {
 		login = "host user's key at first start"
 	} else if s.LoginHome != "" {
 		login = "yes, home " + s.LoginHome
+		// A file of the user's own can bring another server.
+		if !slices.Contains(slices.Concat(d.Packages, s.Packages), "openssh-server") && len(s.Files)+len(s.Trees) == 0 {
+			login = "no, the image has no SSH server"
+		}
 	}
 	b.WriteString(row("ssh login", login))
 	return strings.TrimRight(b.String(), "\n")

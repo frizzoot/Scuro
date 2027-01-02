@@ -95,6 +95,7 @@ type previewSigning struct {
 type buildPreview struct {
 	Name, Backend, Architecture, Release, Snapshot string
 	BackendAvailable, Install                      bool
+	SavesRecipe                                    bool // the build can be repeated from its record
 	SourceDateEpoch                                int64
 	BuilderSource, BuilderSecuritySource           string
 	BuilderPolicy                                  *policy.Policy
@@ -120,7 +121,7 @@ func (p buildPreview) write(out, errOut io.Writer) error {
 		"architecture": p.Architecture, "install": p.Install, "release": p.Release, "snapshot": p.Snapshot, "source_date_epoch": p.SourceDateEpoch,
 		"packages": p.Packages, "kernel": p.Kernel, "compression": p.Compression,
 		"compression_requested": p.Requested, "signing": p.Signing, "workload": p.Workload,
-		"policy_preview": p.Policy, "warnings": p.Warnings,
+		"policy_preview": p.Policy, "warnings": p.Warnings, "saves_recipe": p.SavesRecipe,
 	}
 	if p.BuilderSource != "" {
 		fields["builder_source"] = p.BuilderSource

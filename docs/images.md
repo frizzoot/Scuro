@@ -100,6 +100,34 @@ Before installing, enroll your local signing key for the image name with
 `scuro image key-status -name NAME` and `scuro image trust-local -scope NAME`
 (or add `-no-install` to build the image without installing it).
 
+### The saved recipe of an image
+
+When the isolated builder installs an image, Scuro saves its recipe: the Debian release and
+the archive date, all packages, the workload, and the kernel and guest agent of the image. With
+the recipe, [`scuro upgrade -image`](upgrade.md#image-rebuild) can build the same image
+again later.
+
+```sh
+scuro image recipe show workbench
+scuro image recipe forget workbench
+```
+
+Scuro always saves the recipe of its own images, such as Workbench. For an image of your own,
+with another name, other packages or your own build file, add `-remember`:
+
+```sh
+scuro build -name analysis-tools -workload workbench -package python3-numpy -remember
+```
+
+`-no-remember` saves nothing. A build that fails, `-dry-run` and `-no-install` never save a
+recipe.
+
+A recipe belongs to one build of the image, and Scuro signs it with the key that signed the
+image. `show` prints a warning if another build has replaced that image, or if the recipe was
+changed after the build. The recipes are in `~/.local/state/scuro/recipes`, and only your account
+can read them. They contain no credentials and no files of this host. `forget` deletes the recipe
+and does not change the image or its VMs.
+
 ### EROFS compression
 
 `scuro build` prefers LZ4HC compression when the selected signed guest kernel

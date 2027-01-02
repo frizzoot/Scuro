@@ -235,6 +235,10 @@ scuro image prune -json
 scuro image prune -y
 scuro image prune -yes
 scuro image pull
+scuro image recipe
+scuro image recipe forget
+scuro image recipe show
+scuro image recipe show -json
 scuro image reconcile
 scuro image reconcile -json
 scuro image reconcile -y
@@ -520,6 +524,7 @@ scuro uninstall -y
 scuro upgrade
 scuro upgrade -backup-dir
 scuro upgrade -check
+scuro upgrade -image
 scuro upgrade -json
 scuro upgrade -no-backup
 scuro upgrade -offline
@@ -527,6 +532,7 @@ scuro upgrade -only
 scuro upgrade -recipient-file
 scuro upgrade -restart
 scuro upgrade -root
+scuro upgrade -update-packages
 scuro upgrade -y
 scuro user
 scuro user -json

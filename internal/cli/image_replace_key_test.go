@@ -12,13 +12,17 @@ import (
 	"scuro/internal/helper"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
+	"scuro/internal/recipe"
 )
 
-// signerHost is the key directory of a user and the stores of a host that trusts
-// the key for debian and has that image.
+// savedBuild is the build of workbench that signerHost has a recipe of.
+var savedBuild = "sha256:" + strings.Repeat("4", 64)
+
+// signerHost is the key directory of a user, with a saved recipe, and the stores of
+// a host that trusts the key for debian and has that image.
 func signerHost(t *testing.T) (k keyReplacer, old string, imageOK func() bool) {
 	t.Helper()
-	k = keyReplacer{dir: t.TempDir(), stores: helper.KeyStores{Keys: t.TempDir(), Images: t.TempDir(), Volumes: t.TempDir()},
+	k = keyReplacer{dir: t.TempDir(), recipes: recipe.Store{Dir: filepath.Join(t.TempDir(), "recipes")}, stores: helper.KeyStores{Keys: t.TempDir(), Images: t.TempDir(), Volumes: t.TempDir()},
 		confirm: func() error { return nil }}
 	os.Chmod(k.stores.Keys, 0o755)
 	k.root = func(data []byte) error {
@@ -54,6 +58,13 @@ func signerHost(t *testing.T) (k keyReplacer, old string, imageOK func() bool) {
 			t.Fatal(err)
 		}
 	}
+	saved, err := k.recipes.Stage(recipe.Record{Image: "workbench", Manifest: savedBuild, Inputs: recipe.Inputs{Spec: testBuilderResolved(t).Spec}}, key)
+	if err == nil {
+		err = saved.Finish(savedBuild)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	return k, key.Public().ID, func() bool {
 		keys, err := helper.ReadImageKeys(k.stores.Keys, false)
 		if err != nil {
@@ -86,6 +97,9 @@ func checkReplaced(t *testing.T, k keyReplacer, old string, imageOK func() bool)
 	}
 	if _, err := os.Lstat(filepath.Join(k.dir, nextKeyFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the new key has a second file:", err)
+	}
+	if f, err := k.recipes.Find("workbench", savedBuild, []imagesig.PublicKey{key}); err != nil || f == nil || !f.Verified || f.Publisher != key.ID {
+		t.Fatalf("the recipe did not get the new signature: %+v %v", f, err)
 	}
 }
 
@@ -135,7 +149,8 @@ func TestReplaceKeyGoesOn(t *testing.T) {
 					return err
 				}
 				key, _ := k.current()
-				return errors.Join(root(data), os.Rename(filepath.Join(k.dir, keyFile), k.old(key.ID, ".key")),
+				_, signed := k.recipes.SignAgain(key, next) // this comes before the files
+				return errors.Join(root(data), signed, os.Rename(filepath.Join(k.dir, keyFile), k.old(key.ID, ".key")),
 					os.WriteFile(filepath.Join(k.dir, pubFile), imagesig.MarshalPublic(next.Public()), 0o644), stop)
 			}
 		}},
@@ -187,8 +202,17 @@ func TestReplaceALostKey(t *testing.T) {
 	if strings.Contains(out.String(), other) {
 		t.Fatal("does not know the key of the user:", out.String())
 	}
+	// It stops just after the host changed, and the same command goes on.
+	stop, root := errors.New("stopped"), k.root
+	k.root = func(data []byte) error { return errors.Join(root(data), stop) }
+	if err := k.run(old, false, &out); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
 	if err := k.run(old, false, &out); err != nil {
 		t.Fatal(err)
+	}
+	if err := k.run(old, false, &out); err == nil || !strings.Contains(err.Error(), "nothing to replace") {
+		t.Fatal("replaced the key twice:", err)
 	}
 	if !strings.Contains(out.String(), other) {
 		t.Fatal("no word about a key that the user has no file of:", out.String())

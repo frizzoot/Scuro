@@ -42,6 +42,7 @@ const (
 	volumeDomain  = "scuro-volume-manifest-v1"
 	kernelDomain  = "scuro-kernel-manifest-v1"
 	releaseDomain = "scuro-release-checksums-v1"
+	recipeDomain  = "scuro-image-recipe-v1"
 	// MaxSignatureFile bounds the complete text encoding of both signatures.
 	MaxSignatureFile = 8 << 10
 )
@@ -268,6 +269,11 @@ func SignRelease(priv *PrivateKey, sums []byte) []byte {
 	return sign(releaseDomain, priv, "release", sums)
 }
 
+// SignRecipe signs the record of how an image was built.
+func SignRecipe(priv *PrivateKey, name string, record []byte) []byte {
+	return sign(recipeDomain, priv, name, record)
+}
+
 func sign(domain string, priv *PrivateKey, name string, manifest []byte) []byte {
 	msg := message(domain, name, manifest)
 	sig := ed25519.Sign(priv.classic, msg)
@@ -311,6 +317,11 @@ func VerifyKernel(keys []PublicKey, kind string, manifest, sigFile []byte) (stri
 
 func VerifyRelease(key PublicKey, sums, signature []byte) (string, error) {
 	return verify(releaseDomain, []PublicKey{key}, "release", sums, signature)
+}
+
+// VerifyRecipe is Verify for the record of how an image was built.
+func VerifyRecipe(keys []PublicKey, name string, record, sigFile []byte) (string, error) {
+	return verify(recipeDomain, keys, name, record, sigFile)
 }
 
 func verify(domain string, keys []PublicKey, name string, manifest, sigFile []byte) (string, error) {

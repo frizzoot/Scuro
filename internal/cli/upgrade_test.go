@@ -52,6 +52,9 @@ type fakeHost struct {
 	dead     bool   // it was
 	sick     string // VM that never answers
 	card     bool
+	portable upgrade.RebuildState // the image is from the isolated builder
+	problem  string               // why the image cannot be verified
+	disk     bool                 // the image is an imported disk
 }
 
 func (h *fakeHost) build() string { return fmt.Sprintf("r%d-k%d", h.rel, h.cpu) }
@@ -90,6 +93,10 @@ func (h *fakeHost) facts(app.UpgradeDeps) (*app.UpgradeFacts, error) {
 	}
 	f.Images = []upgrade.Image{{Name: "debian", Release: uint64(h.rel), Manifest: fmt.Sprintf("sha256:%d", h.rel), Local: true, Spec: true,
 		KernelKind: "cpu", KernelVersion: version(h.imageCPU), KernelSHA256: sum(h.imageCPU), Agent: fmt.Sprintf("agent-%d", h.agent)}}
+	f.Images[0].Problem, f.Images[0].Disk = h.problem, h.disk
+	if h.portable != "" {
+		f.Images[0].Spec, f.Images[0].Rebuild = false, &upgrade.ImageRebuild{State: h.portable, Problems: []string{"No recipe is saved"}}
+	}
 	for name, vm := range h.vms {
 		m := upgrade.Machine{Name: name, Image: "debian", KernelKind: "cpu", Running: vm.running, Paused: name == h.paused, Saved: true, Sealed: vm.sealed != ""}
 		m.Unfinished = !vm.running && vm.next != ""
@@ -511,7 +518,8 @@ func TestUpgradeOfTheGPUDriver(t *testing.T) {
 }
 
 func TestUpgradeOptionsThatDoNotGoTogether(t *testing.T) {
-	for _, args := range [][]string{{"-json"}, {"-no-backup", "-backup-dir", "/b", "-recipient-file", "/r"}, {"-backup-dir", "/b"}, {"-only", "programs"}, {"extra"}} {
+	for _, args := range [][]string{{"-json"}, {"-no-backup", "-backup-dir", "/b", "-recipient-file", "/r"}, {"-backup-dir", "/b"}, {"-only", "programs"}, {"extra"},
+		{"-image", "debian", "-only", "images"}, {"-image", "debian", "-restart"}, {"-image", "debian", "-no-backup"}, {"-image", ""}, {"-update-packages"}} {
 		var out, errs bytes.Buffer
 		if rc := upgradeCmd(args, strings.NewReader(""), &out, &errs); rc != 2 || errs.Len() == 0 {
 			t.Errorf("%v: %d %q", args, rc, errs.String())
@@ -554,5 +562,86 @@ func TestUpgradeCountsTheDiskSpaceOfAllSteps(t *testing.T) {
 	}
 	if got := u.diskNeeds([]upgrade.Item{{Component: upgrade.Kernel, Name: "cpu", Action: upgrade.Install}}); len(got) != 0 {
 		t.Errorf("a kernel from the package needs no build space: %v", got)
+	}
+}
+
+// An image that cannot be compared is not up to date, and nobody knows whether it
+// is out of date.
+func TestUpgradeOfAnImageThatCannotBeCompared(t *testing.T) {
+	for name, change := range map[string]func(*fakeHost){
+		"unreadable": func(h *fakeHost) { h.problem = "unreadable manifest" },
+		"a disk":     func(h *fakeHost) { h.disk = true },
+	} {
+		h := oldHost()
+		h.newest = 1
+		h.vms = nil
+		change(h)
+		for _, o := range []upgradeOptions{{yes: true}, {check: true}} {
+			o.image = "debian"
+			if rc, out, errs := upgradeOn(t, h, o); rc != 1 || len(h.log) != 0 || strings.Contains(out, "up to date") || !strings.Contains(errs, "cannot be compared") {
+				t.Errorf("%s, %+v: %d\n%s%s", name, o, rc, out, errs)
+			}
+			o.image = ""
+			if rc, out, errs := upgradeOn(t, h, o); rc != 0 || errs != "" || strings.Contains(out, "OK") || !strings.Contains(out, "1 component was not compared") {
+				t.Errorf("%s, all, %+v: %d\n%s%s", name, o, rc, out, errs)
+			}
+		}
+		for image, want := range map[string]int{"debian": 1, "": 0} {
+			rc, out, _ := upgradeOn(t, h, upgradeOptions{check: true, json: true, image: image})
+			var got struct {
+				UpToDate bool `json:"up_to_date"`
+				Unknown  int
+			}
+			// Without -image, up_to_date only says that outdated is 0.
+			if err := json.Unmarshal([]byte(out), &got); err != nil || rc != want || got.Unknown != 1 || got.UpToDate != (image == "") {
+				t.Errorf("%s, %q: %d %v\n%s", name, image, rc, err, out)
+			}
+		}
+	}
+}
+
+func TestUpgradeOfOneImage(t *testing.T) {
+	stopped := func(h *fakeHost) {
+		for _, vm := range h.vms {
+			vm.running, vm.runs = false, ""
+		}
+	}
+	for name, c := range map[string]struct {
+		state upgrade.RebuildState
+		host  func(*fakeHost)
+		o     upgradeOptions
+		rc    int
+		log   string
+		says  string
+	}{
+		"its recipe is saved":        {state: upgrade.Rebuildable, host: stopped, o: upgradeOptions{yes: true}, log: "image debian", says: "These VMs still use the earlier build: db, log, off"},
+		"check":                      {state: upgrade.Rebuildable, host: stopped, o: upgradeOptions{check: true}, rc: 3, says: "Build Here"},
+		"a review in a script":       {state: upgrade.NeedsReview, host: stopped, o: upgradeOptions{yes: true}, rc: 1, says: "A person must review this rebuild first"},
+		"a review without an answer": {state: upgrade.NeedsReview, host: stopped, rc: 1, says: "A person must review this rebuild first"},
+		"a review":                   {state: upgrade.NeedsReview, host: func(h *fakeHost) { stopped(h); h.typed = "y\n" }, rc: 2, says: "Run it in a terminal"}, // the test has none
+		"offline":                    {state: upgrade.Rebuildable, host: stopped, o: upgradeOptions{yes: true, offline: true}, rc: 1, says: "a build downloads packages"},
+		"offline, a build file":      {host: stopped, o: upgradeOptions{yes: true, offline: true}, rc: 1, says: "a build downloads packages"},
+		"offline check":              {state: upgrade.Rebuildable, host: stopped, o: upgradeOptions{check: true, offline: true}, rc: 3, says: "Build Here"},
+		"blocked":                    {state: upgrade.Blocked, host: stopped, o: upgradeOptions{yes: true}, rc: 1, says: "cannot be upgraded now"},
+		"a vault in use":             {state: upgrade.Rebuildable, o: upgradeOptions{yes: true}, rc: 1, says: "Stop these VMs, then run the same command again"},
+		"from a build file":          {host: stopped, o: upgradeOptions{yes: true}, log: "image debian", says: "Upgraded 1 component"},
+		"new packages from a file":   {host: stopped, o: upgradeOptions{yes: true, packages: true}, rc: 1, says: "is not one of them"},
+		"no such image":              {o: upgradeOptions{yes: true, image: "other"}, rc: 1, says: "There is no image other"},
+		"up to date":                 {state: upgrade.Rebuildable, host: func(h *fakeHost) { h.agent = 2 }, o: upgradeOptions{yes: true}, says: "The image debian is up to date"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := oldHost()
+			h.portable = c.state
+			if c.host != nil {
+				c.host(h)
+			}
+			if c.o.image == "" {
+				c.o.image = "debian"
+			}
+			rc, out, errs := upgradeOn(t, h, c.o)
+			if got := strings.Join(h.log, ", "); rc != c.rc || got != c.log || !strings.Contains(out+errs, c.says) {
+				t.Errorf("rc %d, steps %q\n%s%s", rc, got, out, errs)
+			}
+		})
 	}
 }

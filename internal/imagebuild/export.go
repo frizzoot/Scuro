@@ -51,11 +51,10 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 	if w.MachineRoot() {
 		return "", errors.New("the builder cannot supply a machine root")
 	}
-	workload, err := json.MarshalIndent(w, "", "  ")
+	workload, err := WorkloadFile(w)
 	if err != nil {
 		return "", err
 	}
-	workload = append(workload, '\n')
 	if len(workload) > 64<<10 {
 		return "", errors.New("workload exceeds guest limit")
 	}
@@ -68,6 +67,12 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 		return "", err
 	}
 	return b.assembleExport(ctx, r, export, roottar.Controls{Agent: binary, Workload: workload}, id)
+}
+
+// WorkloadFile is the workload as the builder writes it into an image.
+func WorkloadFile(w *agent.Workload) ([]byte, error) {
+	data, err := json.MarshalIndent(w, "", "  ")
+	return append(data, '\n'), err
 }
 
 // CheckGuestAgent checks that path is a regular scuro-agent executable

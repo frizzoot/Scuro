@@ -203,6 +203,49 @@ func TestKeepForVault(t *testing.T) {
 	})
 }
 
+// Only the reviewed build is replaced, by one with the reviewed signature, and a
+// vault keeps it.
+func TestCheckReplaced(t *testing.T) {
+	s, img := restoredVault(t)
+	_, private, err := imagesig.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := imagesig.ParsePrivate(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []imagesig.PublicKey{testKey.pub, other.Public()}
+	stage := t.TempDir()
+	writeImage(t, stage, releaseManifest("2"))
+	signedBy := func(dir, manifest string, k *imagesig.PrivateKey) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "base", "manifest.sig"), imagesig.Sign(k, "base", []byte(manifest)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(from string) error {
+		return CheckReplaced(s.cfg.ImagesDir, stage, s.cfg.VaultDir, "base", from, testKey.pub.ID, false, keys)
+	}
+	refused := func(what, says string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), says) || keptBuilds(t, s) != 0 {
+			t.Fatalf("%s: %v, %d kept", what, err, keptBuilds(t, s))
+		}
+	}
+	refused("another build", "another build", check("sha256:"+strings.Repeat("0", 64)))
+	// Another trusted key can sign the same manifest.
+	signedBy(s.cfg.ImagesDir, releaseManifest("1"), other)
+	refused("the installed build has another signer", "signing key", check(img.ManifestDigest))
+	signedBy(s.cfg.ImagesDir, releaseManifest("1"), testKey.priv)
+	signedBy(stage, releaseManifest("2"), other)
+	refused("the new build has another signer", "signing key", check(img.ManifestDigest))
+	signedBy(stage, releaseManifest("2"), testKey.priv)
+	if err := check(img.ManifestDigest); err != nil || keptBuilds(t, s) != 1 {
+		t.Fatalf("the reviewed build: %v, %d kept", err, keptBuilds(t, s))
+	}
+}
+
 // A build that cannot be kept is not replaced, signed again or removed.
 func TestBuildThatCannotBeKeptStays(t *testing.T) {
 	for way, change := range map[string]func(*Server) error{

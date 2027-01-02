@@ -15,6 +15,7 @@ import (
 	"scuro/internal/app"
 	"scuro/internal/helper"
 	"scuro/internal/imagesig"
+	"scuro/internal/recipe"
 	"scuro/internal/term"
 )
 
@@ -27,6 +28,7 @@ const nextKeyFile = "image-signing.new.key"
 // changes the stores of the host.
 type keyReplacer struct {
 	dir     string
+	recipes recipe.Store // of the images that the user built
 	stores  helper.KeyStores
 	root    func(replacement []byte) error
 	confirm func() error
@@ -49,7 +51,12 @@ func imageReplaceKey(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		term.UIErr(stderr, "Run this command as your regular user, without sudo")
 		return 1
 	}
-	k := keyReplacer{dir: app.DefaultKeyDir(), stores: helper.HostKeyStores(),
+	recipes, err := recipeStore()
+	if err != nil {
+		term.UIErr(stderr, term.ErrText(err))
+		return 1
+	}
+	k := keyReplacer{dir: app.DefaultKeyDir(), recipes: recipes, stores: helper.HostKeyStores(),
 		root: func(data []byte) error {
 			program, err := installedHelper()
 			if err != nil {
@@ -100,14 +107,9 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if next != nil && !dry && (len(use.Grants) == 0 || old == next.Public().ID) {
-		// Only the files of the user are left, if the host has the new key.
-		done, err := k.stores.Uses(next.Public().ID)
-		if err != nil {
+	if !dry && (len(use.Grants) == 0 || next != nil && old == next.Public().ID) {
+		if done, err := k.goOn(old, next, out); done || err != nil {
 			return err
-		}
-		if len(done.Grants) > 0 {
-			return k.finish(next.Public(), out)
 		}
 	}
 	if len(use.Grants) == 0 {
@@ -167,6 +169,7 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 	if err := k.root(data); err != nil {
 		return err
 	}
+	k.signRecipes(oldPub, next, out)
 	if swap {
 		return k.finish(next.Public(), out)
 	}
@@ -205,6 +208,47 @@ func makeDir(dir string) error {
 		return err
 	}
 	return syncDir(parent)
+}
+
+// goOn ends a replacement that stopped after the host got the new key. Only files
+// of the user are left then. It reports whether there was such a replacement.
+func (k keyReplacer) goOn(old string, next *imagesig.PrivateKey, out io.Writer) (bool, error) {
+	key := next
+	if key == nil { // the new key was already in its place
+		own, err := loadSigningKey(filepath.Join(k.dir, keyFile))
+		if err != nil {
+			return false, nil
+		}
+		defer own.Destroy()
+		key = own
+	}
+	use, err := k.stores.Uses(key.Public().ID)
+	if err != nil || len(use.Grants) == 0 {
+		return false, err
+	}
+	signed := false
+	if oldPub, known := k.ownKey(old); known && old != key.Public().ID {
+		signed = k.signRecipes(oldPub, key, out)
+	}
+	if next != nil {
+		return true, k.finish(next.Public(), out)
+	}
+	if signed {
+		k.report(key.Public(), out)
+	}
+	return signed, nil
+}
+
+// signRecipes gives the saved recipes that old signed a signature of next, and
+// reports whether there were any. They only help to build the images again, so a
+// problem does not stop the replacement.
+func (k keyReplacer) signRecipes(old imagesig.PublicKey, next *imagesig.PrivateKey, out io.Writer) bool {
+	n, err := k.recipes.SignAgain(old, next)
+	if err != nil {
+		term.UIWarn(out, "Some saved recipes still have the signature of the old key: %s", term.ErrText(err))
+		term.UINote(out, "To sign them with the new key: scuro image replace-key -old %s", old.ID)
+	}
+	return n > 0 || err != nil
 }
 
 // current is the public key of the user, and whether its private key is there.

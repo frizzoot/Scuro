@@ -75,7 +75,9 @@ type Item struct {
 	// NeedsRestart: the machine runs, so the step needs -restart.
 	NeedsRestart bool   `json:"needs_restart,omitempty"`
 	Command      string `json:"command,omitempty"` // for a Manual step
-	Note         string `json:"note,omitempty"`
+	// Rebuild says whether the isolated builder can make this image again.
+	Rebuild *ImageRebuild `json:"rebuild,omitempty"`
+	Note    string        `json:"note,omitempty"`
 }
 
 // Ready reports whether scuro upgrade does this step now.
@@ -93,6 +95,17 @@ func (p Plan) Outdated() int {
 	n := 0
 	for _, i := range p.Items {
 		if i.State == Outdated {
+			n++
+		}
+	}
+	return n
+}
+
+// Unknown counts the components that could not be compared.
+func (p Plan) Unknown() int {
+	n := 0
+	for _, i := range p.Items {
+		if i.State == Unknown {
 			n++
 		}
 	}
@@ -122,11 +135,19 @@ func (p Plan) Find(c Component, name string) (Item, bool) {
 
 // Options are the choices of the person who runs the command.
 type Options struct {
-	Only    []Component // empty: every one
-	Restart bool        // running machines may stop and start
+	Only []Component // empty: every one
+	// Image chooses one image and nothing else. The isolated builder makes an
+	// image again only when it is chosen here.
+	Image   string
+	Restart bool // running machines may stop and start
 }
 
-func (o Options) has(p Component) bool { return len(o.Only) == 0 || slices.Contains(o.Only, p) }
+func (o Options) has(p Component) bool {
+	if o.Image != "" {
+		return p == Images
+	}
+	return len(o.Only) == 0 || slices.Contains(o.Only, p)
+}
 
 // Facts is everything the plan depends on.
 type Facts struct {
@@ -215,6 +236,9 @@ type Image struct {
 	Agent                                   string // agent_sha256 of the manifest
 	Package                                 *Build // the image in the Scuro package
 	Spec                                    bool   // the Scuro directory has a spec for it
+	// Rebuild is for an image from the isolated builder. It counts more than
+	// Spec, which can have other packages.
+	Rebuild *ImageRebuild
 }
 
 // Machine is one machine that the caller can manage.
@@ -455,6 +479,9 @@ func (b *builder) images() {
 	}
 	b.imagesChange = map[string]bool{}
 	for _, im := range b.f.Images {
+		if b.o.Image != "" && im.Name != b.o.Image {
+			continue
+		}
 		i := b.image(im)
 		if names := b.pinned(im); i.State == Outdated && i.Action != Manual && len(names) > 0 {
 			i.Action, i.Note = Manual, "The policy of "+strings.Join(names, ", ")+" allows only this build. "+pinHint(im)
@@ -525,7 +552,7 @@ func (b *builder) replaced(m Machine) bool {
 }
 
 func (b *builder) image(im Image) Item {
-	i := Item{Component: Images, Name: im.Name, State: Current, Installed: release(im.Release)}
+	i := Item{Component: Images, Name: im.Name, State: Current, Installed: release(im.Release), Rebuild: im.Rebuild}
 	switch {
 	case im.Disk:
 		i.State, i.Note = Unknown, "An imported disk has its own system. Upgrade it inside the VM"
@@ -540,7 +567,11 @@ func (b *builder) image(im Image) Item {
 		}
 		return i
 	}
-	if i.Reason = b.imageReason(im); i.Reason == "" {
+	i.Reason = b.imageReason(im)
+	if im.Rebuild != nil && im.Rebuild.NewPackages && b.o.Image == im.Name {
+		i.Reason = strings.TrimPrefix(i.Reason+". A newer package archive is available", ". ")
+	}
+	if i.Reason == "" {
 		return i
 	}
 	i.State = Outdated
@@ -548,6 +579,23 @@ func (b *builder) image(im Image) Item {
 	case !im.Local && !im.Scuro:
 		i.Action, i.Note = Manual, "Another publisher signed this image. Get the new version from there"
 		i.Command = "scuro image update USER@HOST " + im.Name
+	case im.Rebuild != nil:
+		why := strings.Join(im.Rebuild.Problems, ". ")
+		switch {
+		case im.Rebuild.State == Blocked:
+			i.Action, i.Note = Manual, why
+		case b.o.Image == im.Name:
+			i.Action, i.Available = Rebuild, "New Build" // Rebuild has the problems
+		case im.Rebuild.State == NeedsReview:
+			i.Action, i.Note = Manual, why+". After a review, the isolated builder can build it again"
+			i.Command = "scuro upgrade -image " + im.Name
+		default:
+			i.Action, i.Note = Manual, "The isolated builder can build it again from its saved recipe"
+			i.Command = "scuro upgrade -image " + im.Name
+		}
+		if im.Spec && i.Action == Manual {
+			i.Note += ". To use the build file in the Scuro directory instead, add -image " + im.Name + " -root DIR"
+		}
 	case !b.f.Source:
 		i.Action, i.Note = Manual, "Import an imported image again. To build one, run scuro upgrade in the Scuro directory, or add -root DIR"
 	case !im.Spec:

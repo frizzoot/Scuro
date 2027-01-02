@@ -568,7 +568,7 @@ func TestResolveNeeds(t *testing.T) {
 func TestPublishCanLeaveTheMinimumRelease(t *testing.T) {
 	root, _ := newTree(t)
 	fr := &fakeRunner{t: t, root: root}
-	b := &Builder{Root: root, Run: fr, InstallDir: "/inst/images", MinReleaseDir: "/inst/min-release", Helper: "/usr/bin/scuro-helper", DeferMinRelease: true}
+	b := &Builder{Root: root, Run: fr, InstallDir: "/inst/images", MinReleaseDir: "/inst/min-release", Helper: "/usr/bin/scuro-helper", DeferMinRelease: true, Replaces: "sha256:old", Publisher: "key"}
 	dir := t.TempDir()
 	for _, name := range []string{"manifest.json", "manifest.sig", "vmlinuz", "root.raw"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o644); err != nil {
@@ -578,7 +578,7 @@ func TestPublishCanLeaveTheMinimumRelease(t *testing.T) {
 	if err := b.Publish(dir, "demo"); err != nil {
 		t.Fatal(err)
 	}
-	if want := "sudo /usr/bin/scuro-helper publish-image -name demo -images /inst/images -min-release /inst/min-release -defer-min-release"; len(fr.cmds) != 1 || !strings.HasPrefix(fr.cmds[0], want) {
+	if want := "sudo /usr/bin/scuro-helper publish-image -name demo -images /inst/images -min-release /inst/min-release -defer-min-release -replaces sha256:old -publisher key"; len(fr.cmds) != 1 || !strings.HasPrefix(fr.cmds[0], want) {
 		t.Errorf("%q", fr.cmds)
 	}
 }

@@ -61,6 +61,9 @@ only what is on the host and do not connect to kernel.org.
   then accepts each build from a trusted publisher. To accept only exact builds, add the
   [manifest digest](images.md) of the new build instead. Stop the VM before you run
   `scuro policy apply NAME FILE`. Keep the old digest until the VM has started with the new build.
+- **An image from the isolated builder**, such as Workbench, is listed, but this command does not build it. Use
+  [`scuro upgrade -image NAME`](#image-rebuild). This is also the case in a Scuro directory that has a build file
+  for the image, because that file can contain other packages.
 - **An imported container image** has no build file. Import its archive again with
   [`scuro import-oci`](import.md).
 - **The GPU driver is out of date** when it does not fit the selected GPU kernel, when Scuro uses a newer version, or when
@@ -70,6 +73,40 @@ only what is on the host and do not connect to kernel.org.
 - To upgrade only some components, use `-only kernel`, `-only images`, `-only gpu` or `-only machines`. You can
   give it more than once.
 - Scuro checks the build tools, the signing keys and the free disk space before it asks.
+
+## Image rebuild
+
+The [isolated builder](images.md#build-with-the-isolated-builder-vm) can build an image again from its
+[saved recipe](images.md#the-saved-recipe-of-an-image). The new build has the same packages as before, with the
+current kernel and guest agent. `scuro upgrade -check` lists the images for which this is possible.
+
+```sh
+scuro upgrade -image workbench
+```
+
+Scuro first displays a review of the new build: the recipe, the kernel, the guest agent, the archive date of the
+packages, the signing key, the size of the builder VM, and the VMs that use this image. The build starts only after you
+confirm it.
+
+- **The packages stay the same** unless you add `-update-packages`. Each version of Scuro takes the Debian packages from
+  an archive of a fixed date. If this date is newer than the date in the saved recipe, the option builds the image with
+  the packages of the newer date. If you built the image from an unchanged recipe of Scuro, the option also uses the
+  current version of that recipe. `scuro upgrade -check` does not report an image as out of date only because a newer
+  archive date exists.
+- **Some images need a comparison of their packages.** Scuro cannot prove how an image was built if it has no saved
+  recipe, for example because it was built with v0.1.0-alpha.4 or earlier, or if the signature of the recipe is not
+  valid. Scuro then proposes its own recipe with the same name and states the reason. If the saved recipe belongs to an
+  earlier build that was replaced since, Scuro proposes this recipe. Compare the packages before you confirm. Scuro
+  refuses `-y` for such an image.
+- **A Scuro directory does not replace the recipe.** The command uses the recipe of the isolated builder in every
+  directory, also in a source checkout with a build file for the image. To build the image from that file instead, name
+  the directory: `scuro upgrade -image NAME -root DIR`. Scuro then prints a warning that the packages can change.
+- **If Scuro cannot build the image again**, `scuro upgrade -check` states the reason, such as a missing program.
+- **Scuro installs only what you reviewed.** If the image, its recipe, the kernel or the signing key changes after the
+  review, Scuro stops and keeps the installed image. Before the new build replaces the old one, Scuro checks that both
+  have the signature of the reviewed key.
+- **A running VM keeps the earlier build until it restarts.** An encrypted vault needs its own upgrade: stop the VM,
+  then run `scuro upgrade -only machines`. While a VM with such a vault runs, its image cannot be replaced.
 
 ## Running VMs
 
@@ -390,10 +427,14 @@ kernel install`, `scuro build` and `scuro gpu setup`.
 
 ## In scripts
 
-`scuro upgrade -check` exits with status 0 when everything is up to date and
-status 3 when a component is out of date. Use `scuro upgrade -check -json` for
+`scuro upgrade -check` exits with status 0 when no component is out of date and
+status 3 when a component is out of date. Scuro cannot compare some components, such as an imported disk or an
+image with an unreadable manifest. The list shows them as **Not Compared**, and they do not change the exit status.
+With `-image`, the result is about one image only. If Scuro cannot compare that image, the command reports an error
+and exits with status 1. Use `scuro upgrade -check -json` for
 the [plan as one object](cli.md#using-scuro-in-scripts). `-json` requires `-check`.
-`-offline` skips the kernel.org version check. `scuro upgrade -y` skips Scuro's
-confirmation prompt. `sudo` can still ask for a password.
+`-offline` skips the kernel.org version check. With `-image`, it also refuses to build an image,
+because a build downloads packages. `scuro upgrade -y` skips Scuro's confirmation prompt. `sudo` can
+still ask for a password.
 
 [When to rebuild](when-to-rebuild.md) · [Kernels](kernel.md) · [Images](images.md) · [Storage](storage.md)

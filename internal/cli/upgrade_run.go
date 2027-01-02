@@ -57,7 +57,10 @@ func (u *upgrader) run() int {
 	outdated := u.plan.Outdated()
 	u.show()
 	if outdated == 0 {
-		term.UIOK(u.out, "Everything is up to date")
+		u.upToDate()
+		if u.notCompared() {
+			return 1
+		}
 		return 0
 	}
 	for _, i := range u.plan.Items {
@@ -67,6 +70,28 @@ func (u *upgrader) run() int {
 		}
 	}
 	steps := u.plan.Ready()
+	if u.o.image != "" {
+		i, _ := u.plan.Find(upgrade.Images, u.o.image)
+		switch {
+		case len(steps) == 0:
+			term.UIErr(u.err, "The image "+u.o.image+" cannot be upgraded now. Nothing was changed")
+			if i.Action != upgrade.Manual { // the list above has the reason of that
+				u.left(u.plan)
+			}
+			return 1
+		case u.o.offline && i.Action == upgrade.Rebuild:
+			term.UIErr(u.err, "The image "+u.o.image+" must be built, and a build downloads packages. Nothing was changed",
+				"Run the command without -offline. To only see the plan, add -check")
+			return 1
+		case isPortable(i):
+			u.showRebuild(i)
+			if i.Rebuild.State == upgrade.NeedsReview && !u.asks {
+				term.UIErr(u.err, "A person must review this rebuild first. Nothing was changed", "Run the command in a terminal, without -y")
+				return 1
+			}
+		}
+		u.showSubstitute()
+	}
 	if len(steps) == 0 {
 		term.UIWarn(u.out, "%d %s out of date, and nothing can be upgraded now", outdated, term.Plural(outdated, "component is", "components are"))
 		u.left(u.plan)
@@ -101,6 +126,9 @@ func kernelStep(i upgrade.Item) bool {
 
 // question names the VMs that stop, because that is what people notice.
 func (u *upgrader) question(steps []upgrade.Item) string {
+	if u.o.image != "" {
+		return "Upgrade the image " + u.o.image + "?"
+	}
 	q := fmt.Sprintf("Upgrade %d %s", len(steps), term.Plural(len(steps), "component", "components"))
 	var stop []string
 	for _, i := range steps {
@@ -230,6 +258,16 @@ func (u *upgrader) finish() int {
 		u.unreadable(err)
 		return 1
 	}
+	var old []string
+	for _, im := range u.facts.Images {
+		if im.Name == u.o.image {
+			old = u.usedBy(im.Name, im.Manifest)
+		}
+	}
+	if len(old) > 0 {
+		term.UIWarn(u.out, "These VMs still use the earlier build: %s", strings.Join(old, ", "))
+		term.UINote(u.out, "Upgrade them: scuro upgrade -only machines -restart")
+	}
 	if n := u.plan.Outdated(); n > 0 {
 		term.UIWarn(u.out, "%d %s still out of date", n, term.Plural(n, "component is", "components are"))
 		u.left(u.plan)
@@ -260,6 +298,8 @@ func (u *upgrader) left(p upgrade.Plan) {
 	}
 	term.UIRows(u.out, rows...)
 	switch {
+	case restart && u.o.image != "":
+		term.UINote(u.out, "Stop these VMs, then run the same command again")
 	case restart:
 		term.UINote(u.out, "To restart these VMs with the new versions: scuro upgrade%s -restart", u.onlyFlags())
 	case again:
@@ -271,6 +311,15 @@ func (u *upgrader) onlyFlags() string {
 	out := ""
 	for _, p := range u.o.only {
 		out += " -only " + string(p)
+	}
+	if u.o.image != "" {
+		out += " -image " + u.o.image
+	}
+	if u.o.packages {
+		out += " -update-packages"
+	}
+	if u.substitute != "" {
+		out += " -root " + argQuote(u.o.root)
 	}
 	return out
 }

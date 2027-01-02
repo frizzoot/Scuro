@@ -43,7 +43,7 @@ func (*hostWork) facts(d app.UpgradeDeps) (*app.UpgradeFacts, error) { return ap
 
 func (*hostWork) check(u *upgrader, steps []upgrade.Item) error {
 	for _, i := range steps {
-		if i.Component != upgrade.Images || i.Action != upgrade.Rebuild {
+		if i.Component != upgrade.Images || i.Action != upgrade.Rebuild || isPortable(i) {
 			continue
 		}
 		spec, err := u.spec(i.Name)
@@ -94,7 +94,11 @@ func (u *upgrader) diskNeeds(steps []upgrade.Item) []fit.Disk {
 		case i.Component == upgrade.Images:
 			add(helperipc.DefaultImagesDir, size, "the image "+i.Name)
 			if i.Action == upgrade.Rebuild {
-				add(u.root, max(size*imageBuildFactor, imageBuildBytes), "the build of "+i.Name)
+				dir := u.root
+				if isPortable(i) {
+					dir, _ = userStateDir()
+				}
+				add(dir, max(size*imageBuildFactor, imageBuildBytes), "the build of "+i.Name)
 			}
 		case i.Action == upgrade.UpgradeVault && u.o.backupDir != "":
 			bytes := u.facts.VaultBytes[i.Name]
@@ -150,7 +154,7 @@ func (h *hostWork) prepare(u *upgrader, steps []upgrade.Item) error {
 	kernel := false
 	for _, i := range steps {
 		kernel = kernel || i.Component == upgrade.Kernel && i.Action == upgrade.Rebuild
-		if i.Component == upgrade.Images && i.Action == upgrade.Rebuild {
+		if i.Component == upgrade.Images && i.Action == upgrade.Rebuild && !isPortable(i) {
 			spec, err := u.spec(i.Name)
 			if err != nil {
 				return err
@@ -208,6 +212,9 @@ func (*hostWork) kernel(u *upgrader, i upgrade.Item) error {
 }
 
 func (h *hostWork) image(u *upgrader, i upgrade.Item) error {
+	if isPortable(i) {
+		return u.rebuildImage(i.Name)
+	}
 	if i.Action == upgrade.Rebuild {
 		h.downloads.Wait()
 		spec, err := u.spec(i.Name)
