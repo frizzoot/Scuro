@@ -28,6 +28,9 @@ import (
 // the trust in the old key ends last. Manifests, release numbers and what the
 // vaults need stay as they are. After an interruption both keys are trusted,
 // and the same steps can run again.
+//
+// No image is published, kept, signed or removed meanwhile, and no VM starts
+// (imagepublish.LockSigners).
 
 // The kinds of what an image signing key signs.
 const (
@@ -119,24 +122,37 @@ func (i SignedItem) verify(keys []imagesig.PublicKey, sig []byte) error {
 	return err
 }
 
+// Grants are all files in the host store that trust a key.
+func (s KeyStores) Grants() ([]KeyGrant, error) {
+	if _, err := ReadImageKeys(s.Keys, s.Root); err != nil {
+		return nil, err
+	}
+	files, err := filepath.Glob(filepath.Join(s.Keys, "*.pub"))
+	if err != nil {
+		return nil, err
+	}
+	var grants []KeyGrant
+	for _, file := range files {
+		key, err := imagesig.ReadPublicFile(file)
+		if err != nil {
+			return nil, err
+		}
+		grants = append(grants, KeyGrant{file, key})
+	}
+	return grants, nil
+}
+
 // Uses finds where the host trusts the key with this ID and what it signed.
 func (s KeyStores) Uses(id string) (KeyUse, error) {
 	var use KeyUse
-	if _, err := ReadImageKeys(s.Keys, s.Root); err != nil {
-		return use, err
-	}
-	files, err := filepath.Glob(filepath.Join(s.Keys, "*.pub"))
+	grants, err := s.Grants()
 	if err != nil {
 		return use, err
 	}
 	var keys []imagesig.PublicKey
-	for _, file := range files {
-		key, err := imagesig.ReadPublicFile(file)
-		if err != nil {
-			return use, err
-		}
-		if key.ID == id {
-			use.Grants, keys = append(use.Grants, KeyGrant{file, key}), append(keys, key)
+	for _, g := range grants {
+		if g.Key.ID == id {
+			use.Grants, keys = append(use.Grants, g), append(keys, g.Key)
 		}
 	}
 	images, err := folders(s.Images)
@@ -144,7 +160,7 @@ func (s KeyStores) Uses(id string) (KeyUse, error) {
 		return use, err
 	}
 	// The record of a kept build is only for root. Its name is one of these:
-	// each image that was ever installed has a lock.
+	// each image that was ever installed or kept has a lock (see nameBuilds).
 	names := slices.Clone(images)
 	locks, err := os.ReadDir(filepath.Join(s.Images, ".locks"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -250,6 +266,14 @@ func (s KeyStores) Replace(r KeyReplacement) error {
 		return err
 	}
 	defer lock.Close()
+	if err := s.nameBuilds(); err != nil {
+		return err
+	}
+	signers, err := imagepublish.LockSigners(s.Images, true, s.Root)
+	if err != nil {
+		return err
+	}
+	defer signers.Close()
 	use, err := s.Uses(r.Old)
 	if err != nil {
 		return err
@@ -285,27 +309,60 @@ func (s KeyStores) Replace(r KeyReplacement) error {
 		return err
 	}
 	for _, item := range use.Items {
-		if err := s.replaceSignature(item, r.Signatures[item.ID()]); err != nil {
+		if err := replaceSignature(item, r.Signatures[item.ID()], s.Root); err != nil {
 			return fmt.Errorf("the %s %s did not get its new signature: %w. Both keys stay trusted. Run the command again", item.Kind, item.Name, err)
 		}
 	}
-	for i, g := range use.Grants {
-		if err := os.Rename(added[i], g.File); err != nil {
-			return fmt.Errorf("the old key stays trusted in %s: %w. Run the command again", g.File, err)
-		}
+	if err := s.endTrust(r.Old, use.Grants, added); err != nil {
+		return err
 	}
 	return lock.Sync()
 }
 
-func (s KeyStores) replaceSignature(item SignedItem, sig []byte) error {
-	if item.Kind != SignedVolume {
-		lock, err := imagepublish.Lock(s.Images, item.Name, true, s.Root)
+// endTrust puts each file of the new key in the place of the grant that it is
+// made from, if nothing needs the old key any more. It looks again, because an
+// imported disk and a data volume are installed without the lock of Replace.
+func (s KeyStores) endTrust(old string, grants []KeyGrant, added []string) error {
+	left, err := s.Uses(old)
+	if err != nil {
+		return fmt.Errorf("%w. Both keys stay trusted. Run the command again", err)
+	}
+	if len(left.Items) > 0 {
+		return fmt.Errorf("the %s %s was installed with a signature of the old key meanwhile. Both keys stay trusted. Run the command again", left.Items[0].Kind, left.Items[0].Name)
+	}
+	for i, g := range grants {
+		if err := os.Rename(added[i], g.File); err != nil {
+			return fmt.Errorf("the old key stays trusted in %s: %w. Run the command again", g.File, err)
+		}
+	}
+	return nil
+}
+
+// nameBuilds makes the lock of each image that only a kept build is left of.
+// Before alpha 5, a build from a backup came without one. Uses then cannot tell
+// which image the signature of the build is for.
+func (s KeyStores) nameBuilds() error {
+	pins := filepath.Join(s.Images, ".pins")
+	builds, err := folders(pins)
+	if err != nil {
+		return err
+	}
+	for _, dir := range builds {
+		name := imagework.KeptImage(filepath.Join(pins, dir), s.Root)
+		if name == "" {
+			continue
+		}
+		lock, err := imagepublish.Lock(s.Images, name, false, s.Root)
 		if err != nil {
 			return err
 		}
-		defer lock.Close()
+		lock.Close()
 	}
-	data, err := readOwned(filepath.Join(item.Dir, "manifest.json"), 64<<10, s.Root)
+	return nil
+}
+
+func replaceSignature(item SignedItem, sig []byte, root bool) error {
+	data, err := readOwned(filepath.Join(item.Dir, "manifest.json"), 64<<10, root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil // removed meanwhile
 	}

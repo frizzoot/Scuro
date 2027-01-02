@@ -231,6 +231,17 @@ func IsKept(path string, root bool) bool {
 	return record.Group == KeptGroup
 }
 
+// KeptImage is the name of the image that the pin at path is a build of, or "" if
+// its record cannot be read: only root can, and not while a VM uses the pin.
+func KeptImage(path string, root bool) string {
+	f, _, record, err := openRecord(path, Pin, root)
+	if err != nil {
+		return ""
+	}
+	f.Close()
+	return record.Image
+}
+
 // SignedBuild finds the build of image with this manifest digest that one of keys
 // has signed: the installed image, or a build that the helper keeps. Images with
 // different names can have the same manifest, and each has a signature of its own.

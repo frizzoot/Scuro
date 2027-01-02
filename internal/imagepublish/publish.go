@@ -27,6 +27,25 @@ func Lock(imagesDir, name string, exclusive, requireRoot bool) (*os.File, error)
 	if !helperipc.ValidImageName(name) {
 		return nil, fmt.Errorf("invalid image name %q", name)
 	}
+	return lockFile(imagesDir, name, 0o644, exclusive, requireRoot)
+}
+
+// signersLock is no valid image name. Only root can open it.
+const signersLock = ".signers"
+
+// LockSigners keeps the keys that the host trusts and the signatures of its
+// images together. Hold it shared from the check of a signature until the signed
+// build is published, kept beside the images or removed. The replacement of a
+// signing key holds it exclusively: it must give every build of the old key a new
+// signature before it ends the trust in that key.
+//
+// Take it before or after the lock of an image. This is safe because whoever holds
+// it exclusively waits for no other lock.
+func LockSigners(imagesDir string, exclusive, requireRoot bool) (*os.File, error) {
+	return lockFile(imagesDir, signersLock, 0o600, exclusive, requireRoot)
+}
+
+func lockFile(imagesDir, name string, perm os.FileMode, exclusive, requireRoot bool) (*os.File, error) {
 	if err := os.MkdirAll(imagesDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -41,7 +60,7 @@ func Lock(imagesDir, name string, exclusive, requireRoot bool) (*os.File, error)
 		return nil, err
 	}
 	p := filepath.Join(dir, name)
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o644)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, perm)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +191,11 @@ func (p Publisher) Publish(input io.Reader) (committed bool, err error) {
 		return false, err
 	}
 	defer lock.Close()
+	signers, err := LockSigners(p.ImagesDir, false, p.RequireRoot)
+	if err != nil {
+		return false, err
+	}
+	defer signers.Close()
 	// The copy can take long. A key that was removed meanwhile counts no more.
 	if release, err = p.Validate(stage, p.Name); err != nil {
 		return false, fmt.Errorf("staged image: %w", err)
@@ -329,6 +353,16 @@ func Keep(imagesDir, name, digest string, requireRoot bool, input io.Reader, val
 	if err := copyBundle(input, pin.Path); err != nil {
 		return "", err
 	}
+	lock, err := Lock(imagesDir, name, false, requireRoot)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
+	signers, err := LockSigners(imagesDir, false, requireRoot)
+	if err != nil {
+		return "", err
+	}
+	defer signers.Close()
 	got, err := validate(pin.Path)
 	if err != nil {
 		return "", fmt.Errorf("bundle: %w", err)

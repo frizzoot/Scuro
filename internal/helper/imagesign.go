@@ -28,8 +28,7 @@ import (
 // So re-signing can only vouch for what is on disk. It raises the minimum
 // release, which is what makes an older copy of the image refused later.
 func (s *Server) updateImageSignature(name string, manifest, sig []byte, preserve bool) error {
-	next, err := s.checkNewManifest(name, manifest, sig)
-	if err != nil {
+	if _, err := s.checkNewManifest(name, manifest, sig); err != nil { // no need to wait for the locks
 		return imageUnchangedError{err}
 	}
 	lock, err := imagepublish.Lock(s.cfg.ImagesDir, name, true, s.cfg.requireRoot())
@@ -37,6 +36,15 @@ func (s *Server) updateImageSignature(name string, manifest, sig []byte, preserv
 		return imageUnchangedError{err}
 	}
 	defer lock.Close()
+	signers, err := imagepublish.LockSigners(s.cfg.ImagesDir, false, s.cfg.requireRoot())
+	if err != nil {
+		return imageUnchangedError{err}
+	}
+	defer signers.Close()
+	next, err := s.checkNewManifest(name, manifest, sig)
+	if err != nil {
+		return imageUnchangedError{err}
+	}
 	dir := filepath.Join(s.cfg.ImagesDir, name)
 	if err := s.checkInstalledImage(name, dir, manifest, &next, preserve); err != nil {
 		return imageUnchangedError{err}

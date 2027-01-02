@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"scuro/internal/helperipc"
+	"scuro/internal/imagepublish"
 	"scuro/internal/imagesig"
 )
 
@@ -228,5 +230,161 @@ func TestReplaceKeyLeavesTheReleaseKey(t *testing.T) {
 	}
 	if use, err := st.Uses(key.Public().ID); err != nil || len(use.Grants)+len(use.Items) != 0 {
 		t.Fatalf("the new key has %+v, %v", use, err)
+	}
+}
+
+// waits runs work while another owner has its lock, and returns its result.
+func waits(t *testing.T, name string, lock interface{ Close() error }, work func() error) func() error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- work() }()
+	select {
+	case err := <-done:
+		t.Errorf("%s did not wait: %v", name, err)
+		done <- err
+	case <-time.After(50 * time.Millisecond):
+	}
+	return func() error {
+		lock.Close()
+		return <-done
+	}
+}
+
+// The installed build of the vault is removed, and stays as a kept build that
+// the replacement has no signature for.
+func TestReplaceKeyAfterABuildIsKept(t *testing.T) {
+	remove := func(t *testing.T, s *Server) {
+		if kept, err := KeepForVault(s.cfg.ImagesDir, s.cfg.VaultDir, "base", false); !kept || err != nil {
+			t.Fatal(kept, err)
+		}
+		if err := os.RemoveAll(filepath.Join(s.cfg.ImagesDir, "base")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, run := range map[string]func(t *testing.T, s *Server, replace func() error) error{
+		"meanwhile": func(t *testing.T, s *Server, replace func() error) error {
+			lock, err := imagepublish.Lock(s.cfg.ImagesDir, "base", true, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Close()
+			signers, err := imagepublish.LockSigners(s.cfg.ImagesDir, false, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			finish := waits(t, "the replacement", signers, replace)
+			remove(t, s)
+			return finish()
+		},
+		// As after a restore with an older Scuro: nothing but the record of the
+		// build names its image, and the user cannot read it.
+		"before": func(t *testing.T, s *Server, replace func() error) error {
+			remove(t, s)
+			return replace()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, img := restoredVault(t)
+			st := KeyStores{s.cfg.ImageKeysDir, s.cfg.ImagesDir, t.TempDir(), false}
+			key, pub := keyPair(t)
+			opens := func() {
+				t.Helper()
+				keys, err := LoadTrustedKeys(st.Keys, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.loadVaultBootImage("base", img.ManifestDigest, keys); err != nil {
+					t.Fatalf("the vault has lost its build: %v", err)
+				}
+			}
+			r := replacement(t, st, key, pub)
+			if err := run(t, s, func() error { return st.Replace(r) }); err == nil || !strings.Contains(err.Error(), "Nothing was changed. Run the command again") {
+				t.Errorf("replaced the key without a signature for the kept build: %v", err)
+			}
+			opens()
+			if err := st.Replace(replacement(t, st, key, pub)); err != nil {
+				t.Fatal(err)
+			}
+			opens()
+			if use, err := st.Uses(testKey.pub.ID); err != nil || len(use.Grants)+len(use.Items) != 0 {
+				t.Fatalf("the old key is still in use: %+v, %v", use, err)
+			}
+		})
+	}
+}
+
+// Each change of the images, and each start, waits for a replacement.
+func TestImageChangesWaitForAKeyReplacement(t *testing.T) {
+	for name, test := range map[string]struct {
+		work func(t *testing.T, s *Server) error
+		err  string
+	}{
+		"removal":   {work: func(_ *testing.T, s *Server) error { return removeInstalled(s) }},
+		"new image": {work: func(t *testing.T, s *Server) error { return replaceImage(t, s, releaseManifest("2")) }},
+		"signature": {err: "does not verify against any trusted key", work: func(_ *testing.T, s *Server) error {
+			m := []byte(releaseManifest("2"))
+			return s.signImage("base", m, imagesig.Sign(testKey.priv, "base", m))
+		}},
+		"start": {err: "no free VM slots", work: func(_ *testing.T, s *Server) error {
+			s.cfg.NoTPM, s.slots[0] = true, true // it ends at the reservation
+			_, err := s.start(helperipc.Request{Policy: cpuPolicy, Image: "base", Owner: 1000})
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := restoredVault(t)
+			key, pub := keyPair(t)
+			signers, err := imagepublish.LockSigners(s.cfg.ImagesDir, true, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			finish := waits(t, name, signers, func() error { return test.work(t, s) })
+			if name == "signature" || name == "start" { // what a replacement does
+				installed := filepath.Join(s.cfg.ImagesDir, "base")
+				manifest, err := os.ReadFile(filepath.Join(installed, "manifest.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := replaceFile(filepath.Join(installed, "manifest.sig"), imagesig.Sign(key, "base", manifest)); err != nil {
+					t.Fatal(err)
+				}
+				if err := replaceFile(filepath.Join(s.cfg.ImageKeysDir, "test.pub"), pub); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := finish(); (err == nil) != (test.err == "") || err != nil && !strings.Contains(err.Error(), test.err) {
+				t.Fatalf("got %v, want %q", err, test.err)
+			}
+		})
+	}
+}
+
+// A volume is installed without a lock. One that arrives with the old signature
+// while the key is replaced keeps the old key trusted.
+func TestReplaceKeyLooksAgain(t *testing.T) {
+	_, st, _ := signedHost(t)
+	_, pub := keyPair(t)
+	use, err := st.Uses(testKey.pub.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var added []string
+	for _, g := range use.Grants {
+		added = append(added, g.File+".added")
+		if err := os.WriteFile(added[len(added)-1], pub, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{st.Images, filepath.Join(st.Images, ".pins")} {
+		names, _ := folders(dir)
+		for _, name := range names {
+			os.RemoveAll(filepath.Join(dir, name))
+		}
+	}
+	if err := st.endTrust(testKey.pub.ID, use.Grants, added); err == nil || !strings.Contains(err.Error(), "the volume nvidia-1 was installed") {
+		t.Fatalf("got %v", err)
+	}
+	if after, err := st.Uses(testKey.pub.ID); err != nil || len(after.Grants) != len(use.Grants) {
+		t.Fatalf("the old key has %+v, %v", after.Grants, err)
 	}
 }
