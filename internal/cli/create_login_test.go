@@ -70,4 +70,11 @@ func TestCreateRefusesALoginImageWithoutAnSSHKey(t *testing.T) {
 		t.Fatal("the daemon was asked to start the VM")
 	default:
 	}
+
+	// A kept vault has its keys already.
+	errb.Reset()
+	createCmd([]string{"-start", "-reuse-vault", "-hostname", "deb", "-from", pol, "-image", "debian", "Debian"}, &out, &errb)
+	if !strings.Contains(errb.String(), "the existing vault already accepts") || !strings.Contains(errb.String(), "start plan") {
+		t.Errorf("with a kept vault:\n%s", errb.String())
+	}
 }

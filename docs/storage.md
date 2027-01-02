@@ -264,6 +264,15 @@ If the host has already used a newer build of the image, the start says so. Then
 
 Check a file that you know is in the vault.
 
+The VM accepts the SSH keys that it got on the first host, because they are in the vault. On a
+host with another key, `scuro ssh` ends with `Permission denied (publickey)`. Copy the key pair
+of the first host to `~/.ssh`, or add the key of this host to the login user of the VM. Replace
+`USER` with the name of that user. The policy needs `"host_exec": true` in `network`:
+
+```sh
+scuro exec web -- sh -c 'cat >> /home/USER/.ssh/authorized_keys' < ~/.ssh/id_ed25519.pub
+```
+
 The backup file must be new. Restore checks for free space first and takes the full size of the
 vault disk on the host, as a new vault does. It never starts a VM, saves a VM definition, installs public
 keys or changes rollback protection. Without the private recovery key, a backup cannot be restored.

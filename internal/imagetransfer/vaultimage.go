@@ -203,11 +203,8 @@ func restoreVaultImage(ctx context.Context, image, digest, bundle, imagesDir, he
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	auth := exec.CommandContext(ctx, sudoPath, "-v")
-	auth.WaitDelay = 2 * time.Second
-	auth.Stdin, auth.Stdout, auth.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := auth.Run(); err != nil {
-		return "", fmt.Errorf("password check failed: %w", err)
+	if err := authorize(ctx); err != nil {
+		return "", err
 	}
 	run := func(args ...string) (string, error) {
 		f, err := os.Open(bundle)

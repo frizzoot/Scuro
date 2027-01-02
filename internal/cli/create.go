@@ -147,7 +147,12 @@ func createCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	keys := app.LoginKeys()
 	noKey := len(keys) == 0 && hostLogin(p) && imageNeedsLogin(t.image)
-	if noKey && !*dryRun {
+	switch {
+	case noKey && *reuseVault:
+		// An installed system keeps the keys it got at its first start.
+		noKey = false
+		term.UIWarn(stderr, "No SSH key was found in ~/.ssh. SSH works only with a key that the existing vault already accepts")
+	case noKey && !*dryRun:
 		term.UIErr(stderr, "The "+t.image+" image takes an SSH key for login, and there is none in ~/.ssh",
 			"Make one, then run the same command again: ssh-keygen -t ed25519")
 		return 1
