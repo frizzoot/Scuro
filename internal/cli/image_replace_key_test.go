@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"scuro/internal/helper"
+	"scuro/internal/helperipc"
 	"scuro/internal/imagesig"
 )
 
@@ -188,5 +189,22 @@ func TestReplaceALostKey(t *testing.T) {
 	checkReplaced(t, k, old, imageOK)
 	if key, _ := k.current(); key.ID != made.ID {
 		t.Fatal("made one more key")
+	}
+}
+
+// A user without a key pair can find only the ID of the release key on the host.
+func TestReplaceKeyRefusesTheReleaseKey(t *testing.T) {
+	k, old, imageOK := signerHost(t)
+	if err := os.Rename(filepath.Join(k.stores.Keys, "local-ann.pub"), filepath.Join(k.stores.Keys, helperipc.ReleaseKeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	k.confirm = func() error { t.Error("asked"); return nil }
+	for _, dry := range []bool{true, false} {
+		if err := k.run(old, dry, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "the key of the Scuro releases") {
+			t.Errorf("dry run %v: %v", dry, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(k.dir, nextKeyFile)); err == nil || !imageOK() {
+		t.Error("something changed")
 	}
 }

@@ -210,3 +210,23 @@ func TestReplaceKeyAfterAnInterruption(t *testing.T) {
 	}
 	checkReplaced(t, s, st, older, key.Public())
 }
+
+// The file of the Scuro releases names their key. Another key in it would make
+// every image of that key look like a release.
+func TestReplaceKeyLeavesTheReleaseKey(t *testing.T) {
+	_, st, _ := signedHost(t)
+	key, pub := keyPair(t)
+	release := filepath.Join(st.Keys, helperipc.ReleaseKeyFile)
+	if err := os.Rename(filepath.Join(st.Keys, "local-alex.pub"), release); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Replace(replacement(t, st, key, pub)); err == nil || !strings.Contains(err.Error(), "the key of the Scuro releases") {
+		t.Fatalf("got %v", err)
+	}
+	if k, err := imagesig.ReadPublicFile(release); err != nil || k.ID != testKey.pub.ID {
+		t.Fatalf("the release key is now %s, %v", k.ID, err)
+	}
+	if use, err := st.Uses(key.Public().ID); err != nil || len(use.Grants)+len(use.Items) != 0 {
+		t.Fatalf("the new key has %+v, %v", use, err)
+	}
+}

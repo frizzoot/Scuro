@@ -23,6 +23,10 @@ const (
 	DefaultVaultDir      = "/var/lib/scuro/vaults"
 )
 
+// ReleaseKeyFile is the trust record of the Scuro releases, in the kernel and
+// the image key folders of the host.
+const ReleaseKeyFile = "scuro-release.pub"
+
 // Controllers are the cgroup controllers that limit a VM.
 var Controllers = []string{"memory", "cpu", "pids"}
 

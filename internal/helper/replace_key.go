@@ -54,6 +54,18 @@ type KeyUse struct {
 	Unusable []string
 }
 
+// Replaceable refuses the key of the Scuro releases. With another key in its
+// file, the host would take images of that key for releases of Scuro, and
+// refuse the real ones.
+func (u KeyUse) Replaceable() error {
+	for _, g := range u.Grants {
+		if filepath.Base(g.File) == helperipc.ReleaseKeyFile {
+			return fmt.Errorf("%s is the key of the Scuro releases, so another key cannot take its place", g.Key.ID)
+		}
+	}
+	return nil
+}
+
 // KeyGrant is a file in the host store that trusts a key.
 type KeyGrant struct {
 	File string
@@ -244,6 +256,9 @@ func (s KeyStores) Replace(r KeyReplacement) error {
 	}
 	if len(use.Grants) == 0 {
 		return fmt.Errorf("this host does not trust the key %s", r.Old)
+	}
+	if err := use.Replaceable(); err != nil {
+		return err
 	}
 	var keys []imagesig.PublicKey
 	for _, g := range use.Grants {

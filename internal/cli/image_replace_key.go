@@ -113,6 +113,9 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 	if len(use.Grants) == 0 {
 		return fmt.Errorf("this host does not trust the key %s, so there is nothing to replace", old)
 	}
+	if err := use.Replaceable(); err != nil {
+		return err
+	}
 	writeKeyUse(out, old, use)
 	if dry {
 		term.UINote(out, "Dry run. No changes.")

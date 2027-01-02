@@ -332,6 +332,7 @@ the command stops halfway, run it again. Until it is done, the host trusts both 
 - **If you have no `image-signing.pub` either**, give the ID of the old key with `-old`. The
   message `scuro image key-status -name NAME` shows it. If you already made a new pair with
   `scuro image keygen`, `-old` puts that pair in place of the old key.
+  You cannot replace the key of the Scuro releases, `scuro-release.pub`.
 - **On each other host** that trusts the old key, install the new public key in
   `/etc/scuro/image-keys/` and delete the old one. Until you do this, the old key can still
   sign for that host. Then copy the images again with `scuro image pull`.
