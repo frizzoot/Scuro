@@ -439,6 +439,15 @@ func ownerLogin(owner int, name string, keys []string) *proto.Login {
 	return l
 }
 
+// startsAgain refuses a second start of the VM of an image build. Each way to
+// start a saved VM asks it.
+func (sv SavedVM) startsAgain() error {
+	if sv.KeepMinRelease {
+		return fmt.Errorf("%s belongs to an image build and can start only once", sv.Name)
+	}
+	return nil
+}
+
 // boot starts the saved VM called name.
 func (d *Daemon) boot(uid int, req helperipc.Request) helperipc.Response {
 	fail := func(err error) helperipc.Response { return helperipc.Response{Error: err.Error()} }
@@ -460,6 +469,9 @@ func (d *Daemon) boot(uid int, req helperipc.Request) helperipc.Response {
 	}
 	if req.ExpectedDefinition != "" && sv.Definition != req.ExpectedDefinition {
 		return fail(fmt.Errorf("the saved VM %s was replaced by another definition. Nothing was started", name))
+	}
+	if err := sv.startsAgain(); err != nil {
+		return fail(err)
 	}
 	switch req.VaultUpgrade {
 	case "":
@@ -508,8 +520,8 @@ func (d *Daemon) restart(uid int, req helperipc.Request) helperipc.Response {
 	if err := d.canManageSaved(uid, sv); err != nil {
 		return fail(err)
 	}
-	if sv.KeepMinRelease {
-		return fail(fmt.Errorf("%s runs an image build and cannot restart. To end the build, use scuro stop %s", req.Name, req.Name))
+	if err := sv.startsAgain(); err != nil {
+		return fail(fmt.Errorf("%w. To end the build, use scuro stop %s", err, req.Name))
 	}
 	timeout, err := stopTimeout(req.Timeout)
 	if err != nil {
@@ -1178,6 +1190,9 @@ func (d *Daemon) queueGuestRestart(name string, owner int, instance string) erro
 	v, live := d.VMs.ByName(name)
 	if instance == "" || !ok || sv.Owner != owner || sv.Instance != instance || !live || v.Instance != instance || v.Owner != owner {
 		return fmt.Errorf("%s is not the requesting saved VM instance", name)
+	}
+	if err := sv.startsAgain(); err != nil {
+		return err
 	}
 	if d.hostStops[name] != 0 || d.guestReboots[name].instance == instance {
 		return fmt.Errorf("%s already has a stop or reboot in progress", name)

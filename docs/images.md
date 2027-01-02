@@ -96,7 +96,7 @@ Ctrl-C, Scuro stops the builder VM and deletes its disposable vault.
 
 A builder VM can start a `debian` image that no other VM has used yet. This does
 not count as the first use of that release, so a VM whose vault still needs the
-older one can start during and after the build. A builder VM cannot restart.
+older one can start during and after the build. A builder VM starts only once.
 
 Before installing, enroll your local signing key for the image name with
 `scuro image key-status -name NAME` and `scuro image trust-local -scope NAME`
