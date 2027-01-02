@@ -283,6 +283,16 @@ func sign(domain string, priv *PrivateKey, name string, manifest []byte) []byte 
 		base64.StdEncoding.EncodeToString(sig), base64.StdEncoding.EncodeToString(pqSig))
 }
 
+// Signer returns the id of the key that a signature file names. It proves
+// nothing: Verify does.
+func Signer(sigFile []byte) string {
+	f, err := field(sigFile, sigTag, 3)
+	if err != nil {
+		return ""
+	}
+	return f[0]
+}
+
 // Verify checks a signature file against the trusted keys and returns the
 // id of the key that signed it.
 func Verify(keys []PublicKey, name string, manifest, sigFile []byte) (string, error) {

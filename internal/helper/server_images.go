@@ -98,6 +98,10 @@ func (s *Server) images() []helperipc.ImageInfo {
 	if err != nil {
 		return out
 	}
+	signers, err := imagepublish.LockSigners(s.cfg.ImagesDir, false, s.cfg.requireRoot())
+	if err == nil {
+		defer signers.Close()
+	}
 	keys, keyErr := LoadTrustedKeys(s.cfg.ImageKeysDir, s.cfg.requireRoot())
 	for _, e := range ents {
 		if !e.IsDir() || !helperipc.ValidImageName(e.Name()) {
@@ -190,6 +194,11 @@ func (s *Server) removeImage(name, expected string) (kept bool, err error) {
 		return false, err
 	}
 	defer lock.Close()
+	signers, err := imagepublish.LockSigners(s.cfg.ImagesDir, false, s.cfg.requireRoot())
+	if err != nil {
+		return false, err
+	}
+	defer signers.Close()
 	if vm := s.vmOfImage(name); vm != "" {
 		return false, fmt.Errorf("helper: the image %s is used by the running VM %s. Stop it first", name, vm)
 	}
@@ -243,6 +252,11 @@ func (s *Server) verifyPublisher(name string) (*helperipc.VerifiedImage, error) 
 		return nil, err
 	}
 	defer lock.Close()
+	signers, err := imagepublish.LockSigners(s.cfg.ImagesDir, false, s.cfg.requireRoot())
+	if err != nil {
+		return nil, err
+	}
+	defer signers.Close()
 	keys, err := LoadTrustedKeys(s.cfg.ImageKeysDir, s.cfg.requireRoot())
 	if err != nil {
 		return nil, err

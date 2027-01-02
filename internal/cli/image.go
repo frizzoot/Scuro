@@ -57,7 +57,7 @@ func imageKeygen(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprint(stderr, imageKeygenUsage)
 		return flag.ErrHelp
 	}
-	if err := os.MkdirAll(*dir, 0o700); err != nil {
+	if err := makeDir(*dir); err != nil {
 		return err
 	}
 	pubF, privF, err := imagesig.Generate()
@@ -75,15 +75,18 @@ func imageKeygen(args []string, stdout, stderr io.Writer) error {
 		}
 		return err
 	}
-	if _, err := f.Write(privF); err != nil {
-		f.Close()
+	_, err = f.Write(privF)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
 		os.Remove(priv)
 		return err
 	}
-	if err := f.Close(); err != nil {
+	if err := os.WriteFile(pub, pubF, 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(pub, pubF, 0o644); err != nil {
+	if err := syncDir(*dir); err != nil {
 		return err
 	}
 	k, _ := imagesig.ParsePublic(pubF)

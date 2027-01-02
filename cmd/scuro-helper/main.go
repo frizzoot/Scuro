@@ -65,6 +65,17 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "replace-key" {
+		if os.Geteuid() != 0 || len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "scuro-helper: run scuro image replace-key as your regular user")
+			os.Exit(1)
+		}
+		if err := helper.ReplaceLocalKey(os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "scuro-helper:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "publish-image" {
 		if err := publishImage(os.Args[2:], os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "scuro-helper:", err)

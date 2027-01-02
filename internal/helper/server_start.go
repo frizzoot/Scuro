@@ -74,16 +74,23 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	if err := s.checkTrustKey(p, trustKey); err != nil {
 		return info, err
 	}
-	// Keys are read on every start, so adding or revoking one needs no restart.
-	keys, err := LoadTrustedKeys(s.cfg.ImageKeysDir, s.cfg.requireRoot())
-	if err != nil {
-		return info, err
-	}
 	imageLock, err := imagepublish.Lock(s.cfg.ImagesDir, image, false, s.cfg.requireRoot())
 	if err != nil {
 		return info, err
 	}
 	defer imageLock.Close()
+	// Until the build is pinned and the volumes are checked.
+	signersLock, err := imagepublish.LockSigners(s.cfg.ImagesDir, false, s.cfg.requireRoot())
+	if err != nil {
+		return info, err
+	}
+	signed := sync.OnceFunc(func() { signersLock.Close() })
+	defer signed()
+	// Keys are read on every start, so adding or revoking one needs no restart.
+	keys, err := LoadTrustedKeys(s.cfg.ImageKeysDir, s.cfg.requireRoot())
+	if err != nil {
+		return info, err
+	}
 	maintenance := recovery || upgrade == vaultformat.UpgradeMeasure || upgrade == vaultformat.UpgradeReseal
 	previous := upgrade == helperipc.VaultBootPrevious
 	var upMeta *vaultMeta
@@ -200,6 +207,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 		}
 		vols = append(vols, *v)
 	}
+	signed()
 	if !img.Tier.AtLeast(p.Image.MinTier) {
 		return info, fmt.Errorf("helper: image tier %s is below the policy minimum %s", img.Tier, p.Image.MinTier)
 	}

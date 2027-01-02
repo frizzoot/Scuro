@@ -93,6 +93,18 @@ func TestLocalKeyStatus(t *testing.T) {
 	if err := s.enroll(scopes, true, false, io.Discard, io.Discard); err == nil {
 		t.Error("did not flag occupied destination")
 	}
+	// The file of this account can get more names for the same key.
+	write(store, "local-alex.pub", string(pub)+"scope tools\n")
+	s = read("base", "untrusted", "scuro image trust-local -scope base", false)
+	out.Reset()
+	if err := s.enroll(scopes, true, false, &out, io.Discard); err != nil || !strings.Contains(out.String(), "scope tools base local-*") {
+		t.Fatalf("more names: %v, %s", err, out.String())
+	}
+	out.Reset()
+	if err := s.enroll([]string{"tools"}, false, false, &out, io.Discard); err != nil || !strings.Contains(out.String(), "No changes") {
+		t.Fatalf("the same names: %v, %s", err, out.String())
+	}
+	write(store, "local-alex.pub", string(other)+"scope other\n")
 	write(store, "one.pub", string(pub)+"scope local-*\n")
 	write(store, "two.pub", string(pub)+"scope base\n")
 	read("local-app", "ready", "", true)

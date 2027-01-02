@@ -105,12 +105,23 @@ func currentSigner(pub, name string) (localSigner, error) {
 	return inspectSigner(dir, pub, helperipc.DefaultImageKeysDir, u.Username, name, true)
 }
 
+// occupied reports whether the file of this account holds something other than
+// a grant of this key that can get more names.
 func (s localSigner) occupied() (bool, error) {
 	_, err := os.Lstat(s.destination)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	return err == nil, err
+	return err == nil && len(s.granted()) == 0, err
+}
+
+// granted returns the names that the file of this account trusts this key for.
+func (s localSigner) granted() []string {
+	key, err := imagesig.ReadPublicFile(s.destination)
+	if err != nil || key.ID != s.id || key.VolumeOnly {
+		return nil
+	}
+	return key.Scope
 }
 
 func (s localSigner) status(name string) (state, next, action string, err error) {
@@ -134,7 +145,11 @@ func (s localSigner) status(name string) (state, next, action string, err error)
 		return "", "", "", err
 	}
 	if occupied {
-		return "conflict", "", "Ask the administrator to review " + s.destination + " before adding a grant", nil
+		action := "Ask the administrator to review " + s.destination + " before adding a grant"
+		if key, err := imagesig.ReadPublicFile(s.destination); err == nil && key.ID != s.id {
+			action = s.destination + " holds another key. If it is your old key, run scuro image replace-key -old " + key.ID
+		}
+		return "conflict", "", action, nil
 	}
 	return "untrusted", "scuro image trust-local -scope " + name, "Review a host-wide grant for " + name, nil
 }
@@ -215,12 +230,19 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 		}
 		return errors.New(action)
 	}
-	data, err := helper.ScopedImageKey(s.public, scopes)
+	// One file per account: the names that it has now stay in it.
+	grant := s.granted()
+	for _, scope := range scopes {
+		if !(imagesig.PublicKey{Scope: grant}).Allows(scope) || len(grant) == 0 {
+			grant = append(grant, scope)
+		}
+	}
+	data, err := helper.ScopedImageKey(s.public, grant)
 	if err != nil {
 		return err
 	}
 	term.UIRows(out, [2]string{"Signer", s.id}, [2]string{"Destination", s.destination})
-	fmt.Fprintln(out, "  scope "+strings.Join(scopes, " "))
+	fmt.Fprintln(out, "  scope "+strings.Join(grant, " "))
 	term.UINote(out, "Host-wide trust includes images and read-only volumes. Existing grants stay in effect.")
 	covered := make(map[string]bool)
 	for _, key := range s.keys {
@@ -231,11 +253,11 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 			continue
 		}
 		if key.ID == s.id {
-			grant := "all names"
+			names := "all names"
 			if len(key.Scope) > 0 {
-				grant = "scope " + strings.Join(key.Scope, " ")
+				names = "scope " + strings.Join(key.Scope, " ")
 			}
-			term.UINote(out, "Existing trust for this signer: %s", grant)
+			term.UINote(out, "Existing trust for this signer: %s", names)
 			for _, scope := range scopes {
 				covered[scope] = covered[scope] || key.Allows(scope)
 			}
@@ -257,7 +279,11 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 	if exists, err := s.occupied(); err != nil {
 		return err
 	} else if exists {
-		return fmt.Errorf("%s already exists. Ask the administrator to review it. No changes", s.destination)
+		_, _, action, err := s.status(scopes[0])
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s. No changes", action)
 	}
 	if dry {
 		term.UINote(out, "Dry run. No changes.")

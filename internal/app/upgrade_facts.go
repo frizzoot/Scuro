@@ -26,10 +26,6 @@ const PackageDir = "/usr/share/scuro"
 // images.
 const PackageReleaseDir = PackageDir + "/release"
 
-// releaseKeyFile is the trust record of the Scuro releases, in the kernel and
-// the image key folders of the host.
-const releaseKeyFile = "scuro-release.pub"
-
 // UpgradeDeps says where the facts of an upgrade plan come from. Every function
 // that is nil gets the real one.
 type UpgradeDeps struct {
@@ -118,7 +114,7 @@ func (d UpgradeDeps) withDefaults() UpgradeDeps {
 			if kernel {
 				dir = KernelKeysDir
 			}
-			return publicKeyID(filepath.Join(dir, releaseKeyFile))
+			return publicKeyID(filepath.Join(dir, helperipc.ReleaseKeyFile))
 		}
 	}
 	if d.Programs == nil {

@@ -22,6 +22,7 @@
       "host.limits",
       "image.build.builder",
       "image.build.json",
+      "image.key.replace",
       "image.trust.local",
       "internet.full",
       "logs.follow",
