@@ -171,17 +171,11 @@ func (d *Daemon) stopVMInstance(uid int, name string, force bool, timeout time.D
 // returned cleanup.
 func (d *Daemon) beginHostStop(name string) func() {
 	delete(d.guestReboots, name)
-	if d.hostStops == nil {
-		d.hostStops = make(map[string]int)
-	}
-	d.hostStops[name]++
+	d.hostStops.add(name, 1)
 	return func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		d.hostStops[name]--
-		if d.hostStops[name] == 0 {
-			delete(d.hostStops, name)
-		}
+		d.hostStops.add(name, -1)
 	}
 }
 
@@ -337,7 +331,7 @@ func (d *Daemon) startVM(uid, owner int, text, image string, forget bool, keys [
 	if err != nil {
 		return fail(err)
 	}
-	if d.hostStops[p.Name] != 0 {
+	if d.hostStops.has(p.Name) {
 		return fail(fmt.Errorf("%s has a stop in progress. Retry after it finishes", p.Name))
 	}
 	// A saved VM's name stays its owner's: nobody else may start a different
@@ -1194,7 +1188,7 @@ func (d *Daemon) queueGuestRestart(name string, owner int, instance string) erro
 	if err := sv.startsAgain(); err != nil {
 		return err
 	}
-	if d.hostStops[name] != 0 || d.guestReboots[name].instance == instance {
+	if d.hostStops.has(name) || d.guestReboots[name].instance == instance {
 		return fmt.Errorf("%s already has a stop or reboot in progress", name)
 	}
 	if err := d.executionAllowed(owner); err != nil {
@@ -1225,7 +1219,7 @@ func (d *Daemon) guestRestartStep(name string, owner int, instance string) (bool
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	reboot := d.guestReboots[name]
-	if instance == "" || reboot.instance != instance || d.hostStops[name] != 0 {
+	if instance == "" || reboot.instance != instance || d.hostStops.has(name) {
 		return false, fmt.Errorf("the reboot of %s was cancelled", name)
 	}
 	sv, ok := d.saved().Get(name)

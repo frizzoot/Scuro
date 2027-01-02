@@ -23,6 +23,9 @@ func scriptedDaemon(t *testing.T, answer func(helperipc.Request) helperipc.Respo
 	return scriptedDaemonLists(t, answer, false)
 }
 
+// watchRecords are what the scripted daemon sends after it accepts OpWatch.
+var watchRecords []helperipc.WatchRecord
+
 // hangUp as the error closes the connection without an answer.
 const hangUp = "hang up"
 
@@ -64,8 +67,14 @@ func scriptedDaemonLists(t *testing.T, answer func(helperipc.Request) helperipc.
 				mu.Lock()
 				ops = append(ops, req.Op)
 				mu.Unlock()
-				if resp := answer(req); resp.Error != hangUp {
+				resp := answer(req)
+				if resp.Error != hangUp {
 					proto.WriteMax(c, daemon.TypeResponse, resp, helperipc.MaxFrame)
+				}
+				if req.Op == helperipc.OpWatch && resp.Error == "" {
+					for _, r := range watchRecords {
+						proto.WriteMax(c, daemon.TypeWatch, r, helperipc.MaxFrame)
+					}
 				}
 			}()
 		}

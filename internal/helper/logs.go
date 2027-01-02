@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,8 @@ const (
 	qemuLogExt = ".qemu.log"
 	// The uid that owned the VM which wrote them.
 	logOwnerExt = ".owner"
+
+	defaultLogLines = 40
 )
 
 const (
@@ -86,18 +89,23 @@ func (s *Server) logTail(name, ext string, lines int) (string, error) {
 }
 
 // consoleFollow returns the part of a console log that a reader does not have
-// yet, and where to go on. A reader starts without a position and gets the
-// last lines. After that the position names the boot, so the reader never gets
-// the text of another boot, and only the owner of that boot gets its text.
+// yet, and where to go on. A reader starts with a number of lines and gets the
+// last ones, of the boot that the position names or else of the newest one.
+// After that it has no lines and a position that names the boot, so the reader
+// never gets the text of another boot, and only the owner of that boot gets its
+// text.
 func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPosition) (string, *helperipc.LogFollow, error) {
-	first := at.Instance == ""
+	first, named := at.Instance == "" || lines > 0, at.Instance != ""
 	// First whether the boot runs, then its text: what a boot that has ended
 	// wrote is all there.
 	boot, live := s.consoleBoot(name)
-	if !first && boot.instance != at.Instance {
+	if named && boot.instance != at.Instance {
+		if first {
+			return "", nil, fmt.Errorf("helper: %s has restarted or was replaced since instance %s", name, at.Instance)
+		}
 		return "", &helperipc.LogFollow{LogPosition: at, Ended: true}, nil
 	}
-	if !first && owner != 0 && owner != boot.owner {
+	if named && owner != 0 && owner != boot.owner {
 		return "", nil, fmt.Errorf("helper: %s belongs to another user", name)
 	}
 	f, size, err := s.openLog(name, consoleExt)
@@ -120,7 +128,7 @@ func (s *Server) consoleFollow(name string, owner, lines int, at helperipc.LogPo
 	// Nothing ran in the VM. If QEMU could not start it, QEMU said why.
 	why := ""
 	if !live && next.Offset == 0 {
-		if why, err = s.logTail(name, qemuLogExt, lines); err != nil {
+		if why, err = s.logTail(name, qemuLogExt, cmp.Or(lines, defaultLogLines)); err != nil {
 			why = ""
 		}
 	}

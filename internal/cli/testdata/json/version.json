@@ -31,7 +31,8 @@
       "net.activity",
       "policy.allow.read",
       "upgrade.portable",
-      "vault.backup.json"
+      "vault.backup.json",
+      "watch.json"
     ]
   }
 }

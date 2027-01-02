@@ -50,73 +50,46 @@ func (d *Daemon) info(name string) helperipc.Response {
 // the recent refusals.
 func addLive(d *helperipc.VMDetail, v *router.VM) {
 	if x := v.LastStream(); !x.At.IsZero() {
-		d.LastStream = &helperipc.DeniedInfo{At: x.At.Unix(), Dest: x.Dest, Reason: x.Reason, Code: x.Code, Kind: x.Kind}
+		last := deniedInfo(x)
+		d.LastStream = &last
 	}
 	for _, x := range v.Denials() {
-		d.Denied = append(d.Denied, helperipc.DeniedInfo{At: x.At.Unix(), Dest: x.Dest, Reason: x.Reason, Code: x.Code, Kind: x.Kind})
+		d.Denied = append(d.Denied, deniedInfo(x))
 	}
-	b := v.Pol().Network.ByteBudget
-	if b == nil {
+	b := budgetOf(v, time.Now())
+	if !b.Limited {
 		return
 	}
-	now := time.Now()
-	if t, ok := router.BudgetResets(b.Period, now); ok {
-		d.BudgetResets = t.UTC().Format("15:04") + " UTC"
+	d.BudgetState, d.BudgetResets = b.State, "VM start"
+	if b.ResetsAt != nil {
+		d.BudgetResets = b.ResetsAt.Format("15:04") + " UTC"
 		if b.Period == policy.BudgetDay {
 			d.BudgetResets = "Midnight UTC"
 		}
-	} else {
-		d.BudgetResets = "VM start"
 	}
-	if v.BudgetUncertain() {
-		d.BudgetState = "unknown"
+	if b.State == "unknown" {
 		d.Budget = []string{"The daemon restarted, so the used byte budget is unknown. Limited traffic is blocked until the next budget period or until the VM is restarted"}
 		return
 	}
-	used := map[string]router.BudgetUse{}
-	for _, u := range v.BudgetUse() {
-		used[u.Key] = u
-	}
-	state := "ok"
-	row := func(label, key string) {
-		u := used[key]
-		for _, dir := range []struct {
-			name      string
-			used, lim uint64
-		}{{"Upload", u.Up, uint64(b.UploadMiB)}, {"Download", u.Down, uint64(b.DownloadMiB)}} {
-			if dir.lim == 0 {
-				continue
-			}
-			text := fmt.Sprintf("%s %d of %d MiB", dir.name, dir.used>>20, dir.lim)
-			if label != "" {
-				text = label + " " + text
-			}
-			d.Budget = append(d.Budget, text)
-			switch {
-			case dir.used>>20 >= dir.lim:
-				state = "spent"
-			case dir.used>>20*10 >= dir.lim*9 && state == "ok":
-				state = "near"
-			}
+	// One budget for each rule can be many. Show the busiest few.
+	scopes := map[string]bool{}
+	for _, c := range b.Counters {
+		if scopes[c.Scope] = true; len(scopes) > 3 {
+			break
 		}
-	}
-	if !b.PerDestination {
-		row("", "")
-	} else {
-		// One budget per rule. Show the busiest few; rules not yet used count 0.
-		keys := 0
-		for _, u := range v.BudgetUse() {
-			if keys == 3 {
-				break
-			}
-			row(u.Key, u.Key)
-			keys++
+		text := fmt.Sprintf("%s %d of %d MiB", strings.ToUpper(c.Direction[:1])+c.Direction[1:], *c.UsedBytes>>20, c.LimitBytes>>20)
+		if b.PerDestination {
+			text = c.Scope + " " + text
 		}
-		if keys == 0 {
-			d.Budget = append(d.Budget, "None used yet")
-		}
+		d.Budget = append(d.Budget, text)
 	}
-	d.BudgetState = state
+	if len(b.Counters) == 0 {
+		d.Budget = append(d.Budget, "None used yet")
+	}
+}
+
+func deniedInfo(x router.Denial) helperipc.DeniedInfo {
+	return helperipc.DeniedInfo{At: x.At.Unix(), Dest: x.Dest, Reason: x.Reason, Code: x.Code, Kind: x.Kind}
 }
 
 // setting turns an opt-out field into "default", "required" or "off".

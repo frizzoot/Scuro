@@ -54,7 +54,7 @@ func CheckHelperFields(req Request) error {
 		if req.Owner < 0 {
 			return fmt.Errorf("helper: invalid VM owner")
 		}
-		if at := req.Follow; at == nil || at.Instance == "" {
+		if at := req.Follow; at == nil || at.Instance == "" || at.Offset == 0 {
 			want.Lines = req.Lines
 			if at != nil && at.Offset != 0 {
 				return fmt.Errorf("helper: a log position needs its boot")

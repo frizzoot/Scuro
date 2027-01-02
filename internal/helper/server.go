@@ -679,7 +679,7 @@ func (s *Server) Do(req helperipc.Request) helperipc.Response {
 		}
 		return helperipc.Response{Cross: cross}
 	case helperipc.OpLogs:
-		lines := cmp.Or(req.Lines, 40)
+		lines := cmp.Or(req.Lines, defaultLogLines)
 		if lines < 1 || lines > helperipc.MaxLogLines {
 			return fail(fmt.Errorf("helper: lines must be 1-%d", helperipc.MaxLogLines))
 		}
@@ -687,6 +687,8 @@ func (s *Server) Do(req helperipc.Request) helperipc.Response {
 			if err := s.mayReadLogs(req.Name, req.Owner, req.RecordedOwner); err != nil {
 				return fail(err)
 			}
+		} else {
+			lines = req.Lines // 0: this reader goes on
 		}
 		if req.Follow != nil {
 			log, next, err := s.consoleFollow(req.Name, req.Owner, lines, *req.Follow)

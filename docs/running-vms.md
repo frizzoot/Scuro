@@ -268,7 +268,8 @@ scuro dashboard        # all of this live, with keys instead of commands
 ```
 
 The host keeps the end of what a VM prints: once a console log takes 16 MiB on the disk, only its
-last 4 MiB stay. `scuro logs -f` ends when the VM stops, and a restart does not continue it. When the
+last 4 MiB stay. `scuro logs -f` ends when the VM stops, and a restart does not continue it. With
+`-instance ID`, `scuro logs` reads only the log of that start, and fails if the VM has started again. When the
 host removes text before `-f` has printed it, a warning marks the place. The log of a VM stays after the VM stops,
 also with `-forget-on-stop`, until a VM with the same hostname starts.
 
@@ -352,6 +353,38 @@ scuro policy apply -allow-read files.example.org:443 NAME
 ```
 
 `git clone` over HTTPS and most APIs need full access. See [Add one site](policy.md#add-one-site).
+
+### VM status for other programs
+
+`scuro watch -json NAME` sends the status of a running VM to another program until the VM stops.
+It prints one JSON object in each line. Only the owner of the VM and root can use it. To look at a VM
+yourself, use `scuro dashboard`.
+
+| `record` | Meaning |
+|---|---|
+| `snapshot` | The first record, with all parts |
+| `update` | Only the parts that changed. Each part is complete and replaces the earlier one |
+| `heartbeat` | Nothing changed for five seconds |
+| `end` | The VM stopped (`end.reason` is `stopped`) or started again (`replaced`, and `end.instance` is the new start) |
+
+Each record has `name`, `instance` (the start of the VM), `seq` (1 more with each record) and `at`. One stream
+never shows two starts of a VM. To follow the next start, run the command again. `-instance ID` fails when the VM has
+started again before the command could.
+
+| Part | Content |
+|---|---|
+| `vm` | `label`, `state`, `health`, `exec_state` and `started`. In addition to the states of `scuro ps`, `state` can be `stopping`, and `unavailable` with a `reason` when Scuro cannot read it. A later version can have more states |
+| `resources` | `allocated` is what the policy gives to the VM. `used` is what the guest measured at `sampled_at`, about once in a second: `cpu_percent` is the share of all vCPUs together, from 0 to 100, and the other values are MiB. `used` is null when there is no measurement, and `reason` says why: `waiting`, `starting`, `no_reply`, `paused`, `stopping` or `no_agent` |
+| `network` | The fields of [`scuro net activity -json`](#check-which-sites-a-vm-uses). `destinations` counts all rows, also the rows that Scuro has removed since. `repeats` counts the repeated attempts. `refused` has the last twenty refusals, also those for other VMs, paired hosts and host services |
+| `budget` | `limited` is false when the policy has no `network.byte_budget`. `state` is `ok`, `near`, `spent` or `unknown`. `counters` has `used_bytes` and `limit_bytes` for each `scope` and `direction`. `used_bytes` is null when Scuro does not know the use, for example after a restart of the service. That is not zero |
+| `controls` | `network_blocks` (`host`, `user`, `vm`), `actions` that are possible now, and the hashes of the current policy and of the policy for the next start |
+
+Scuro sends at most four records in a second. A program that reads slowly gets fewer records. If it stops reading for a
+short time, it then first gets a few older records, and `at` shows their time. If it reads nothing for a long time, Scuro
+ends the stream.
+
+The exit status is 0 after an `end` record. When the connection to the service is lost, there is no `end` record,
+the exit status is 1, and the VM may still run.
 
 ### Check the host inventory
 

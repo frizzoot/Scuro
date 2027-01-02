@@ -69,6 +69,11 @@ const (
 	// outside. With ExpectedInstance, only for that boot. The owner or root
 	// may ask. An older daemon refuses it (IsOldDaemon).
 	OpNetActivity = "net-activity"
+	// OpWatch (daemon only) keeps the connection and sends the status of the
+	// running VM Name, one WatchRecord in each frame, until its boot ends. With
+	// ExpectedInstance, only for that boot. The owner or root may ask. An older
+	// daemon refuses it (IsOldDaemon).
+	OpWatch = "watch"
 	// OpSSHLogin resolves the owner login from the exact running instance.
 	OpSSHLogin = "ssh-login"
 	// OpNetwork (daemon only): the network rules of every VM the caller may
@@ -329,8 +334,9 @@ type Request struct {
 	// Logs: how many lines from the end (default 40, at most MaxLogLines)
 	Lines int `json:"lines,omitempty"`
 	// Follow asks Logs for what comes next: the text after this position. An
-	// empty position asks for the last lines and where to go on. Logs
-	// needs Owner, 0 for a caller who may read every log.
+	// empty position, or an instance together with Lines, asks for the last
+	// lines and where to go on. Logs needs Owner, 0 for a caller who may read
+	// every log.
 	Follow *LogPosition `json:"follow,omitempty"`
 	// RecordedOwner asks Logs for the logs of a VM that is gone: Owner must be
 	// the recorded owner of the log. The daemon sets it.

@@ -10,6 +10,16 @@
   `scuro control network restore NAME` or when the VM stops. In the dashboard, the key is `N`.
   [Network block for one VM](docs/running-vms.md#network-block-for-one-vm) describes the details.
 
+- `scuro watch -json NAME` reports the status of a running VM as JSON, followed by each change until
+  the VM stops. The status includes the state of the VM, its CPU, memory and disk use, its network
+  activity, its data limit and its network blocks. Previously, a program that monitors a VM had to
+  run several commands repeatedly to collect this data. [VM status for other
+  programs](docs/running-vms.md#vm-status-for-other-programs) describes the format.
+
+- `scuro logs -instance ID NAME` prints the console log only if the VM still has this instance ID. A
+  VM gets a new instance ID at each start, so a script can use this option to avoid reading the log
+  of a later start.
+
 - `scuro ssh` and `scuro cp` now always open their own SSH connection. Previously, they could reuse
   an open connection if `ControlMaster` was set in the SSH configuration of the user. A network
   block for the VM then also ended `scuro ssh`, because both used the same connection. Plain

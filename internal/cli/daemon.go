@@ -273,15 +273,16 @@ func logsCmd(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	n := fs.Int("n", 40, "number of lines from the end")
 	follow := fs.Bool("f", false, "go on with new text until the VM stops (Ctrl-C ends it too)")
+	instance := fs.String("instance", "", "read only the log of the VM instance with this ID")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 || *n < 1 || *n > helperipc.MaxLogLines {
-		fmt.Fprintf(stderr, "Usage: scuro logs [-f] [-n 1-%d] NAME\n", helperipc.MaxLogLines)
+	if fs.NArg() != 1 || *n < 1 || *n > helperipc.MaxLogLines || flagGiven(fs, "instance") && !validInstance(*instance) {
+		fmt.Fprintf(stderr, "Usage: scuro logs [-f] [-n 1-%d] [-instance ID] NAME\n", helperipc.MaxLogLines)
 		return 2
 	}
-	if *follow {
-		return followLogs(fs.Arg(0), *n, stdout, stderr)
+	if *follow || *instance != "" {
+		return followLogs(fs.Arg(0), *instance, *n, *follow, stdout, stderr)
 	}
 	return callDaemon(helperipc.Request{Op: helperipc.OpLogs, Name: fs.Arg(0), Lines: *n}, false, stdout, stderr)
 }
@@ -290,10 +291,11 @@ func logsCmd(args []string, stdout, stderr io.Writer) int {
 // it, and when more is there already.
 var logPause, logPauseMore = 500 * time.Millisecond, 50 * time.Millisecond
 
-// followLogs prints the last lines of a console log and then what the VM adds,
-// until this boot of the VM ends.
-func followLogs(name string, lines int, stdout, stderr io.Writer) int {
-	req := helperipc.Request{Op: helperipc.OpLogs, Name: name, Lines: lines, Follow: &helperipc.LogPosition{}}
+// followLogs prints the last lines of a console log, of the boot instance when
+// it is not empty. With follow it goes on with what the VM adds until this boot
+// ends.
+func followLogs(name, instance string, lines int, follow bool, stdout, stderr io.Writer) int {
+	req := helperipc.Request{Op: helperipc.OpLogs, Name: name, Lines: lines, Follow: &helperipc.LogPosition{Instance: instance}}
 	lineOpen := false // the text so far does not end with a line end
 	endLine := func() {
 		if lineOpen {
@@ -339,6 +341,10 @@ func followLogs(name string, lines int, stdout, stderr io.Writer) int {
 				return 1
 			}
 			lineOpen = !strings.HasSuffix(resp.Log, "\n")
+		}
+		if !follow {
+			endLine()
+			return 0
 		}
 		if resp.Follow.Ended {
 			endLine()

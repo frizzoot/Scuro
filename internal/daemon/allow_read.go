@@ -99,8 +99,8 @@ func (d *Daemon) readBlocked(owner int, instance string) error {
 
 // allowReadCheck returns a check whether OpAllowRead can add a rule to v now.
 // A rule that is only missing for the next start counts too: that is what a
-// change leaves behind when it could not be saved.
-// Call with d.mu held.
+// change leaves behind when it could not be saved. The apply checks everything
+// again, so a caller that only shows the answer needs no lock.
 func (d *Daemon) allowReadCheck(v *router.VM) func(host string, port int) bool {
 	saved, err := d.savedPolicyOf(v)
 	if err != nil || v.Pol() == nil || d.readBlocked(v.Owner, v.Instance) != nil {

@@ -214,7 +214,7 @@ func (d *Daemon) upgradeStep(sv SavedVM, text, step, upgradeID string) error {
 		d.mu.Unlock()
 		return err
 	}
-	if d.hostStops[sv.Name] != 0 {
+	if d.hostStops.has(sv.Name) {
 		d.mu.Unlock()
 		return errors.New("a stop of this VM is in progress. Retry after it finishes")
 	}

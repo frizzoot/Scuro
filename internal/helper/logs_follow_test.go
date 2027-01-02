@@ -95,6 +95,35 @@ func TestFollowLog(t *testing.T) {
 	}
 }
 
+// A reader that names the boot gets its last lines, and nothing of another one.
+func TestFollowLogOfOneBoot(t *testing.T) {
+	s := testServer(t)
+	f := loggedVM(t, s, "demo", "boot1", 1000)
+	f.WriteString("one\ntwo\nthree\n")
+	first := helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Owner: 1000, Lines: 2, Follow: &helperipc.LogPosition{Instance: "boot1"}}
+	resp := s.Do(first)
+	if resp.Error != "" || resp.Log != "two\nthree\n" || resp.Follow == nil || resp.Follow.Ended || resp.Follow.Offset != 14 {
+		t.Fatalf("%+v, %+v", resp, resp.Follow)
+	}
+	f.WriteString("four\n")
+	if resp := follow(t, s, "demo", 1000, resp.Follow.LogPosition); resp.Log != "four\n" {
+		t.Errorf("then %q", resp.Log)
+	}
+	other := first
+	other.Owner = 1001
+	if resp := s.Do(other); resp.Log != "" || !strings.Contains(resp.Error, "another user") {
+		t.Errorf("another user got %+v", resp)
+	}
+	delete(s.vms, "demo")
+	if resp := s.Do(first); resp.Log != "three\nfour\n" || !resp.Follow.Ended {
+		t.Errorf("after the end: %+v, %+v", resp, resp.Follow)
+	}
+	loggedVM(t, s, "demo", "boot2", 1000).WriteString("secret\n")
+	if resp := s.Do(first); resp.Log != "" || resp.Follow != nil || !strings.Contains(resp.Error, "restarted or was replaced") {
+		t.Errorf("after a new boot: %+v", resp)
+	}
+}
+
 // A guest that prints as fast as it can: every reply is bounded, and nothing
 // is missing or doubled while the reader keeps up.
 func TestFollowFastLog(t *testing.T) {

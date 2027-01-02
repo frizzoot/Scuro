@@ -30,8 +30,12 @@ func (d *Daemon) netActivity(uid int, req helperipc.Request) helperipc.Response 
 	if req.ExpectedInstance != "" && v.Instance != req.ExpectedInstance {
 		return fail(fmt.Errorf("%s has restarted or was replaced since instance %s", req.Name, req.ExpectedInstance))
 	}
-	a := v.Activity()
-	can := d.allowReadCheck(v)
+	return helperipc.Response{NetActivity: netRows(v, v.Activity(), d.allowReadCheck(v))}
+}
+
+// netRows is the activity a of v, newest first. can says whether OpAllowRead
+// can add a rule for a site.
+func netRows(v *router.VM, a router.Activity, can func(host string, port int) bool) *helperipc.NetActivity {
 	at := func(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 	out := &helperipc.NetActivity{Instance: v.Instance, Epoch: a.Epoch, Seq: a.Seq, Since: at(a.Since), Dropped: a.Dropped,
 		Events:  helperipc.NetActivityEvents(a.Events),
@@ -43,5 +47,5 @@ func (d *Daemon) netActivity(uid int, req helperipc.Request) helperipc.Response 
 			CanAllowRead: (e.Code == router.NoRule || e.Code == router.PortNotInRule) && e.Port == 443 && can(e.Host, e.Port)})
 	}
 	slices.SortFunc(out.Entries, func(x, y helperipc.NetActivityRow) int { return cmp.Compare(y.LastSeq, x.LastSeq) })
-	return helperipc.Response{NetActivity: out}
+	return out
 }

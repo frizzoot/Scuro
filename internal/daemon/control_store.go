@@ -195,6 +195,18 @@ func (c *Controls) VMBlocked(instance string) bool {
 	return ok
 }
 
+// blockOf says whether the network of this one boot is blocked, and whether
+// only root can restore it.
+func (c *Controls) blockOf(instance string) (blocked, byRoot bool) {
+	if c == nil {
+		return false, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	b, blocked := c.state.Blocks[instance]
+	return blocked, b.Root
+}
+
 // networkBlocks are the blocks on the network of a VM, for VMInfo.
 func (c *Controls) networkBlocks(owner int, instance string) (out []string) {
 	if c == nil {

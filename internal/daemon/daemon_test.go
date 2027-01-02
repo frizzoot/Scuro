@@ -136,7 +136,7 @@ func TestFollowLogsWithoutTheLock(t *testing.T) {
 	d, h := newD()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	at := &helperipc.LogPosition{Instance: "boot1", Offset: 7}
+	at := &helperipc.LogPosition{Instance: "boot1"}
 	for _, c := range []struct {
 		uid, owner int
 		noOwners   bool
@@ -155,7 +155,7 @@ func TestFollowLogsWithoutTheLock(t *testing.T) {
 			t.Fatal("following a log waits for the lock")
 		}
 		// The helper compares the owner with that of the boot.
-		if want := (helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Owner: c.owner, Follow: at}); !reflect.DeepEqual(h.last, want) {
+		if want := (helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Owner: c.owner, Lines: 5, Follow: at}); !reflect.DeepEqual(h.last, want) {
 			t.Fatalf("helper got %+v", h.last)
 		}
 	}

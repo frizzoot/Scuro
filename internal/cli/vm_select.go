@@ -124,7 +124,7 @@ var operandAt = map[string]int{
 	"start": 1, "stop": 1, "restart": 1, "pause": 1, "resume": 1, "rm": 1,
 	"info": 1, "logs": 1, "console": 1, "attest": 1,
 	"clone": 2, "rename": 2,
-	"net activity": 1,
+	"net activity": 1, "watch": 1,
 }
 
 // operandIndexes are the positions in args of a command's operands: the

@@ -53,7 +53,23 @@ type jsonExample struct {
 	Command []string        `json:"command"`
 	Status  int             `json:"status"`
 	Output  json.RawMessage `json:"output,omitempty"` // absent: standard output stays empty
-	Errors  string          `json:"errors,omitempty"` // standard error, for people
+	// Lines takes the place of Output for a command that writes one object in
+	// each line.
+	Lines  []json.RawMessage `json:"lines,omitempty"`
+	Errors string            `json:"errors,omitempty"` // standard error, for people
+}
+
+// names has everything that the command writes, as one value.
+func (e jsonExample) names(t *testing.T) json.RawMessage {
+	t.Helper()
+	if e.Lines == nil {
+		return e.Output
+	}
+	b, err := json.Marshal(e.Lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 const (
@@ -217,12 +233,24 @@ func (x *examples) compare(t *testing.T, name string, status int, args []string,
 	}
 	if stdout.Len() > 0 {
 		text := baseField.ReplaceAllString(plain(stdout.String()), `"base": "`+hexOf("e")+`"`)
-		if !json.Valid([]byte(text)) {
+		if lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n"); len(lines) > 1 && json.Valid([]byte(lines[0])) {
+			for _, line := range lines {
+				if !json.Valid([]byte(line)) {
+					t.Errorf("%s: scuro %s writes a line that is not JSON: %s", name, strings.Join(args, " "), line)
+					return
+				}
+				got.Lines = append(got.Lines, json.RawMessage(line))
+				checkValues(t, name, json.RawMessage(line))
+			}
+			text = ""
+		} else if !json.Valid([]byte(text)) {
 			t.Errorf("%s: scuro %s does not write JSON: %s", name, strings.Join(args, " "), text)
 			return
 		}
-		got.Output = json.RawMessage(text)
-		checkValues(t, name, got.Output)
+		if text != "" {
+			got.Output = json.RawMessage(text)
+			checkValues(t, name, got.Output)
+		}
 	}
 	var file bytes.Buffer
 	enc := json.NewEncoder(&file)
@@ -242,7 +270,7 @@ func (x *examples) compare(t *testing.T, name string, status int, args []string,
 		if err := json.Unmarshal(old, &was); err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
-		if lost := lostNames(t, was.Output, got.Output); len(lost) > 0 {
+		if lost := lostNames(t, was.names(t), got.names(t)); len(lost) > 0 {
 			t.Errorf("%s: a published Scuro Desktop reads these names. Keep them, with their types:\n  %s", name, strings.Join(lost, "\n  "))
 			return
 		}
@@ -520,6 +548,7 @@ func (x *examples) lists(t *testing.T) {
 	x.run(t, "image-prune-dry-run", 0, "image", "prune", "-dry-run", "-json")
 	x.attest(t)
 	x.execChecks(t)
+	x.watch(t)
 
 	was := listForwards
 	t.Cleanup(func() { listForwards = was })
@@ -543,6 +572,48 @@ func (x *examples) lists(t *testing.T) {
 	x.run(t, "info-missing", 1, "info", "-json", "@web")
 	x.run(t, "net-activity-old-service", 1, "net", "activity", "-json", "-instance", webInstance, "@web")
 	x.run(t, "forward-check-closed", 1, "forward", "check", "-json", "@web", "8080")
+}
+
+// watch has each kind of record. The budget is known in one and not in the other.
+func (x *examples) watch(t *testing.T) {
+	at := func(s int64) time.Time { return time.Unix(exampleTime+s, 0).UTC() }
+	allocated := helperipc.WatchAllocated{VCPUs: 2, MemoryMiB: 1024, ScratchMiB: 1024, VaultMiB: 2048}
+	counter := func(scope, direction string, used *uint64) helperipc.WatchCounter {
+		return helperipc.WatchCounter{Scope: scope, Direction: direction, UsedBytes: used, LimitBytes: 100 << 20}
+	}
+	rec := func(seq uint64, kind string, r helperipc.WatchRecord) helperipc.WatchRecord {
+		r.Record, r.Seq, r.At, r.Name, r.Instance = kind, seq, at(int64(seq)), "web", webInstance
+		return r
+	}
+	watchRecords = []helperipc.WatchRecord{
+		rec(1, helperipc.WatchSnapshot, helperipc.WatchRecord{
+			VM:        &helperipc.WatchVM{Label: "Web server", State: helperipc.StateRunning, Started: at(-3600)},
+			Resources: &helperipc.WatchResources{Allocated: allocated, Reason: helperipc.WatchWaiting},
+			Network: &helperipc.WatchNetwork{NetActivity: *exampleActivity(), Destinations: 4, Repeats: 32, Refused: []helperipc.DeniedInfo{
+				{At: exampleTime + 1, Kind: "route", Code: "denied", Dest: "db:5432", Reason: "No route to this VM"}}},
+			Budget: &helperipc.WatchBudget{Limited: true, State: "ok", Period: "day", ResetsAt: ptr(at(86400)), PerDestination: true, More: 1,
+				Counters: []helperipc.WatchCounter{counter("host:api.example.com", "upload", ptr(uint64(12<<20))), counter("host:api.example.com", "download", ptr(uint64(0)))}},
+			Controls: &helperipc.WatchControls{NetworkBlocks: []string{}, Actions: []string{"stop", "pause", "network_block"},
+				PolicyHash: "sha256:" + hexOf("1"), SavedPolicyHash: "sha256:" + hexOf("2")},
+		}),
+		rec(2, helperipc.WatchUpdate, helperipc.WatchRecord{
+			VM: &helperipc.WatchVM{Label: "Web server", State: helperipc.StateRunning, Health: helperipc.HealthOK, ExecState: "ready", Started: at(-3600)},
+			Resources: &helperipc.WatchResources{Allocated: allocated, Used: &helperipc.WatchUsed{SampledAt: at(2), IntervalMS: 1004, CPUPercent: ptr(12),
+				MemoryMiB: 300, MemoryTotalMiB: 978, ScratchMiB: 10, ScratchTotalMiB: 1024, VaultMiB: 200, VaultTotalMiB: 2048}},
+		}),
+		rec(3, helperipc.WatchUpdate, helperipc.WatchRecord{
+			VM:       &helperipc.WatchVM{Label: "Web server", State: helperipc.StateUnavailable, Reason: "The Scuro helper does not answer: connection refused", Started: at(-3600)},
+			Budget:   &helperipc.WatchBudget{Limited: true, State: "unknown", Period: "run", Counters: []helperipc.WatchCounter{counter("vm", "upload", nil)}},
+			Controls: &helperipc.WatchControls{NetworkBlocks: []string{helperipc.NetworkBlockVM}, Actions: []string{"stop", "pause", "network_restore"}, PolicyHash: "sha256:" + hexOf("1")},
+		}),
+		rec(4, helperipc.WatchHeartbeat, helperipc.WatchRecord{}),
+		rec(5, helperipc.WatchEnded, helperipc.WatchRecord{End: &helperipc.WatchEnd{Reason: helperipc.WatchReplaced, Instance: idOf("WEBNEXT")}}),
+	}
+	x.note(reflect.ValueOf(watchRecords))
+	x.answers(t, map[string]helperipc.Response{helperipc.OpWatch: {}})
+	x.run(t, "watch", 0, "watch", "-json", "-instance", webInstance, "@web")
+	x.answers(t, map[string]helperipc.Response{helperipc.OpWatch: {Error: "web is not running. Only a running VM has a status stream"}})
+	x.run(t, "watch-stopped", 1, "watch", "-json", "@web")
 }
 
 // execChecks ask for a shell: one that works, and a guest agent from before alpha 5.

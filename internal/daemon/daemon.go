@@ -136,8 +136,9 @@ type Daemon struct {
 	// Under mu. Routing entries are disposable, but a guest reboot must
 	// survive the interval between helper exit and the next launch.
 	guestReboots map[string]guestReboot
-	hostStops    map[string]int // name -> explicit stops in progress
-	imgMu        sync.Mutex     // guards imgOwners
+	hostStops    counts     // explicit stops in progress, by name
+	watches      watches    // what the streams of OpWatch share
+	imgMu        sync.Mutex // guards imgOwners
 	imgOwners    *imageOwners
 }
 
@@ -443,7 +444,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			// A reader asks this again and again, so it must not hold up a stop
 			// or a pause. No lock is needed: the boot is named, and the helper
 			// knows the owner of each boot.
-			resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpLogs, Name: req.Name, Owner: owner, Follow: at})
+			resp, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpLogs, Name: req.Name, Owner: owner, Lines: req.Lines, Follow: at})
 			if err != nil {
 				return fail(err)
 			}
@@ -854,6 +855,8 @@ func (d *Daemon) handle(c *net.UnixConn, uid int, stream func() (func(), bool)) 
 		serve = d.console
 	case helperipc.OpPeerBridge:
 		serve = d.peerBridge
+	case helperipc.OpWatch:
+		serve = d.watch
 	case helperipc.OpVaultBackup, helperipc.OpVaultRestore:
 		serve = d.vaultStream
 	}

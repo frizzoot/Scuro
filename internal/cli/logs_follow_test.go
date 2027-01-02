@@ -59,6 +59,26 @@ func TestLogsFollow(t *testing.T) {
 	}
 }
 
+// With an instance, the first request names it too. Without -f there is only one.
+func TestLogsOfOneBoot(t *testing.T) {
+	var asked []helperipc.Request
+	scriptedDaemon(t, func(r helperipc.Request) helperipc.Response {
+		asked = append(asked, r)
+		return helperipc.Response{Log: "login: ", Follow: &helperipc.LogFollow{LogPosition: helperipc.LogPosition{Instance: "boot1", Offset: 7}, More: true}}
+	})
+	var out, errs bytes.Buffer
+	if code := run([]string{"logs", "-n", "7", "-instance", "boot1", "demo"}, &out, &errs); code != 0 || out.String() != "login: \n" || errs.Len() != 0 {
+		t.Errorf("exit %d, %q, %q", code, &out, &errs)
+	}
+	want := helperipc.Request{Op: helperipc.OpLogs, Name: "demo", Lines: 7, Follow: &helperipc.LogPosition{Instance: "boot1"}}
+	if len(asked) != 1 || !reflect.DeepEqual(asked[0], want) {
+		t.Errorf("asked %+v", asked)
+	}
+	if code := run([]string{"logs", "-instance", "", "demo"}, &out, &errs); code != 2 || len(asked) != 1 {
+		t.Errorf("an empty instance: exit %d", code)
+	}
+}
+
 func TestLogsFollowErrors(t *testing.T) {
 	for name, c := range map[string]struct {
 		reply helperipc.Response

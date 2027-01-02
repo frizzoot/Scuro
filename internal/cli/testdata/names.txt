@@ -340,6 +340,7 @@ scuro limits show
 scuro limits show -json
 scuro logs
 scuro logs -f
+scuro logs -instance
 scuro logs -n
 scuro mcp
 scuro mcp -allow-run
@@ -581,3 +582,6 @@ scuro vault verify
 scuro vault verify -identity
 scuro version
 scuro version -json
+scuro watch
+scuro watch -instance
+scuro watch -json

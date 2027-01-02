@@ -140,6 +140,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return cpCmd(args[1:], stdout, stderr)
 	case "logs":
 		return logsCmd(args[1:], stdout, stderr)
+	case "watch":
+		return watchCmd(args[1:], stdout, stderr)
 	case "console":
 		return consoleCmd(args[1:], stdout, stderr)
 	case "upgrade-check":

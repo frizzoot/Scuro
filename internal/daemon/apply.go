@@ -670,7 +670,7 @@ func (d *Daemon) applyRequest(uid int, req helperipc.Request) helperipc.Response
 	}
 	// A stop or restart in progress holds the definition it read. A change
 	// now could be undone by the restart, so it waits for the stop to end.
-	if !req.DryRun && d.hostStops[p.Name] != 0 {
+	if !req.DryRun && d.hostStops.has(p.Name) {
 		return fail(fmt.Errorf("%s has a stop or restart in progress. Nothing was changed. Apply again after it finishes", p.Name))
 	}
 	// The saved copy of a running VM whose saved rules differ: the

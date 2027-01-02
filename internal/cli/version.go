@@ -30,6 +30,7 @@ var capabilities = []string{
 	"policy.allow.read",   // scuro policy apply -allow-read
 	"upgrade.portable",    // scuro upgrade -image and -update-packages
 	"vault.backup.json",   // scuro vault backup -json and -id
+	"watch.json",          // scuro watch -json, and scuro logs with -instance
 }
 
 // versionCmd prints the build of this program. The list of features is not

@@ -31,20 +31,39 @@ func (d *Daemon) addHealth(vms []helperipc.VMInfo, now time.Time) {
 			switch {
 			case err == nil:
 				v.Health, v.Stats = helperipc.HealthOK, st
-				if v.ExecState == "unknown" && st != nil && st.ExecReady != nil && d.VMs != nil {
+				if d.VMs != nil {
 					if current, ok := d.VMs.ByName(v.Name); ok && current.Instance == v.Instance && current.CID == v.CID && current.Pol() != nil && current.Pol().Network.HostExec {
-						v.ExecState = "pending"
-						if *st.ExecReady {
-							v.ExecState = "ready"
-						}
+						v.ExecState = execState(v.ExecState, st)
 					}
 				}
-			case v.Started != 0 && now.Sub(time.Unix(v.Started, 0)) > startingGrace:
-				v.Health = helperipc.HealthNoReply
 			default:
-				v.Health = helperipc.HealthStarting
+				v.Health = healthOf(false, v.Started, now)
 			}
 		}()
 	}
 	wg.Wait()
+}
+
+// healthOf is the health of a VM that started at started, in Unix seconds, and
+// whose agent answered the last question or not.
+func healthOf(answered bool, started int64, now time.Time) string {
+	switch {
+	case answered:
+		return helperipc.HealthOK
+	case started != 0 && now.Sub(time.Unix(started, 0)) > startingGrace:
+		return helperipc.HealthNoReply
+	}
+	return helperipc.HealthStarting
+}
+
+// execState completes the state that Registry.annotate left at "unknown" with
+// what the agent said.
+func execState(state string, st *helperipc.VMStats) string {
+	switch {
+	case state != "unknown" || st == nil || st.ExecReady == nil:
+		return state
+	case *st.ExecReady:
+		return "ready"
+	}
+	return "pending"
 }
