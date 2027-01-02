@@ -363,7 +363,7 @@ func TestBuilderBuildEndToEnd(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			d := &fakeBuilderDaemon{
-				images:     []helperipc.ImageInfo{{Name: "debian", Tier: "native"}},
+				images:     []helperipc.ImageInfo{{Name: "base", Manifest: "sha256:base"}, {Name: "debian", Tier: "native", Release: 8, MinRelease: 7, Manifest: "sha256:debian"}},
 				exportData: fixture,
 			}
 			startFakeBuilderDaemon(t, d)
@@ -398,6 +398,11 @@ func TestBuilderBuildEndToEnd(t *testing.T) {
 			// Verify builder VM start contract.
 			if !strings.HasPrefix(d.startedPol.Name, "scuro-builder-") || !d.startReq.Forget || d.startReq.ReuseVault || d.startReq.Image != "debian" {
 				t.Fatalf("unexpected start request: req=%+v pol=%+v", d.startReq, d.startedPol)
+			}
+			// A vault can still need release 7: only the checked build may
+			// start, and its start does not refuse the older one afterwards.
+			if !d.startReq.KeepMinRelease || d.startReq.ExpectedManifest != "sha256:debian" {
+				t.Fatalf("the builder would raise the oldest release, or start another build: %+v", d.startReq)
 			}
 			if d.startedPol.Boot.TPM != policy.TPMRequired || d.startedPol.Network.SecureChannel != policy.SecureRequired ||
 				!d.startedPol.Network.HostExec || len(d.startedPol.Network.Egress) != 2 || d.startedPol.GPU.Mode != "none" {

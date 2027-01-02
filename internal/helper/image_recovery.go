@@ -73,14 +73,15 @@ func knownBootDigest(s string) bool {
 // imageWorkMu serializes reclamation with vault-operation admission. The
 // expensive metadata walk never holds the VM-control mutex. A nil-to-known boot
 // record can only add a reference while its creator still holds a pin lease.
-func (s *Server) vaultImageReferences() (map[string]string, string) {
-	return vaultImageReferences(s.cfg.VaultDir, s.cfg.requireRoot(), s.vaultDir)
+func (s *Server) vaultImageReferences(skip string) (map[string]string, string) {
+	return vaultImageReferences(s.cfg.VaultDir, skip, s.cfg.requireRoot(), s.vaultDir)
 }
 
 // vaultImageReferences maps the manifest digest of each image build that an
 // encrypted vault under vaults needs to the name of that vault. The second
-// value says why this is not known. dirOf is the directory of a vault.
-func vaultImageReferences(vaults string, root bool, dirOf func(string) string) (map[string]string, string) {
+// value says why this is not known. The vault named skip is left out. dirOf is
+// the directory of a vault.
+func vaultImageReferences(vaults, skip string, root bool, dirOf func(string) string) (map[string]string, string) {
 	refs := map[string]string{}
 	if vaults == "" {
 		return refs, ""
@@ -106,7 +107,7 @@ func vaultImageReferences(vaults string, root bool, dirOf func(string) string) (
 			if total > 4096 {
 				return nil, "vault inventory exceeds recovery bound"
 			}
-			if strings.HasPrefix(entry.Name(), ".") {
+			if strings.HasPrefix(entry.Name(), ".") || entry.Name() == skip {
 				continue
 			}
 			if !policy.ValidName(entry.Name()) {
@@ -145,7 +146,8 @@ func vaultImageReferences(vaults string, root bool, dirOf func(string) string) (
 // Build references lazily, once per sweep, and check each kernel cgroup fresh.
 // Callers hold imageWorkMu; new restores cannot appear between the snapshot and
 // deletion. Active creation/VM leases independently protect new vault software.
-func (s *Server) pinReferences() func(imagework.Record) string {
+// The vault named skip does not count.
+func (s *Server) pinReferences(skip string) func(imagework.Record) string {
 	loaded := false
 	var refs map[string]string
 	var why string
@@ -165,7 +167,7 @@ func (s *Server) pinReferences() func(imagework.Record) string {
 			if busy {
 				why = "a vault operation is in progress"
 			} else {
-				refs, why = s.vaultImageReferences()
+				refs, why = s.vaultImageReferences(skip)
 			}
 		}
 		if why != "" {
@@ -180,8 +182,9 @@ func (s *Server) pinReferences() func(imagework.Record) string {
 
 // releaseImagePin ends the use of a build by a VM that has stopped. The build
 // stays while a vault needs it, once: as a kept pin that no longer depends on
-// the VM or on this run of the host.
-func (s *Server) releaseImagePin(pin *imagework.Dir) {
+// the VM or on this run of the host. dropVault names a vault that is deleted
+// next, so it needs no build any more.
+func (s *Server) releaseImagePin(pin *imagework.Dir, dropVault string) {
 	if pin == nil {
 		return
 	}
@@ -192,7 +195,7 @@ func (s *Server) releaseImagePin(pin *imagework.Dir) {
 			s.log.Warn("could not remove image pin", "path", pin.Path, "err", err)
 		}
 	}
-	why := s.pinReferences()(pin.Record)
+	why := s.pinReferences(dropVault)(pin.Record)
 	if why == "" {
 		remove()
 		return
@@ -231,7 +234,7 @@ func (s *Server) recoverImages(image string) helperipc.Response {
 		keep       func(imagework.Record) string
 	}{
 		{s.cfg.ImagesDir, imagework.Stage, nil},
-		{filepath.Join(s.cfg.ImagesDir, ".pins"), imagework.Pin, s.pinReferences()},
+		{filepath.Join(s.cfg.ImagesDir, ".pins"), imagework.Pin, s.pinReferences("")},
 	} {
 		rows, err := imagework.Recover(location.base, location.kind, image, s.cfg.requireRoot(), location.keep)
 		for _, row := range rows {

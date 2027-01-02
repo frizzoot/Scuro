@@ -94,6 +94,10 @@ builds the EROFS and dm-verity image, signs it with the local key, and installs
 it through `scuro-helper`. When the build finishes or is interrupted with
 Ctrl-C, Scuro stops the builder VM and deletes its disposable vault.
 
+A builder VM can start a `debian` image that no other VM has used yet. This does
+not count as the first use of that release, so a VM whose vault still needs the
+older one can start during and after the build. A builder VM starts only once.
+
 Before installing, enroll your local signing key for the image name with
 `scuro image key-status -name NAME` and `scuro image trust-local -scope NAME`
 (or pass `-no-install` to build a local candidate without installing).
@@ -364,7 +368,7 @@ older one with a bug you have since fixed. Rollback protection stops that:
 - Every manifest has a release number covered by the signature. `scuro build` and
   `scuro image sign` pick the next one for you.
 - The host remembers the newest release it has used of each image and never lets that number
-  go down.
+  go down. The [builder VM](#build-with-the-isolated-builder-vm) does not change it.
 - The host refuses to start an older release, and `scuro image ls` lists it as not usable.
 
 To use an older build, sign it again with `scuro image sign NAME`. This gives

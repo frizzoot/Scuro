@@ -24,7 +24,7 @@ func TestStorageOfNewerVersion(t *testing.T) {
 			if _, err := s.prepareVault(oldPolicy(t, "sealed", ""), 1000, 1000, &cleanups); !strictjson.IsNewer(err) {
 				t.Errorf("the start with the vault: %v", err)
 			}
-			if _, why := s.vaultImageReferences(); !strings.Contains(why, "newer version of Scuro") {
+			if _, why := s.vaultImageReferences(""); !strings.Contains(why, "newer version of Scuro") {
 				t.Errorf("the image builds to keep: %q", why)
 			}
 			list, err := s.vaults(0)

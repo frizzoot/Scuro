@@ -292,6 +292,32 @@ func TestSameManifestUnderAnotherName(t *testing.T) {
 	}
 }
 
+// The VM of an image build leaves no copy of a build for its own vault, because
+// that vault is deleted next. It still leaves one for the vault of another VM.
+func TestBuildVMLeavesNoKeptBuild(t *testing.T) {
+	s, img := restoredVault(t)
+	pin := func() *imagework.Dir {
+		t.Helper()
+		d, err := pinNativeImage(s.cfg.ImagesDir, "base", filepath.Join(s.cfg.CgroupRoot, "scuro-test-none", "build"), img, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	s.releaseImagePin(pin(), "vlt")
+	if n := keptBuilds(t, s); n != 0 {
+		t.Fatalf("%d builds stay for a vault that is deleted", n)
+	}
+	var err error
+	if img, err = LoadImage(s.cfg.ImagesDir, "base", false, []imagesig.PublicKey{testKey.pub}); err != nil {
+		t.Fatal(err)
+	}
+	s.releaseImagePin(pin(), "scuro-builder-1")
+	if n := keptBuilds(t, s); n != 1 {
+		t.Fatalf("%d builds stay for the vault of another VM", n)
+	}
+}
+
 // VMs that stop leave one copy of a build that a vault needs. It depends on the
 // vault only, so it also goes after a restart of the host.
 func TestStoppedVMsLeaveOneKeptBuild(t *testing.T) {
@@ -310,12 +336,12 @@ func TestStoppedVMsLeaveOneKeptBuild(t *testing.T) {
 		return d
 	}
 	first, second := pin("one"), pin("two")
-	s.releaseImagePin(first)
+	s.releaseImagePin(first, "")
 	if !imagework.IsKept(first.Path, false) || keptBuilds(t, s) != 2 {
 		t.Fatalf("%d builds after the first stop", keptBuilds(t, s))
 	}
-	s.releaseImagePin(second)
-	s.releaseImagePin(pin("three"))
+	s.releaseImagePin(second, "")
+	s.releaseImagePin(pin("three"), "")
 	if _, err := os.Stat(second.Path); err == nil || keptBuilds(t, s) != 1 {
 		t.Fatalf("%d builds after all stops", keptBuilds(t, s))
 	}
@@ -356,7 +382,7 @@ func TestStartsStopsAndNewImages(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				s.releaseImagePin(d)
+				s.releaseImagePin(d, "")
 			}
 		})
 	}

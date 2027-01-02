@@ -285,7 +285,11 @@ type Request struct {
 	ExpectedDefinition string `json:"expected_definition,omitempty"`
 	ExpectedVaultID    string `json:"expected_vault_id,omitempty"` // guarded vault removal or backup
 	ExpectedDiskID     string `json:"expected_disk_id,omitempty"`  // guarded disk removal (DiskInfo.ID)
-	ExpectedManifest   string `json:"expected_manifest,omitempty"` // guarded image removal (ImageInfo.Manifest)
+	ExpectedManifest   string `json:"expected_manifest,omitempty"` // guarded image removal or start (ImageInfo.Manifest)
+	// KeepMinRelease (OpStart) leaves the oldest release of the image that may
+	// start as it is, also when the image is newer. The VM of an image build
+	// uses it: a vault of another VM may still need the older release.
+	KeepMinRelease bool `json:"keep_min_release,omitempty"`
 	// DryRun asks OpApply for the changes without making them.
 	DryRun bool `json:"dry_run,omitempty"`
 	// ApplyBase binds an OpApply to the state that a preview showed: the

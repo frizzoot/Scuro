@@ -146,6 +146,27 @@ func TestStartRefusesRollback(t *testing.T) {
 	}
 }
 
+// A start can name the build that was checked before it.
+func TestStartRefusesAReplacedImage(t *testing.T) {
+	s := testServer(t)
+	keyDir := t.TempDir()
+	os.Chmod(keyDir, 0o755)
+	os.WriteFile(filepath.Join(keyDir, "test.pub"), imagesig.MarshalPublic(testKey.pub), 0o644)
+	s.cfg.ImageKeysDir = keyDir
+	writeImage(t, s.cfg.ImagesDir, releaseManifest("2"))
+	checked := s.Do(helperipc.Request{Op: helperipc.OpImages}).Images[0].Manifest
+	start := func(manifest string) string {
+		return s.Do(helperipc.Request{Op: helperipc.OpStart, Policy: cpuPolicy, Image: "base", ExpectedManifest: manifest}).Error
+	}
+	const replaced = "was replaced after it was checked"
+	if got := start(checked); got == "" || strings.Contains(got, replaced) { // this host cannot run it
+		t.Errorf("the checked build: %q", got)
+	}
+	if got := start("sha256:" + strings.Repeat("a", 64)); !strings.Contains(got, replaced) {
+		t.Errorf("another build: %q", got)
+	}
+}
+
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
 func TestReleaseRecordFailureFailsClosedWhenRequired(t *testing.T) {

@@ -77,7 +77,7 @@ func TestVaultMoveRoundTrip(t *testing.T) {
 		if err != nil || v.ID != m.ID || v.Path != dir || v.Error != "" || v.Boot == nil || *v.Boot != *m.Boot {
 			t.Fatalf("%+v %v", v, err)
 		}
-		refs, why := s.vaultImageReferences()
+		refs, why := s.vaultImageReferences("")
 		if why != "" || refs[m.Boot.ManifestDigest] != "vlt" {
 			t.Fatalf("lost image pin: %v %s", refs, why)
 		}

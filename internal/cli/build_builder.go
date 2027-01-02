@@ -210,24 +210,26 @@ func checkBuilderTools(lookPath func(string) (string, error), install, needSourc
 	return nil
 }
 
-func checkBuilderBaseImage() error {
+// checkBuilderBaseImage returns the manifest of the installed debian image that
+// the builder VM starts.
+func checkBuilderBaseImage() (string, error) {
 	resp, err := app.DaemonCall(helperipc.Request{Op: helperipc.OpImages})
 	if err != nil {
-		return fmt.Errorf("cannot contact the Scuro service: %w. Is the service running?", err)
+		return "", fmt.Errorf("cannot contact the Scuro service: %w. Is the service running?", err)
 	}
 	if resp.Error != "" {
-		return fmt.Errorf("cannot list installed images: %s", term.WithoutComponent(resp.Error))
+		return "", fmt.Errorf("cannot list installed images: %s", term.WithoutComponent(resp.Error))
 	}
 	for _, img := range resp.Images {
 		if img.Name != "debian" {
 			continue
 		}
 		if img.Error != "" {
-			return fmt.Errorf("the installed debian image cannot be used by the isolated builder: %s", img.Error)
+			return "", fmt.Errorf("the installed debian image cannot be used by the isolated builder: %s", img.Error)
 		}
-		return nil
+		return img.Manifest, nil
 	}
-	return errors.New("the isolated builder needs the installed debian image (run scuro image ls to check)")
+	return "", errors.New("the isolated builder needs the installed debian image (run scuro image ls to check)")
 }
 
 // runBuilderBuild builds a portable native workload inside a fresh, disposable
@@ -285,7 +287,8 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 	if err != nil {
 		return err
 	}
-	if err := checkBuilderBaseImage(); err != nil {
+	base, err := checkBuilderBaseImage()
+	if err != nil {
 		return err
 	}
 
@@ -321,7 +324,9 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 	builderStep(b.Log, "[host] Starting isolated builder VM %s", name)
 	builderNote(b.Log, "Base image: debian · mirror-only egress · disposable vault")
 	req := ChangeRun("", string(policyText), "debian", nil).Req
-	req.Forget = true
+	// A build starts the newest debian image, but it does not count as its first
+	// use: VMs whose vaults open only for the older build must still start.
+	req.Forget, req.ExpectedManifest, req.KeepMinRelease = true, base, true
 	resp, err := app.DaemonCall(req)
 	if err != nil {
 		return fmt.Errorf("cannot start builder VM %s: %w", name, err)
@@ -336,6 +341,7 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 		name:     name,
 		instance: resp.VMs[0].Instance,
 		vaultID:  resp.VMs[0].VaultID,
+		task:     "build",
 		agent:    true,
 		log:      stderr,
 		ctx:      ctx,

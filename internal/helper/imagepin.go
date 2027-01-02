@@ -105,7 +105,7 @@ func KeepForVault(images, vaults, name string, root bool) (kept bool, err error)
 	if err != nil {
 		return false, nil
 	}
-	refs, unknown := vaultImageReferences(vaults, root, func(vault string) string {
+	refs, unknown := vaultImageReferences(vaults, "", root, func(vault string) string {
 		if dir, err := resolveVault(vaults, vault, root); err == nil {
 			return dir
 		}

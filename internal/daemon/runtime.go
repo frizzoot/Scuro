@@ -126,11 +126,12 @@ func (d *Daemon) restoreOne(info helperipc.VMInfo) error {
 	// definition of the same owner takes the live rules as its saved policy.
 	text, _ := json.Marshal(v.Pol())
 	var keys []string
+	keepMinRelease := false
 	if sv, ok := d.saved().Get(info.Name); ok && sv.Owner == v.Owner {
-		keys = sv.LoginKeys
+		keys, keepMinRelease = sv.LoginKeys, sv.KeepMinRelease
 		text = []byte(sv.Policy)
 	}
-	if err := d.saved().Put(SavedVM{Name: info.Name, Image: info.Image, Owner: v.Owner, Policy: string(text), Forget: forget, Instance: info.Instance, LoginKeys: keys}); err != nil {
+	if err := d.saved().Put(SavedVM{Name: info.Name, Image: info.Image, Owner: v.Owner, Policy: string(text), Forget: forget, KeepMinRelease: keepMinRelease, Instance: info.Instance, LoginKeys: keys}); err != nil {
 		d.Log.Warn("reconnected VM could not be saved for a later boot", "name", info.Name, "err", err)
 	}
 	d.Log.Info("VM reconnected", "name", info.Name, "instance", info.Instance, "owner_uid", v.Owner, "budget_unknown", v.BudgetUncertain())

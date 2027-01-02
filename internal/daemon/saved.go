@@ -44,6 +44,10 @@ type SavedVM struct {
 	Saved  int64  `json:"saved"`  // Unix seconds
 	// Forget: drop this entry when the VM stops (create -forget-on-stop).
 	Forget bool `json:"forget,omitempty"`
+	// KeepMinRelease: this VM did not raise the oldest release of its image
+	// that may start (the VM of an image build). It starts only once, because
+	// each later start would be a normal one. See startsAgain.
+	KeepMinRelease bool `json:"keep_min_release,omitempty"`
 	// LoginKeys are the owner's public keys from the first start, for a
 	// machine whose root is its vault (see proto.Login).
 	LoginKeys []string `json:"login_keys,omitempty"`

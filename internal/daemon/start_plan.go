@@ -46,6 +46,9 @@ func (d *Daemon) startPlanRequest(uid int, req helperipc.Request) (helperipc.Req
 		if req.ExpectedDefinition != "" && sv.Definition != req.ExpectedDefinition {
 			return hreq, fmt.Errorf("the saved VM %s was replaced by another definition", req.Name)
 		}
+		if err := sv.startsAgain(); err != nil {
+			return hreq, err
+		}
 		hreq.Policy, hreq.Image, hreq.Owner = sv.Policy, sv.Image, sv.Owner
 		return hreq, nil
 	}
