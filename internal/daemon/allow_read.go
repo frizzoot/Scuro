@@ -86,12 +86,12 @@ func planRead(live, saved *policy.Policy, host string, port int) (readPlan, erro
 }
 
 // readBlocked says why a new read_only rule of a VM of owner would not work on
-// this host now.
-func (d *Daemon) readBlocked(owner int) error {
+// this host now. instance is empty for a VM that does not run.
+func (d *Daemon) readBlocked(owner int, instance string) error {
 	if d.NoInspect {
 		return errors.New("inspection is off on this host, so read-only rules do not work. Nothing was changed")
 	}
-	if d.Controls.TrafficBlocked(owner) {
+	if d.Controls.TrafficBlocked(owner) || d.Controls.VMBlocked(instance) {
 		return errors.New("a network block is active for this VM. Remove the block first. Nothing was changed")
 	}
 	return nil
@@ -103,7 +103,7 @@ func (d *Daemon) readBlocked(owner int) error {
 // Call with d.mu held.
 func (d *Daemon) allowReadCheck(v *router.VM) func(host string, port int) bool {
 	saved, err := d.savedPolicyOf(v)
-	if err != nil || v.Pol() == nil || d.readBlocked(v.Owner) != nil {
+	if err != nil || v.Pol() == nil || d.readBlocked(v.Owner, v.Instance) != nil {
 		return func(string, int) bool { return false }
 	}
 	return func(host string, port int) bool {
@@ -158,7 +158,7 @@ func (d *Daemon) allowRead(uid int, req helperipc.Request) helperipc.Response {
 		if err := d.canManageSaved(uid, sv); err != nil {
 			return fail(err)
 		}
-		if err := d.readBlocked(sv.Owner); err != nil {
+		if err := d.readBlocked(sv.Owner, ""); err != nil {
 			return fail(err)
 		}
 		p, err := policy.Parse([]byte(sv.Policy))
@@ -179,7 +179,7 @@ func (d *Daemon) allowRead(uid int, req helperipc.Request) helperipc.Response {
 	if live == nil {
 		return fail(fmt.Errorf("the policy of the running VM %s is not available. Nothing was changed", req.Name))
 	}
-	if err := d.readBlocked(v.Owner); err != nil {
+	if err := d.readBlocked(v.Owner, v.Instance); err != nil {
 		return fail(err)
 	}
 	saved, err := d.savedPolicyOf(v)

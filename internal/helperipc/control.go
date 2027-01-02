@@ -1,7 +1,10 @@
 package helperipc
 
 const (
-	OpControlStatus       = "control-status"
+	OpControlStatus = "control-status"
+	// OpControl changes a control. With Name, network-block and network-restore
+	// act on that running VM alone. A daemon that does not know this refuses the
+	// request, so it never acts on all VMs in its place.
 	OpControl             = "control"
 	ControlNetworkBlock   = "network-block"
 	ControlNetworkRestore = "network-restore"
@@ -33,4 +36,15 @@ type ControlVM struct {
 	// Resumes: it ran when it was paused, so the end of the pause resumes it.
 	Resumes bool   `json:"resumes,omitempty"`
 	Problem string `json:"problem,omitempty"`
+	// NetworkBlocked: the network of this boot of the VM is blocked on its own,
+	// by root when NetworkByRoot is set. Only root can then restore it.
+	NetworkBlocked bool `json:"network_blocked,omitempty"`
+	NetworkByRoot  bool `json:"network_by_root,omitempty"`
 }
+
+// VMInfo.NetworkBlocks values.
+const (
+	NetworkBlockHost = "host" // the whole host, by root
+	NetworkBlockUser = "user" // all VMs of the owner
+	NetworkBlockVM   = "vm"   // this boot of this VM
+)

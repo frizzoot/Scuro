@@ -30,14 +30,23 @@ type controlTarget struct {
 	Resume     bool   `json:"resume"`
 	Problem    string `json:"problem,omitempty"`
 }
+
+// controlBlock keeps the network of one boot of a VM blocked. It ends with the
+// boot: another VM with the same name never takes it over.
+type controlBlock struct {
+	Name     string `json:"name"`
+	Instance string `json:"instance"`
+	Root     bool   `json:"root,omitempty"` // set by root: only root restores it
+}
 type controlState struct {
 	Version int                      `json:"version"`
 	Holds   map[int]controlHold      `json:"holds"`
 	Targets map[string]controlTarget `json:"targets"`
+	Blocks  map[string]controlBlock  `json:"blocks,omitempty"`
 }
 
 func emptyControlState() controlState {
-	return controlState{Version: 1, Holds: map[int]controlHold{}, Targets: map[string]controlTarget{}}
+	return controlState{Version: 1, Holds: map[int]controlHold{}, Targets: map[string]controlTarget{}, Blocks: map[string]controlBlock{}}
 }
 func (s controlState) copy() controlState {
 	n := emptyControlState()
@@ -46,6 +55,9 @@ func (s controlState) copy() controlState {
 	}
 	for k, v := range s.Targets {
 		n.Targets[k] = v
+	}
+	for k, v := range s.Blocks {
+		n.Blocks[k] = v
 	}
 	return n
 }
@@ -130,7 +142,7 @@ func OpenControls(stateDir string) *Controls {
 	return c
 }
 func (s controlState) check() error {
-	if s.Version != 1 || s.Holds == nil || s.Targets == nil || len(s.Holds) > 1024 || len(s.Targets) > 4096 {
+	if s.Version != 1 || s.Holds == nil || s.Targets == nil || len(s.Holds) > 1024 || len(s.Targets) > 4096 || len(s.Blocks) > 4096 {
 		return errors.New("unsupported or oversized control state")
 	}
 	for k, h := range s.Holds {
@@ -141,6 +153,11 @@ func (s controlState) check() error {
 	for id, t := range s.Targets {
 		if id == "" || len(id) > 64 || id != t.Instance || !policy.ValidName(t.Name) || t.Owner < 0 || len(t.Problem) > 4096 {
 			return errors.New("invalid control VM record")
+		}
+	}
+	for id, b := range s.Blocks {
+		if id == "" || len(id) > 64 || id != b.Instance || !policy.ValidName(b.Name) {
+			return errors.New("invalid network block record")
 		}
 	}
 	return nil
@@ -164,6 +181,38 @@ func (c *Controls) TrafficBlocked(owner int) bool {
 	defer c.mu.RUnlock()
 	h, g := c.state.Holds[owner], c.state.Holds[controlHost]
 	return c.problem != "" || h.Network || h.VMs || g.Network || g.VMs
+}
+
+// VMBlocked says that the network of this one boot is blocked. Commands, copies
+// and logins from this host go on; see router.VMBlocked.
+func (c *Controls) VMBlocked(instance string) bool {
+	if c == nil || instance == "" {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	_, ok := c.state.Blocks[instance]
+	return ok
+}
+
+// networkBlocks are the blocks on the network of a VM, for VMInfo.
+func (c *Controls) networkBlocks(owner int, instance string) (out []string) {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	h, g := c.state.Holds[owner], c.state.Holds[controlHost]
+	if c.problem != "" || g.Network || g.VMs {
+		out = append(out, helperipc.NetworkBlockHost)
+	}
+	if h.Network || h.VMs {
+		out = append(out, helperipc.NetworkBlockUser)
+	}
+	if _, one := c.state.Blocks[instance]; one {
+		out = append(out, helperipc.NetworkBlockVM)
+	}
+	return out
 }
 func (c *Controls) executionHeld(owner int) bool {
 	if c == nil {

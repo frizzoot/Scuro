@@ -196,6 +196,7 @@ func daemonCmd(args []string, stderr io.Writer) int {
 
 	rt := router.New(reg, log)
 	rt.TrafficBlocked = d.Controls.TrafficBlocked
+	rt.VMBlocked = d.Controls.VMBlocked
 	rt.GuestRestart = func(v *router.VM) error { return d.GuestRestart(v.Name, v.Owner, v.Instance) }
 	d.CutTraffic = rt.CutBlocked
 	rt.ID = d.ID

@@ -189,6 +189,10 @@ func (r Resources) ScratchEncrypted(hostOff bool) bool {
 // port. No workload can have this name.
 const PeerHost = "host"
 
+// LoginPorts are the ports that Scuro knows as SSH, in the order of choice. A
+// login on another port needs an explicit choice.
+var LoginPorts = []int{22, 2222}
+
 // Volume attaches an installed, signed read-only data volume.
 type Volume struct {
 	Name  string `json:"name"`

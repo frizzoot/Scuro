@@ -88,7 +88,11 @@ func writeVMs(w io.Writer, vms []helperipc.VMInfo, verbose bool, now time.Time) 
 			if v.ExecState != "" {
 				execField = " exec=" + v.ExecState
 			}
-			fmt.Fprintf(w, "%-24s cid=%-6d pid=%-8d gpus=%s image=%s up=%s channel=%s scratch=%s owner=%s tpm=%s e2e=%s state=%s health=%s cpu=%s mem=%s disk=%s inspect=%s%s\n", v.Name, v.CID, v.PID, strings.Join(v.GPUs, ","), app.Dash(v.Image), up(v), app.Dash(v.Channel), app.Dash(v.Scratch), app.Dash(strings.ReplaceAll(v.Owner, " ", "_")), app.Dash(v.TPM), app.E2E(v), app.State(v), app.Health(v), cpuUse(v), memUse(v), app.DiskUse(v), app.Dash(v.Inspect), execField)
+			blocked := ""
+			if len(v.NetworkBlocks) > 0 {
+				blocked = " network=blocked"
+			}
+			fmt.Fprintf(w, "%-24s cid=%-6d pid=%-8d gpus=%s image=%s up=%s channel=%s scratch=%s owner=%s tpm=%s e2e=%s state=%s health=%s cpu=%s mem=%s disk=%s inspect=%s%s\n", v.Name, v.CID, v.PID, strings.Join(v.GPUs, ","), app.Dash(v.Image), up(v), app.Dash(v.Channel), app.Dash(v.Scratch), app.Dash(strings.ReplaceAll(v.Owner, " ", "_")), app.Dash(v.TPM), app.E2E(v), app.State(v), app.Health(v), cpuUse(v), memUse(v), app.DiskUse(v), app.Dash(v.Inspect), execField+blocked)
 		}
 		return
 	}

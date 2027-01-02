@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,7 +19,14 @@ func controlScope(uid int, all bool) int {
 	return uid
 }
 func controlShape(req helperipc.Request) bool {
-	return reflect.DeepEqual(req, helperipc.Request{Op: req.Op, All: req.All, ControlAction: req.ControlAction})
+	want := helperipc.Request{Op: req.Op, All: req.All, ControlAction: req.ControlAction}
+	if req.Op == helperipc.OpControl && !req.All && (req.ControlAction == helperipc.ControlNetworkBlock || req.ControlAction == helperipc.ControlNetworkRestore) {
+		want.Name = req.Name
+		if req.Name != "" {
+			want.ExpectedInstance = req.ExpectedInstance
+		}
+	}
+	return reflect.DeepEqual(req, want)
 }
 func (d *Daemon) controlList() ([]helperipc.VMInfo, error) {
 	r, err := d.Helper.Do(helperipc.Request{Op: helperipc.OpList})
@@ -56,6 +64,9 @@ func (d *Daemon) controlStatus(uid int, all bool) helperipc.Response {
 		}
 		t, managed := s.Targets[v.Instance]
 		cv := helperipc.ControlVM{Name: v.Name, State: v.State, GPU: len(v.GPUs) > 0, Managed: managed, Resumes: managed && t.Resume, Problem: t.Problem}
+		if b, blocked := s.Blocks[v.Instance]; blocked {
+			cv.NetworkBlocked, cv.NetworkByRoot = true, b.Root
+		}
 		if v.Instance == "" {
 			cv.Problem = "The installed scuro-helper is too old for the network block and VM pause. Update Scuro"
 		}
@@ -91,6 +102,9 @@ func (d *Daemon) controlRequest(uid int, req helperipc.Request) helperipc.Respon
 	defer d.controlMu.Unlock()
 	if err := d.Controls.changeable(); err != nil {
 		return fail(err)
+	}
+	if req.Name != "" {
+		return d.controlOneNetwork(uid, req)
 	}
 	k := controlScope(uid, req.All)
 	s, _ := d.Controls.snapshot()
@@ -175,6 +189,92 @@ func (d *Daemon) controlRequest(uid int, req helperipc.Request) helperipc.Respon
 	}
 	d.Log.Info("network block or VM pause changed", "action", req.ControlAction, "all", req.All, "by_uid", uid)
 	return d.controlStatus(uid, req.All)
+}
+
+// controlOneNetwork blocks or restores the network of one running VM. The block
+// belongs to the boot that runs now and ends with it. Call with d.controlMu held.
+func (d *Daemon) controlOneNetwork(uid int, req helperipc.Request) helperipc.Response {
+	fail := func(err error) helperipc.Response { return helperipc.Response{Error: err.Error()} }
+	live, err := d.controlList()
+	if err != nil {
+		return fail(fmt.Errorf("the running VMs cannot be read. Nothing was changed: %w", err))
+	}
+	i := slices.IndexFunc(live, func(v helperipc.VMInfo) bool { return v.Name == req.Name })
+	if i < 0 {
+		return fail(fmt.Errorf("%s is not running. A network block is only for a running VM and ends when the VM stops", req.Name))
+	}
+	v := live[i]
+	s, _ := d.Controls.snapshot()
+	owner, known := d.controlOwner(v, s)
+	switch {
+	case uid != 0 && (!known || owner != uid):
+		return fail(fmt.Errorf("%s belongs to another user. Nothing was changed", req.Name))
+	case v.Instance == "":
+		return fail(errors.New("the helper is too old for the network block of one VM. Nothing was changed"))
+	case req.ExpectedInstance != "" && req.ExpectedInstance != v.Instance:
+		return fail(fmt.Errorf("%s restarted or was replaced since instance %s. Nothing was changed", req.Name, req.ExpectedInstance))
+	}
+	s.pruneBlocks(live)
+	block := req.ControlAction == helperipc.ControlNetworkBlock
+	old := s.Blocks[v.Instance]
+	if block {
+		s.Blocks[v.Instance] = controlBlock{Name: v.Name, Instance: v.Instance, Root: old.Root || uid == 0}
+	} else {
+		if old.Root && uid != 0 {
+			return d.oneControlStatus(owner, v.Name, fmt.Errorf("root blocked the network of %s. Only root can restore it", v.Name))
+		}
+		delete(s.Blocks, v.Instance)
+	}
+	err = d.Controls.save(s, block)
+	if d.CutTraffic != nil {
+		d.CutTraffic()
+	}
+	if err == nil && block {
+		err = d.endGuestReboot(v)
+	}
+	if err == nil {
+		d.Log.Info("network control of a VM changed", "action", req.ControlAction, "name", v.Name, "instance", v.Instance, "by_uid", uid)
+	}
+	return d.oneControlStatus(owner, v.Name, err)
+}
+
+// endGuestReboot cancels a reboot that the guest asked for before the block:
+// the next boot would not be blocked. The guest then only powers off.
+func (d *Daemon) endGuestReboot(v helperipc.VMInfo) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.guestReboots[v.Name].instance == v.Instance {
+		delete(d.guestReboots, v.Name)
+	}
+	now, up, err := d.helperVM(v.Name)
+	if err != nil {
+		return fmt.Errorf("the network of %s is blocked, but the VM cannot be checked: %w", v.Name, err)
+	}
+	if !up || now.Instance != v.Instance {
+		return fmt.Errorf("%s stopped or restarted before the block. The network of a new start is not blocked", v.Name)
+	}
+	return nil
+}
+
+// oneControlStatus is controlStatus of the owner of a VM, with this VM alone.
+func (d *Daemon) oneControlStatus(owner int, name string, problem error) helperipc.Response {
+	r := d.controlStatus(owner, false)
+	r.Control.VM = slices.DeleteFunc(r.Control.VM, func(v helperipc.ControlVM) bool { return v.Name != name })
+	if problem != nil {
+		r.Error = problem.Error()
+	}
+	return r
+}
+
+// pruneBlocks forgets the blocks of boots that ended.
+func (s controlState) pruneBlocks(live []helperipc.VMInfo) (changed bool) {
+	for id := range s.Blocks {
+		if !slices.ContainsFunc(live, func(v helperipc.VMInfo) bool { return v.Instance == id }) {
+			delete(s.Blocks, id)
+			changed = true
+		}
+	}
+	return changed
 }
 
 // controlVMAction acts on exact instances with bounded concurrency. Intent and
@@ -265,6 +365,16 @@ func (d *Daemon) controlVMAction(s *controlState, scope int, pause bool) error {
 // workloads can start. An interrupted release never resumes anything by itself.
 func (d *Daemon) ReconcileControls() {
 	s, _ := d.Controls.snapshot()
+	if len(s.Blocks) > 0 && d.Controls.changeable() == nil {
+		// A block whose boot cannot be checked stays.
+		if live, err := d.controlList(); err != nil {
+			d.Log.Warn("could not check the network blocks of single VMs. They stay active", "err", err)
+		} else if s.pruneBlocks(live) {
+			if err := d.Controls.save(s, false); err != nil {
+				d.Log.Error("could not save the network blocks of single VMs", "err", err)
+			}
+		}
+	}
 	for uid, h := range s.Holds {
 		if !h.VMs || h.Releasing {
 			continue

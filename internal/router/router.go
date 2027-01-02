@@ -102,7 +102,10 @@ type Resolver interface {
 
 // Router handles connect streams.
 type Router struct {
-	TrafficBlocked func(owner int) bool // workload-only gate; management stays available
+	TrafficBlocked func(owner int) bool // also refuses commands and logins from this host
+	// VMBlocked says that the network of one boot of a VM is blocked. Commands
+	// and logins from this host go on.
+	VMBlocked func(instance string) bool
 	// GuestRestart starts vm again once it has powered off (a reboot asked
 	// for inside the machine). nil: such requests are refused.
 	GuestRestart func(vm *VM) error
@@ -337,7 +340,7 @@ func (r *Router) guard(c net.Conn, vm, what string, f func()) {
 
 // acceptContext authenticates a secure VM stream before handling it.
 func (r *Router) acceptContext(ctx context.Context, c net.Conn, vm *VM, finishAuth func()) {
-	ctx, done, _ := r.dataContext(ctx, c, vm, nil, true)
+	ctx, done, _ := r.dataContext(ctx, c, vm, nil, bootstrapOperation)
 	defer done()
 	if !vm.Secure {
 		finishAuth()
@@ -517,11 +520,11 @@ func (r *Router) handleContext(parent context.Context, c net.Conn, vm *VM) {
 		return
 	}
 
-	if r.TrafficBlocked != nil && r.TrafficBlocked(vm.Owner) {
+	if r.blocked(vm, workloadOperation) {
 		r.reply(c, vm, req, proto.CodeDenied, NetworkingBlocked)
 		return
 	}
-	parent, done, allowed := r.dataContext(parent, c, vm, nil, false)
+	parent, done, allowed := r.dataContext(parent, c, vm, nil, workloadOperation)
 	defer done()
 	if !allowed {
 		return
@@ -714,13 +717,18 @@ func (r *Router) connect(ctx context.Context, vm *VM, req proto.ConnectRequest) 
 
 // ServeHostInstance forwards a connection to the specified VM instance if its
 // policy permits host access. It reports the outcome before sending stream data.
-func (r *Router) ServeHostInstance(c net.Conn, name, expected string, port int, probe bool, reply func(code string) error) {
+// login marks an SSH login by scuro ssh, which the block of one VM leaves open.
+func (r *Router) ServeHostInstance(c net.Conn, name, expected string, port int, probe, login bool, reply func(code string) error) {
+	kind := workloadOperation
+	if login {
+		kind = managementOperation
+	}
 	target, ok := r.VMs.ByName(name)
-	if !ok || (expected != "" && expected != target.Instance) || (r.TrafficBlocked != nil && r.TrafficBlocked(target.Owner)) {
+	if !ok || (expected != "" && expected != target.Instance) || r.blocked(target, kind) {
 		reply(proto.CodeDenied)
 		return
 	}
-	parent, done, allowed := r.dataContext(context.Background(), c, nil, target, false)
+	parent, done, allowed := r.dataContext(context.Background(), c, nil, target, kind)
 	defer done()
 	if !allowed {
 		reply(proto.CodeDenied)
@@ -926,7 +934,7 @@ func (r *Router) ServePeerStream(c net.Conn, peerName, fromVM, name string, port
 	// One answer for a missing VM and a refused route, so a peer cannot probe
 	// which workloads are running.
 	if !ok || port < 1 || port > 65535 || !allowRemoteIn(target.Pol(), peerName, fromVM, port) ||
-		(r.TrafficBlocked != nil && r.TrafficBlocked(target.Owner)) {
+		r.blocked(target, workloadOperation) {
 		r.auditRefusedRemote(peerName, fromVM, name, port, "not allowed by policy")
 		deny()
 		return
@@ -967,7 +975,7 @@ func (r *Router) ServePeerStream(c net.Conn, peerName, fromVM, name string, port
 			return
 		}
 	}
-	parent, done, allowed := r.dataContext(context.Background(), c, nil, target, false)
+	parent, done, allowed := r.dataContext(context.Background(), c, nil, target, workloadOperation)
 	defer done()
 	if !allowed {
 		return

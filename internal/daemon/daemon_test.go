@@ -165,7 +165,7 @@ func TestForwardGoesToRouterNotHelper(t *testing.T) {
 	d, h := newD()
 	var gotName string
 	var gotPort int
-	d.Forward = func(c net.Conn, name, expected string, port int, probe bool, reply func(string) error) {
+	d.Forward = func(c net.Conn, name, expected string, port int, probe, login bool, reply func(string) error) {
 		gotName, gotPort = name, port
 		reply(proto.CodeDenied)
 	}
@@ -201,7 +201,9 @@ func TestForwardRefusedForOtherUIDs(t *testing.T) {
 	}
 	d, _ := newD()
 	called := false
-	d.Forward = func(c net.Conn, name, expected string, port int, probe bool, reply func(string) error) { called = true }
+	d.Forward = func(c net.Conn, name, expected string, port int, probe, login bool, reply func(string) error) {
+		called = true
+	}
 	d.Users = &Users{Self: -1, Fixed: map[int]bool{os.Getuid() + 1: true}}
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	go d.ServeCLI(sock)

@@ -295,6 +295,9 @@ func SecurityChecks(v helperipc.VMInfo) []psCheck {
 	// Put image opt-outs first so the visible detail still names them on
 	// narrow terminals.
 	var out []psCheck
+	if len(v.NetworkBlocks) > 0 {
+		out = append(out, psCheck{"Network", "Blocked", term.AnsiYellow})
+	}
 	if slices.Contains(v.ChecksOff, helperipc.CheckDiskHash) {
 		out = append(out, psCheck{"Disk Hash", "Off", term.AnsiYellow})
 	}

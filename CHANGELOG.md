@@ -2,6 +2,22 @@
 
 ## v0.1.0-alpha.5 (in development)
 
+- `scuro control network block NAME` blocks the network of a single running VM. Previously, a block
+  always applied to all VMs of the user, and it also stopped the access from the host. With the new
+  command, the VM loses its connections to the Internet, to services on the host, to other VMs and
+  to paired hosts, and its port forwards stop. `scuro ssh`, `scuro exec` and `scuro cp` still work,
+  so a suspicious VM can be examined while it cannot send data anywhere. The block ends with
+  `scuro control network restore NAME` or when the VM stops. In the dashboard, the key is `N`.
+  [Network block for one VM](docs/running-vms.md#network-block-for-one-vm) describes the details.
+
+- `scuro ssh` and `scuro cp` now always open their own SSH connection. Previously, they could reuse
+  an open connection if `ControlMaster` was set in the SSH configuration of the user. A network
+  block for the VM then also ended `scuro ssh`, because both used the same connection. Plain
+  `ssh NAME.scuro` still uses `ControlMaster`.
+
+- The guide and the dashboard now state that a network block for all VMs also stops `scuro ssh`,
+  `scuro exec` and port forwards. This behavior is not new, but it was not documented.
+
 - The Base and Workbench images can now be built on every host and from any directory. Previously,
   only the packages installed the recipes for these images. After an installation from source or
   from the archive, `scuro build -list` and the Build Image page of Scuro Desktop did not list them

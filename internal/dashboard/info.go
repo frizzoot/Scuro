@@ -342,6 +342,9 @@ func (m *dashModel) overviewLines(w, room int) []string {
 		if v.Inspect != "" {
 			in = v.Inspect
 		}
+		if len(v.NetworkBlocks) > 0 {
+			se.kv("Network", "Blocked", term.AnsiYellow, seg{app.NetworkBlockText(v.NetworkBlocks), term.AnsiDim})
+		}
 		se.kv("Inspect", in, sty(v.Inspect != helperipc.InspectOff))
 	}
 	if d != nil {
