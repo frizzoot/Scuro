@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -78,7 +79,7 @@ type Daemon struct {
 	controlMu        sync.Mutex // serializes control transitions
 
 	// Forward joins c to a port in a VM. router.ServeHost, in production.
-	Forward func(c net.Conn, name, expected string, port int, probe bool, reply func(code string) error)
+	Forward func(c net.Conn, name, expected string, port int, probe, login bool, reply func(code string) error)
 	// Exec joins c to the guest agent of a VM to run a command or copy files.
 	// router.ServeHostExec, in production.
 	Exec func(c net.Conn, name, expected string, req proto.ExecRequest, reply func(code, msg string) error)
@@ -209,7 +210,7 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 	if req.BackupRecipient != "" || len(req.BackupIdentity) > 0 {
 		return helperipc.Response{Error: "vault backup operations require a streaming connection"}
 	}
-	if (req.ExpectedInstance != "" && req.Op != helperipc.OpStop && req.Op != helperipc.OpRestart && req.Op != helperipc.OpPause && req.Op != helperipc.OpResume && req.Op != helperipc.OpRemove && req.Op != helperipc.OpSSHLogin && req.Op != helperipc.OpNetActivity && req.Op != helperipc.OpAllowRead && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan) ||
+	if (req.ExpectedInstance != "" && req.Op != helperipc.OpStop && req.Op != helperipc.OpRestart && req.Op != helperipc.OpPause && req.Op != helperipc.OpResume && req.Op != helperipc.OpRemove && req.Op != helperipc.OpSSHLogin && req.Op != helperipc.OpNetActivity && req.Op != helperipc.OpAllowRead && req.Op != helperipc.OpStartSaved && req.Op != helperipc.OpStartPlan && req.Op != helperipc.OpControl) ||
 		(req.Op != helperipc.OpStart && req.Op != helperipc.OpStartPlan && (req.ReuseVault || req.ReuseDisk)) || req.Reattach != "" || req.RequireNewVault || req.RecordedOwner || req.Peer != "" ||
 		(req.Op != helperipc.OpVaultRemove && req.ExpectedVaultID != "") ||
 		(req.Op != helperipc.OpDiskRemove && req.ExpectedDiskID != "") ||
@@ -642,6 +643,11 @@ func (d *Daemon) DoAs(uid int, req helperipc.Request) helperipc.Response {
 			// Agent identities and the ports that a policy opens to this host
 			// are restricted to the VM's owner (or root), as for a stopped VM.
 			// The health counters stay visible to everyone.
+			for i := range resp.VMs {
+				if v := &resp.VMs[i]; v.OwnerUID != nil && (uid == 0 || *v.OwnerUID == uid) {
+					v.NetworkBlocks = d.Controls.networkBlocks(*v.OwnerUID, v.Instance)
+				}
+			}
 			if uid != 0 && !d.NoOwners {
 				for i := range resp.VMs {
 					v := &resp.VMs[i]
@@ -840,7 +846,7 @@ func (d *Daemon) handle(c *net.UnixConn, uid int, stream func() (func(), bool)) 
 	}
 	var serve func(net.Conn, int, helperipc.Request)
 	switch req.Op {
-	case helperipc.OpForward, helperipc.OpForwardCheck, helperipc.OpForwardBound:
+	case helperipc.OpForward, helperipc.OpForwardCheck, helperipc.OpForwardBound, helperipc.OpForwardLogin:
 		serve = d.forward
 	case helperipc.OpExec:
 		serve = d.exec
@@ -913,10 +919,11 @@ func (d *Daemon) forward(c net.Conn, uid int, req helperipc.Request) {
 		reply(proto.CodeConnectFailed)
 		return
 	}
-	bound := req.Op == helperipc.OpForwardBound
-	if bound != (req.ExpectedInstance != "") {
+	login := req.Op == helperipc.OpForwardLogin
+	bound := login || req.Op == helperipc.OpForwardBound
+	if bound != (req.ExpectedInstance != "") || login && !slices.Contains(policy.LoginPorts, req.Port) {
 		// A plain forward never carries a boot it would ignore, and a bound
-		// one always names its boot.
+		// one always names its boot. A login is only for a port of SSH.
 		respond(proto.CodeBadRequest, "forward to "+req.Name+": "+proto.CodeBadRequest)
 		return
 	}
@@ -929,12 +936,28 @@ func (d *Daemon) forward(c net.Conn, uid int, req helperipc.Request) {
 		reply(proto.CodeDenied)
 		return
 	}
+	if why := d.forwardBlocked(req.Name, instance, login); why != "" {
+		respond(proto.CodeDenied, why)
+		return
+	}
 	if instance != "" {
 		// The router opens the stream to this boot only, and a guest that
 		// does not answer must not hold up everyone's starts and stops.
 		unlock()
 	}
-	d.Forward(c, req.Name, instance, req.Port, probe, reply)
+	d.Forward(c, req.Name, instance, req.Port, probe, login, reply)
+}
+
+// forwardBlocked says which control refuses a stream from this host to a VM now,
+// or "". login is true for a login, a command or a copy. The router checks the same again for every stream.
+func (d *Daemon) forwardBlocked(name, instance string, login bool) string {
+	if v, ok := d.VMs.ByName(name); ok && d.Controls.TrafficBlocked(v.Owner) {
+		return "networking is blocked for all VMs of " + ownerName(v.Owner) + ". See scuro control status"
+	}
+	if !login && d.Controls.VMBlocked(instance) {
+		return "the network of " + name + " is blocked. Restore it with scuro control network restore " + name
+	}
+	return ""
 }
 
 // exec turns this connection into a session with the guest agent of a VM:
@@ -986,6 +1009,10 @@ func (d *Daemon) exec(c net.Conn, uid int, req helperipc.Request) {
 		return
 	case req.ExpectedInstance != "" && req.ExpectedInstance != instance:
 		reply(proto.CodeInstanceChanged, "another boot of the VM replaced the one requested")
+		return
+	}
+	if why := d.forwardBlocked(req.Name, instance, true); why != "" {
+		reply(proto.CodeDenied, why)
 		return
 	}
 	if instance != "" {

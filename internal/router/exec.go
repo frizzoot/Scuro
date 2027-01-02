@@ -59,7 +59,7 @@ func (r *Router) noExecReply(parent context.Context, target *VM, req proto.ExecR
 // the helper-issued instance, refusing a reused name before opening the stream.
 func (r *Router) ServeHostExec(c net.Conn, name, expected string, req proto.ExecRequest, reply func(code, msg string) error) {
 	target, ok := r.VMs.ByName(name)
-	if !ok || (expected != "" && target.Instance != expected) || (r.TrafficBlocked != nil && r.TrafficBlocked(target.Owner)) {
+	if !ok || (expected != "" && target.Instance != expected) || r.blocked(target, managementOperation) {
 		reply(proto.CodeDenied, "")
 		return
 	}
@@ -80,7 +80,7 @@ func (r *Router) ServeHostExec(c net.Conn, name, expected string, req proto.Exec
 		reply(code, err.Error())
 		return
 	}
-	parent, done, allowed := r.dataContext(context.Background(), c, nil, target, false)
+	parent, done, allowed := r.dataContext(context.Background(), c, nil, target, managementOperation)
 	defer done()
 	if !allowed || !r.bindDataTarget(parent, target) {
 		reply(proto.CodeDenied, "a network block is active for this VM")

@@ -15,7 +15,7 @@ import (
 func forwardReply(t *testing.T, d *Daemon, req helperipc.Request) (helperipc.Response, string) {
 	t.Helper()
 	reached := ""
-	d.Forward = func(c net.Conn, name, instance string, port int, probe bool, reply func(string) error) {
+	d.Forward = func(c net.Conn, name, instance string, port int, probe, login bool, reply func(string) error) {
 		reached = instance
 		reply(proto.CodeOK)
 	}

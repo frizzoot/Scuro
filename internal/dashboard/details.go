@@ -616,6 +616,7 @@ const (
 	evFailed     = "Failed"             // checked, and wrong
 	evUnavail    = "Unavailable"        // wanted, but not there
 	evDisabled   = "Disabled by policy" // the policy turns it off
+	evBlocked    = "Blocked by control" // scuro control stops it for now
 	evNA         = "Not applicable"
 	evStopped    = "Not running"
 )
@@ -626,7 +627,7 @@ func evStyle(s string) string {
 		return term.AnsiGreen
 	case evFailed:
 		return term.AnsiRed
-	case evPending, evUnavail, evDisabled:
+	case evPending, evUnavail, evDisabled, evBlocked:
 		return term.AnsiYellow
 	case evNA, evStopped:
 		return term.AnsiDim
@@ -742,6 +743,9 @@ func (m *dashModel) securityChecks(v helperipc.VMInfo, d *helperipc.VMDetail) []
 		c.state, c.source = evUnavail, "No guest report"
 	}
 	out = append(out, c)
+	if len(v.NetworkBlocks) > 0 {
+		out = append(out, secCheck{name: "Network", state: evBlocked, now: "Blocked", policy: "-", source: app.NetworkBlockText(v.NetworkBlocks)})
+	}
 	if slices.Contains(v.ChecksOff, helperipc.CheckDiskHash) {
 		out = append(out, secCheck{name: "Disk Hash", state: evDisabled, now: "Off", policy: "Off", source: "Policy"})
 	}

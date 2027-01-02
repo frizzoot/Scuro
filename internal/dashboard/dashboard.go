@@ -961,7 +961,9 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 		m.nvStartPlanResult(r)
 		return nil
 	case helperipc.OpControlStatus, helperipc.OpControl:
-		return m.controlResult(r)
+		if r.act.Req.Name == "" {
+			return m.controlResult(r)
+		}
 	case opRemovalReview:
 		m.removalQuestion(r)
 		return nil
@@ -1261,11 +1263,13 @@ func (m *dashModel) applyResult(r dashResult) *app.DashAction {
 	case r.err != nil:
 		m.say("Cannot reach the daemon: "+term.Clean(r.err.Error()), true)
 	case r.act.Req.Op == helperipc.OpForwardCheck && r.resp.ForwardCode != proto.CodeOK:
-		hint := app.ForwardCheckHint(r.resp.ForwardCode)
-		if hint == "" {
+		hint := app.ForwardCheckHint(r.resp.ForwardCode, r.resp.Error)
+		if hint == "" && r.resp.ForwardCode != proto.CodeDenied {
 			hint = "Service check was not confirmed"
 		}
 		m.say(term.Clean(strings.TrimSpace(hint+" "+r.resp.Error)), true)
+	case r.act.Req.Op == helperipc.OpControl && helperipc.IsOldDaemon(r.act.Req.Op, r.resp.Error):
+		m.say("The running Scuro service is older than this dashboard and cannot block the network of one VM", true)
 	case r.resp.Error != "":
 		m.say(term.Clean(r.resp.Error), true)
 	default:

@@ -371,7 +371,7 @@ func TestHostForwardCheckUsesPolicyAndGuestOutcome(t *testing.T) {
 		}
 		a, b := net.Pipe()
 		var got string
-		h.r.ServeHostInstance(a, "srv", "", tt.port, true, func(code string) error {
+		h.r.ServeHostInstance(a, "srv", "", tt.port, true, false, func(code string) error {
 			got = code
 			return nil
 		})

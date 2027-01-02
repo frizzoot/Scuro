@@ -126,6 +126,21 @@ func ChangeControl(action string, all bool) Change {
 		Busy: "changing the network block or VM pause"}
 }
 
+// ChangeVMNetwork blocks or restores the network of one running VM: the boot v
+// shows, and no later one.
+func ChangeVMNetwork(v helperipc.VMInfo, block bool) Change {
+	n := term.Clean(v.Name)
+	c := Change{Req: helperipc.Request{Op: helperipc.OpControl, ControlAction: helperipc.ControlNetworkRestore, Name: v.Name, ExpectedInstance: v.Instance},
+		Question: fmt.Sprintf("Restore the network of %s? Its policy still applies. Other blocks and pauses stay active.", n),
+		Busy:     "restoring the network of " + n, Done: "Restored the network of " + n}
+	if block {
+		c.Req.ControlAction = helperipc.ControlNetworkBlock
+		c.Question = fmt.Sprintf("Block the network of %s until it is restored or the VM stops? Open connections close, also forwards. scuro ssh, exec and cp keep working.", n)
+		c.Busy, c.Done = "blocking the network of "+n, "Blocked the network of "+n
+	}
+	return c
+}
+
 // A daemon call the model wants made. The loop runs it off to the side and
 // sends the answer back as a dashResult.
 type DashAction struct {

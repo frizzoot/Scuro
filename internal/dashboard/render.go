@@ -496,6 +496,9 @@ func (m *dashModel) detailLines(w int) []string {
 		{"TPM", app.Shown(app.Dash(v.TPM)), good(v.TPM == helperipc.TPMMeasured)},
 		{"E2E", app.Shown(app.E2E(v)), good(v.EndToEnd == helperipc.EndToEndOn)},
 	}
+	if len(v.NetworkBlocks) > 0 {
+		checks = append(checks, pair{"Network", "Blocked", term.AnsiYellow})
+	}
 	if v.Inspect != "" {
 		checks = append(checks, pair{"Inspect", v.Inspect, good(v.Inspect != helperipc.InspectOff)})
 	}

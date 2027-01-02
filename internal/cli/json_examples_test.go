@@ -119,7 +119,7 @@ func (x *examples) vms() []helperipc.VMInfo {
 	}, {
 		Name: "model", Label: "Model", Definition: idOf("MODEL"), Instance: idOf("MODELRUN"),
 		OwnerUID: &uid, Owner: "user", CID: 1003, PID: 4444, Image: "cuda", Release: 2, Started: exampleTime - 30,
-		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, ExecState: "pending", Recovery: "The network was reconnected after a restart of the daemon",
+		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, NetworkBlocks: []string{helperipc.NetworkBlockUser, helperipc.NetworkBlockVM}, ExecState: "pending", Recovery: "The network was reconnected after a restart of the daemon",
 		State: helperipc.StateRunning, Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting,
 		Spec: &helperipc.VMSpec{VCPUs: 4, MemoryMiB: 8192, Egress: 1, FullInternet: true},
 	}}
@@ -827,6 +827,16 @@ func (x *examples) changes(t *testing.T) {
 	x.run(t, "control-vms-resume-partial", 1, "control", "vms", "resume", "-y", "-json")
 	controls(host, "")
 	x.run(t, "control-status-host", 0, "control", "status", "-all", "-json")
+	// The network of one VM, and a user who tries to end the block of root.
+	one := func(name, problem string, status int, args ...string) {
+		c := &helperipc.ControlStatus{Durable: true, VM: []helperipc.ControlVM{{Name: "web", State: helperipc.StateRunning,
+			NetworkBlocked: name != "control-network-restore-vm", NetworkByRoot: problem != ""}}}
+		x.answers(t, map[string]helperipc.Response{helperipc.OpControl: {Control: c, Error: problem}})
+		x.run(t, name, status, append([]string{"control", "network"}, args...)...)
+	}
+	one("control-network-block-vm", "", 0, "block", "-y", "-json", "-instance", webInstance, "@web")
+	one("control-network-restore-vm", "", 0, "restore", "-y", "-json", "-instance", webInstance, "@web")
+	one("control-network-restore-vm-refused", "root blocked the network of web. Only root can restore it", 1, "restore", "-y", "-json", "-instance", webInstance, "@web")
 	x.answers(t, replies)
 
 	x.compare(t, "cp", 0, []string{"cp", "-json", "-stdin-cancel", "-transport", "agent", "-instance", webInstance, "notes.txt", "@web:/tmp/"},

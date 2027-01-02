@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"scuro/internal/app"
 	"scuro/internal/daemon"
 	"scuro/internal/helperipc"
 	"scuro/internal/proto"
@@ -60,12 +63,38 @@ func TestSSHRefusesAnotherBoot(t *testing.T) {
 	}
 }
 
+// A service from before the block of one VM does not know a login. Then it is a
+// forward to the same boot.
+func TestLoginFallsBackToABoundForward(t *testing.T) {
+	var ops []string
+	vaultCLIBackend(t, func(c net.Conn, req helperipc.Request) {
+		ops = append(ops, req.Op)
+		var resp helperipc.Response
+		if req.Op != helperipc.OpForwardBound || req.ExpectedInstance != "ABC" {
+			resp.Error = fmt.Sprintf("daemon: unknown op %q", req.Op)
+			if len(ops) > 2 {
+				resp.Error = "forward to box: " + proto.CodeDenied
+			}
+		}
+		proto.WriteMax(c, daemon.TypeResponse, resp, helperipc.MaxFrame)
+	})
+	c, err := dialForwardTo(app.DaemonSocket, "box", "ABC", 22, true)
+	if err != nil || !slices.Equal(ops, []string{helperipc.OpForwardLogin, helperipc.OpForwardBound}) {
+		t.Fatalf("%v %v", ops, err)
+	}
+	c.Close()
+	// Any other refusal stands.
+	if _, err := dialForwardTo(app.DaemonSocket, "box", "ABC", 22, true); err == nil || len(ops) != 3 {
+		t.Errorf("%v %v", ops, err)
+	}
+}
+
 // Every readiness probe goes to the selected boot. When the daemon says the
 // boot changed, the wait ends at once with the reason.
 func TestSSHWaitStopsWhenTheBootChanges(t *testing.T) {
 	probes := 0
 	vaultCLIBackend(t, func(c net.Conn, req helperipc.Request) {
-		if req.Op != helperipc.OpForwardBound || req.ExpectedInstance != "OLD" {
+		if req.Op != helperipc.OpForwardLogin || req.ExpectedInstance != "OLD" {
 			t.Errorf("unbound probe: %+v", req)
 		}
 		probes++

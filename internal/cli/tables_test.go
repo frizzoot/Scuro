@@ -168,9 +168,13 @@ func TestInspectColumn(t *testing.T) {
 		t.Errorf("inspect off: %q", got)
 	}
 	var b bytes.Buffer
+	on.NetworkBlocks = []string{helperipc.NetworkBlockVM}
+	if got := app.SecurityCell(on); got != "Network:Blocked" {
+		t.Errorf("blocked network: %q", got)
+	}
 	writeVMs(&b, []helperipc.VMInfo{on, good}, false, time.Unix(1000, 0))
 	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
-	if !strings.HasSuffix(lines[0], "inspect=read-only+swap") || !strings.HasSuffix(lines[1], "inspect=-") {
+	if !strings.HasSuffix(lines[0], "inspect=read-only+swap network=blocked") || !strings.HasSuffix(lines[1], "inspect=-") {
 		t.Errorf("piped lines: %q", lines)
 	}
 }

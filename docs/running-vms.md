@@ -624,6 +624,7 @@ VM (copy through this machine to move data between two VMs).
 
 If you suspect that a program in one of your VMs is doing something harmful, one command blocks the network of all
 your VMs or pauses them. The VMs are not stopped, so they can still be examined, and nothing in their memory is lost.
+[Network block for one VM](#network-block-for-one-vm) describes the same block for a single VM.
 In the terminal dashboard, press `!` to open **Host › Controls**. From the CLI, use `scuro control`:
 
 ```sh
@@ -641,9 +642,9 @@ sudo scuro control vms pause -all  # the VMs of all users (root only)
 Each command asks for confirmation, which `-y` skips in a script. The commands apply only to your own VMs. With
 `-all`, root can block or pause the VMs of all users, and only root can end this block or pause.
 
-**Network block.** The block stops all connections of the VMs to the Internet, to services on the host and to other VMs, and
-the port forwards from the host. The VMs can still be inspected and stopped. The block does not affect data that a VM
-has already sent.
+**Network block.** The block stops all connections of the VMs to the Internet, to services on the host and to other VMs.
+It also stops all access from the host to the VMs: port forwards, `scuro ssh`, `scuro exec` and `scuro cp`. The VMs
+can still be inspected and stopped. The block does not affect data that a VM has already sent.
 
 **Pause.** While the pause is active, your VMs cannot be started, resumed or restarted, but `scuro stop -force NAME`
 can still power them off. A paused VM keeps using its memory, and the GPU can finish work that it has already received.
@@ -655,6 +656,39 @@ Both settings remain active after a restart of the daemon, because Scuro saves t
 `/var/lib/scuro-daemon/control/state.json`. If this file is damaged, Scuro cannot determine which VMs were blocked. It
 then blocks the network of all VMs and does not start any VM until the file is repaired or restored from a backup. Do
 not delete the file, because this would end every block and pause.
+
+### Network block for one VM
+
+To examine a VM while it has no network, block the network of this VM only:
+
+```sh
+scuro control network block NAME
+scuro ssh NAME                       # still works, also scuro exec and scuro cp
+scuro control network restore NAME
+```
+
+In the terminal dashboard, select the VM and press `N`.
+
+| Traffic | During the block |
+|---|---|
+| Internet, host services, other VMs and paired hosts, in both directions | Refused. Pending and open connections close |
+| `scuro forward`, and plain `ssh NAME.scuro`, editors and other programs that use it | Refused, because a tunnel can carry any traffic |
+| `scuro ssh`, `scuro exec` and `scuro cp` | They work as the policy allows |
+| Inspect, pause and stop the VM | They work |
+
+- The block lasts until you restore the network or the VM stops. It survives a restart of the
+  daemon. A new start of the VM, also by `scuro restart`, is not blocked.
+- A program in the VM cannot end the block. If the guest reboots during the block, the VM stops and does not start
+  again.
+- The block does not end a plain `scuro ssh` login on the SSH port 22 or 2222. It ends the session if your SSH
+  configuration adds a tunnel, forwards your keys or a display, or allows the command line `~C`, because such a session
+  can carry other traffic. OpenSSH before 9.2 always allows `~C`. A new `scuro ssh` during the block turns these
+  functions off and prints a message about it.
+- A login, a command or a copy can still move data between the VM and this host. The block does not limit programs on
+  this host that send this data to another place.
+- `scuro ps` shows `Network Blocked`. `scuro control status` shows each VM that is blocked alone.
+- When root blocks the network of a VM, only root can restore it. If all your VMs or the whole host are also blocked, the
+  VM stays blocked until that block ends too.
 
 ## If the daemon restarts
 

@@ -10,11 +10,13 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"scuro/internal/helperipc"
+	"scuro/internal/policy"
 	"scuro/internal/term"
 )
 
@@ -137,8 +139,9 @@ func parseCp(args []string, stderr io.Writer) (cpArgs, string, error) {
 }
 
 // cpArgv builds the scp command line. The proxy asks for the VM's name again
-// through %h, so the port is found when the connection is made.
-func cpArgv(self string, a cpArgs, known string) []string {
+// through %h, so the port is found when the connection is made. With login, the
+// ProxyCommand of a login, scp opens no tunnel and shares no connection.
+func cpArgv(self string, a cpArgs, known, login string) []string {
 	proxy := shellQuote(self) + " ssh -stdio "
 	if a.port != 0 {
 		proxy += "-port " + strconv.Itoa(a.port) + " "
@@ -150,7 +153,12 @@ func cpArgv(self string, a cpArgs, known string) []string {
 	// options of the user or an old release, lets the VM choose the names of
 	// the files it sends and expands the path in the VM's shell. An scp
 	// without -s refuses the option and copies nothing.
-	argv := append([]string{"scp", "-s"}, sshOpts(proxy+"%h", known)...)
+	argv := []string{"scp", "-s"}
+	if login != "" {
+		argv = append(append(argv, sshOpts(login, known)...), slices.Concat(loginOpts, noTunnelOpts)...)
+	} else {
+		argv = append(argv, sshOpts(proxy+"%h", known)...)
+	}
 	if a.quiet() {
 		argv = append(argv, "-o", "BatchMode=yes")
 	}
@@ -224,7 +232,8 @@ func cpCmd(args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, replacedText(vm), "Select the VM again")
 		return 1
 	}
-	if _, err := sshPortOf(v, a.port); err != nil {
+	port, err := sshPortOf(v, a.port)
+	if err != nil {
 		term.UIErr(stderr, term.ErrText(err))
 		return 1
 	}
@@ -249,7 +258,11 @@ func cpCmd(args []string, stdout, stderr io.Writer) int {
 		term.UIErr(stderr, "scp is not installed", "Install the OpenSSH client package")
 		return 1
 	}
-	argv := cpArgv(self, a, known)
+	login := ""
+	if v.Instance != "" && slices.Contains(policy.LoginPorts, port) {
+		login = loginProxy(self, v.Name, v.Instance, port)
+	}
+	argv := cpArgv(self, a, known, login)
 	if a.quiet() {
 		return copyResult(a, vm, "ssh", quietSCP(ctx, scp, argv, a, vm, stderr), stdout, stderr)
 	}

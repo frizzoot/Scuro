@@ -311,7 +311,7 @@ func TestControlClosesBothSocketsBeforeReturning(t *testing.T) {
 	out, peer := net.Pipe()
 	defer out.Close()
 	defer peer.Close()
-	ctx, done, ok := h.r.dataContext(context.Background(), c, h.vms["agent"], nil, false)
+	ctx, done, ok := h.r.dataContext(context.Background(), c, h.vms["agent"], nil, workloadOperation)
 	defer done()
 	if !ok || !h.r.attachDataConn(ctx, out) {
 		t.Fatal("could not track sockets")

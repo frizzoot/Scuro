@@ -1200,6 +1200,9 @@ func (d *Daemon) queueGuestRestart(name string, owner int, instance string) erro
 	if err := d.executionAllowed(owner); err != nil {
 		return err
 	}
+	if d.Controls.VMBlocked(instance) {
+		return fmt.Errorf("the network of %s is blocked, and a reboot would end the block", name)
+	}
 	reboot := guestReboot{instance: instance}
 	if v.PreviousBoot {
 		text, err := json.Marshal(v.Pol())

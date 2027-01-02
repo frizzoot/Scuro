@@ -15,7 +15,7 @@ func ControlQuestion(action string, s *helperipc.ControlStatus) string {
 	var text string
 	switch action {
 	case helperipc.ControlNetworkBlock:
-		text = "Block the network of " + scope + "? Their open connections close. The VMs can still be inspected and stopped."
+		text = "Block the network of " + scope + "? Their open connections close, also scuro ssh, scuro exec and forwards. The VMs can still be inspected and stopped."
 	case helperipc.ControlNetworkRestore:
 		text = "Restore the network of " + scope + "? The rules of each policy still apply. Other blocks and pauses stay active."
 	case helperipc.ControlVMsPause:
@@ -47,6 +47,16 @@ func ControlDone(action string) string {
 		return "Paused the VMs"
 	}
 	return "Resumed the VMs. Other blocks and pauses stay active"
+}
+
+// NetworkBlockText says which blocks are on the network of a VM.
+func NetworkBlockText(blocks []string) string {
+	words := map[string]string{helperipc.NetworkBlockHost: "Whole host", helperipc.NetworkBlockUser: "All VMs of the owner", helperipc.NetworkBlockVM: "This VM"}
+	var out []string
+	for _, b := range blocks {
+		out = append(out, words[b])
+	}
+	return strings.Join(out, ", ")
 }
 
 // ControlNetworkText and controlVMText are the state values the CLI and the
