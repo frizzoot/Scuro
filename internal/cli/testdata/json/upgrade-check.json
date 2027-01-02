@@ -98,6 +98,7 @@
     "offline": true,
     "outdated": 5,
     "ready": 1,
+    "unknown": 1,
     "up_to_date": false
   }
 }

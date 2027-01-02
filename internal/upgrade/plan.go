@@ -101,6 +101,17 @@ func (p Plan) Outdated() int {
 	return n
 }
 
+// Unknown counts the components that could not be compared.
+func (p Plan) Unknown() int {
+	n := 0
+	for _, i := range p.Items {
+		if i.State == Unknown {
+			n++
+		}
+	}
+	return n
+}
+
 // Ready lists the steps that scuro upgrade does now.
 func (p Plan) Ready() []Item {
 	var out []Item
@@ -225,7 +236,8 @@ type Image struct {
 	Agent                                   string // agent_sha256 of the manifest
 	Package                                 *Build // the image in the Scuro package
 	Spec                                    bool   // the Scuro directory has a spec for it
-	// Rebuild is for an image that only the isolated builder can build again.
+	// Rebuild is for an image from the isolated builder. It counts more than
+	// Spec, which can have other packages.
 	Rebuild *ImageRebuild
 }
 
@@ -580,6 +592,9 @@ func (b *builder) image(im Image) Item {
 		default:
 			i.Action, i.Note = Manual, "The isolated builder can build it again from its saved recipe"
 			i.Command = "scuro upgrade -image " + im.Name
+		}
+		if im.Spec && i.Action == Manual {
+			i.Note += ". To use the build file in the Scuro directory instead, add -image " + im.Name + " -root DIR"
 		}
 	case !b.f.Source:
 		i.Action, i.Note = Manual, "Import an imported image again. To build one, run scuro upgrade in the Scuro directory, or add -root DIR"

@@ -26,7 +26,7 @@ func publishImage(args []string, in io.Reader, out io.Writer) error {
 	vaults := fs.String("vaults", helperipc.DefaultVaultDir, "")
 	from := fs.String("update-from", "", "expected installed manifest")
 	to := fs.String("update-to", "", "expected replacement manifest")
-	signer := fs.String("publisher", "", "expected key ID for both builds")
+	signer := fs.String("publisher", "", "expected key ID for the installed and the new build")
 	replaces := fs.String("replaces", "", "refuse to replace another build than the one with this manifest")
 	createOnly := fs.Bool("create-only", false, "refuse an existing image")
 	deferMinimum := fs.Bool("defer-min-release", false, "raise the minimum release when a VM first starts the image, not now")
@@ -61,7 +61,7 @@ func publishImage(args []string, in io.Reader, out io.Writer) error {
 		},
 		RaiseMinimum: func(r uint64) error { return helper.RaiseMinRelease(*minimum, *name, r, true) },
 	}
-	if *from != "" || *to != "" || *signer != "" {
+	if *from != "" || *to != "" || *signer != "" && *replaces == "" {
 		if *createOnly || *from == "" || *to == "" || *signer == "" {
 			return fmt.Errorf("incomplete update selection")
 		}
@@ -77,8 +77,15 @@ func publishImage(args []string, in io.Reader, out io.Writer) error {
 		if *createOnly || p.BeforeUpdate != nil {
 			return fmt.Errorf("-replaces does not go with another selection")
 		}
-		p.BeforeUpdate = func(string) (io.Closer, error) {
-			return io.NopCloser(nil), helper.CheckReplaced(*images, *vaults, *name, *replaces, true)
+		if *signer == "" {
+			return fmt.Errorf("-replaces needs -publisher")
+		}
+		p.BeforeUpdate = func(stage string) (io.Closer, error) {
+			current, err := helper.LoadTrustedKeys(*keysDir, true)
+			if err != nil {
+				return nil, err
+			}
+			return io.NopCloser(nil), helper.CheckReplaced(*images, stage, *vaults, *name, *replaces, *signer, true, current)
 		}
 	}
 	committed, err := p.Publish(in)

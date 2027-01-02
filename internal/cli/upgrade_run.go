@@ -58,6 +58,9 @@ func (u *upgrader) run() int {
 	u.show()
 	if outdated == 0 {
 		u.upToDate()
+		if u.notCompared() {
+			return 1
+		}
 		return 0
 	}
 	for _, i := range u.plan.Items {
@@ -87,6 +90,7 @@ func (u *upgrader) run() int {
 				return 1
 			}
 		}
+		u.showSubstitute()
 	}
 	if len(steps) == 0 {
 		term.UIWarn(u.out, "%d %s out of date, and nothing can be upgraded now", outdated, term.Plural(outdated, "component is", "components are"))
@@ -313,6 +317,9 @@ func (u *upgrader) onlyFlags() string {
 	}
 	if u.o.packages {
 		out += " -update-packages"
+	}
+	if u.substitute != "" {
+		out += " -root " + argQuote(u.o.root)
 	}
 	return out
 }

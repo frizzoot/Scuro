@@ -134,6 +134,14 @@ func (k *recipeKeeper) stage(dir, compression string) (*recipe.Staged, error) {
 		return nil, err
 	}
 	defer key.Destroy()
+	// The key file can change after the image was signed.
+	sig, err := app.ReadSmallFile(filepath.Join(dir, "manifest.sig"), imagesig.MaxSignatureFile)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := imagesig.Verify([]imagesig.PublicKey{key.Public()}, k.record.Image, data, sig); err != nil {
+		return nil, errors.New("the signing key changed during the build")
+	}
 	r := k.record
 	r.Release, r.Manifest = m.Release, fmt.Sprintf("sha256:%x", sha256.Sum256(data))
 	r.Result.Architecture, r.Result.KernelSHA256, r.Result.AgentSHA256 = m.Architecture, m.KernelSHA256, m.AgentSHA256

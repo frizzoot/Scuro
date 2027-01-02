@@ -48,6 +48,7 @@ type rebuildInput struct {
 type rebuildPlan struct {
 	upgrade.ImageRebuild
 	image       helperipc.ImageInfo // the build that it replaces
+	isolated    bool                // the image is, or can be, from the isolated builder
 	packages    []string            // that the saved recipe of that build asks for
 	resolved    *imagebuild.Resolved
 	kernel      *kernelstore.Info // that the new build gets
@@ -57,7 +58,7 @@ type rebuildPlan struct {
 }
 
 // otherWays is for an image without a recipe that the isolated builder can use.
-const otherWays = "If the image was imported, import it again. If it comes from the Scuro source, run scuro upgrade in the Scuro directory, or add -root DIR"
+const otherWays = "If the image was imported, import it again. If it has a build file in a Scuro directory, add -root DIR"
 
 // plan says how to make im again: with the same packages, or with the package
 // archive of this Scuro if that is newer and newPackages is set.
@@ -76,8 +77,11 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 		path := filepath.Join(h.root, "images", im.Name, "spec.json")
 		spec, err := imagebuild.LoadSpec(path)
 		if err != nil {
+			p.isolated = true // that is not known, so a review is needed
 			return err
 		}
+		// The Debian machine image has an operating system. Only the source builds it.
+		p.isolated = p.isolated || spec.System == nil && spec.NVIDIA == ""
 		if p.origin, err = buildOrigin(h.root, path, nil); err != nil {
 			return err
 		}
@@ -88,6 +92,7 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 	isShipped := slices.Contains(specNames(h.root), im.Name)
 
 	found, err := h.store.Find(im.Name, im.Manifest, h.keys)
+	p.isolated = err != nil || found != nil // also if the recipe cannot be used
 	switch {
 	case err != nil:
 		review("The saved recipe cannot be used: %s", term.ErrText(err))
@@ -208,12 +213,51 @@ func readImageRebuilds(root string) (*imageRebuilds, error) {
 		lookPath: defaultBuilderOps().lookPath, kernel: (*imagebuild.Resolved).KernelInfo, debian: debian}, nil
 }
 
+// rebuildPlan is the plan for im. Without the files of the isolated builder, it
+// only says whether the image came from there.
+func (u *upgrader) rebuildPlan(im helperipc.ImageInfo) rebuildPlan {
+	if u.rebuilds != nil {
+		return u.rebuilds.plan(im, u.o.packages)
+	}
+	p := rebuildPlan{image: im}
+	p.State = upgrade.Blocked
+	err := u.rebuildsErr
+	var found *recipe.Found
+	if err == nil {
+		var store recipe.Store
+		if store, err = recipeStore(); err == nil {
+			found, err = store.Find(im.Name, im.Manifest, nil)
+		}
+	}
+	switch {
+	case err != nil:
+		p.isolated, p.Problems = true, []string{"The saved recipe cannot be checked: " + term.ErrText(err)}
+	case found != nil:
+		p.isolated, p.Problems = true, []string{"The image has a saved recipe, but the files of the isolated builder are not installed. Install Scuro again"}
+	}
+	return p
+}
+
 // rebuild is the deps function of an upgrade plan. It remembers what it finds.
+//
+// The current directory must not decide what goes into an image. So a build file
+// in a Scuro directory is used only for an image that is not from the isolated
+// builder, or if the command names the image and the directory. nil: the build
+// file is used, or there is no way to build the image.
 func (u *upgrader) rebuild(im helperipc.ImageInfo) *upgrade.ImageRebuild {
-	if u.rebuilds == nil {
+	p := u.rebuildPlan(im)
+	if u.specs[im.Name] != "" {
+		if !p.isolated {
+			return nil
+		}
+		if u.o.root != "" && u.o.image == im.Name {
+			u.substitute = u.specs[im.Name]
+			return nil
+		}
+	}
+	if u.rebuilds == nil && !p.isolated {
 		return nil
 	}
-	p := u.rebuilds.plan(im, u.o.packages)
 	if u.portable == nil {
 		u.portable = map[string]rebuildPlan{}
 	}
@@ -286,6 +330,13 @@ func (u *upgrader) showRebuild(i upgrade.Item) {
 	fmt.Fprintln(u.out)
 }
 
+// showSubstitute warns that -root replaces the recipe of the isolated builder.
+func (u *upgrader) showSubstitute() {
+	if u.substitute != "" {
+		term.UIWarn(u.out, "-root replaces the recipe of the isolated builder with the build file %s. The packages in the image can change", term.Clean(u.substitute))
+	}
+}
+
 // rebuildImage builds an image again in the isolated builder. It stops if the
 // image or anything that goes into the new build is not the reviewed one.
 func (u *upgrader) rebuildImage(name string) error {
@@ -295,7 +346,7 @@ func (u *upgrader) rebuildImage(name string) error {
 	if err != nil {
 		return err
 	}
-	if im == nil || im.Manifest != reviewed.image.Manifest {
+	if im == nil || im.Manifest != reviewed.image.Manifest || im.Publisher != reviewed.Signer {
 		return changed
 	}
 	host, err := readImageRebuilds(u.rebuilds.root)
@@ -311,7 +362,7 @@ func (u *upgrader) rebuildImage(name string) error {
 	}
 	key := filepath.Join(app.DefaultKeyDir(), keyFile)
 	b := newImageBuilder(host.root, key, u.out, u.err)
-	b.Unpinned, b.Compression, b.DeferMinRelease, b.Replaces = false, p.compression, true, im.Manifest
+	b.Unpinned, b.Compression, b.DeferMinRelease, b.Replaces, b.Publisher = false, p.compression, true, im.Manifest, reviewed.Signer
 	r, err := b.ResolveSaved(p.resolved.Spec, false)
 	if err != nil {
 		return err

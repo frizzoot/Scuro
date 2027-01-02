@@ -58,7 +58,7 @@ func upgradeCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.image, "image", "", "Upgrade only this `IMAGE`. An image from the isolated builder is built again")
 	fs.BoolVar(&o.packages, "update-packages", false, "With -image, also take the packages from the newer archive of this Scuro")
 	fs.BoolVar(&o.restart, "restart", false, "Also restart the running VMs that use old versions")
-	fs.StringVar(&o.root, "root", "", "Scuro `DIR` that builds the images (default: found from the current directory)")
+	fs.StringVar(&o.root, "root", "", "Scuro `DIR` with the build files of images (default: found from the current directory). With -image, its build file replaces a saved recipe")
 	fs.StringVar(&o.backupDir, "backup-dir", "", "Back up each encrypted vault to this `DIR` before its upgrade")
 	fs.StringVar(&o.recipientFile, "recipient-file", "", "Encrypt the backups for the public key in this `FILE`")
 	fs.BoolVar(&o.noBackup, "no-backup", false, "Upgrade encrypted vaults without a backup")
@@ -146,8 +146,12 @@ type upgrader struct {
 	plan  upgrade.Plan
 	done  [][2]string // components that this run upgraded
 
-	rebuilds *imageRebuilds         // nil: no image can be built again
-	portable map[string]rebuildPlan // by image
+	rebuilds    *imageRebuilds         // nil: no image can be built again
+	rebuildsErr error                  // why that is not known
+	portable    map[string]rebuildPlan // by image
+	// substitute is the build file that -root chose for the image of -image, in
+	// place of the recipe of the isolated builder.
+	substitute string
 }
 
 // findRoot looks for the directory that builds images. Without one, images can
@@ -191,6 +195,7 @@ func (u *upgrader) read() error {
 			busy.Stop()
 			return err
 		}
+		u.rebuildsErr = err
 	}
 	facts, err := u.work.facts(u.deps(u.o.offline))
 	busy.Stop()
@@ -209,6 +214,9 @@ func (u *upgrader) chosen() error {
 	i, ok := u.plan.Find(upgrade.Images, u.o.image)
 	if !ok {
 		return fmt.Errorf("there is no image %s on this host", u.o.image)
+	}
+	if u.o.packages && u.substitute != "" {
+		return fmt.Errorf("-update-packages is for the saved recipe, but -root chooses the build file %s. Use only one of them", u.substitute)
 	}
 	if u.o.packages && i.Rebuild == nil {
 		return fmt.Errorf("-update-packages is for an image that the isolated builder made. The image %s is not one of them", i.Name)
@@ -234,7 +242,7 @@ func (u *upgrader) check() int {
 			items = append(items, app.UpgradeItem{Item: i, Ready: i.Ready()})
 		}
 		if rc := writeJSONObject(u.out, u.err, map[string]any{
-			"up_to_date": outdated == 0, "outdated": outdated, "ready": len(u.plan.Ready()), "offline": u.o.offline, "items": items,
+			"up_to_date": outdated == 0 && !u.notCompared(), "outdated": outdated, "unknown": u.plan.Unknown(), "ready": len(u.plan.Ready()), "offline": u.o.offline, "items": items,
 		}); rc != 0 {
 			return rc
 		}
@@ -243,6 +251,7 @@ func (u *upgrader) check() int {
 		if i, ok := u.plan.Find(upgrade.Images, u.o.image); ok && i.Ready() && isPortable(i) {
 			u.showRebuild(i)
 		}
+		u.showSubstitute()
 		if outdated == 0 {
 			u.upToDate()
 		} else {
@@ -252,17 +261,35 @@ func (u *upgrader) check() int {
 			term.UINote(u.out, "kernel.org was not asked for newer Linux versions")
 		}
 	}
-	if outdated > 0 {
+	switch {
+	case outdated > 0:
 		return upgradeExists
+	case u.notCompared():
+		return 1
 	}
 	return 0
+}
+
+// notCompared reports whether the image of -image could not be compared, so
+// that the command has no answer. The list has the reason.
+func (u *upgrader) notCompared() bool {
+	i, ok := u.plan.Find(upgrade.Images, u.o.image)
+	return ok && i.State == upgrade.Unknown
 }
 
 // upToDate ends a run without a step. An image is current with an old package
 // archive, so that needs a word.
 func (u *upgrader) upToDate() {
 	if u.o.image == "" {
+		if n := u.plan.Unknown(); n > 0 {
+			term.UIWarn(u.out, "No component is out of date, but %d %s not compared", n, term.Plural(n, "component was", "components were"))
+			return
+		}
 		term.UIOK(u.out, "Everything is up to date")
+		return
+	}
+	if u.notCompared() {
+		term.UIErr(u.err, "The image "+u.o.image+" cannot be compared with this Scuro. Nothing was changed")
 		return
 	}
 	term.UIOK(u.out, "The image %s is up to date", u.o.image)

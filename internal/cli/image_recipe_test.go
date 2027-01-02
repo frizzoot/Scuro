@@ -80,6 +80,12 @@ func builtImage(t *testing.T) (k *recipeKeeper, dir, manifest string, key images
 	dir = t.TempDir()
 	text := []byte(`{"version":4,"release":3,"kernel_sha256":"k","agent_sha256":"a","inventory_sha256":"i"}`)
 	os.WriteFile(filepath.Join(dir, "manifest.json"), text, 0o644)
+	priv, err := loadSigningKey(filepath.Join(keys, keyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer priv.Destroy()
+	os.WriteFile(filepath.Join(dir, "manifest.sig"), imagesig.Sign(priv, "workbench", text), 0o644)
 	r := testBuilderResolved(t)
 	r.BuilderSecuritySource = "https://snapshot.debian.org/archive/debian-security/20261227T000000Z/"
 	warnings = new(bytes.Buffer)
@@ -129,8 +135,20 @@ func TestBuildSavesItsRecipe(t *testing.T) {
 		})
 	}
 
+	// A recipe never has another signer than its image.
+	k, dir, manifest, key, warnings := builtImage(t)
+	other := t.TempDir()
+	if err := imageKeygen([]string{"-dir", other}, new(bytes.Buffer), new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	k.keyPath, k.installed = filepath.Join(other, keyFile), func(string) (string, error) { return manifest, nil }
+	k.published(dir, "none")(nil)
+	if f, err := k.store.Find("workbench", manifest, []imagesig.PublicKey{key}); f != nil || err != nil || !strings.Contains(warnings.String(), "signing key changed") {
+		t.Errorf("another signing key: %+v %v %s", f, err, warnings)
+	}
+
 	// A record that cannot be written does not stop the installation.
-	k, dir, _, _, warnings := builtImage(t)
+	k, dir, _, _, warnings = builtImage(t)
 	os.MkdirAll(k.store.Dir, 0o755)
 	os.Chmod(k.store.Dir, 0o755)
 	k.published(dir, "none")(nil)

@@ -70,15 +70,24 @@ func PinImageUpdate(images, stage, name, from, to, signer string, root bool, key
 }
 
 // CheckReplaced refuses to replace another build of name than the one with the
-// manifest from, and keeps that build if a vault needs it. Call it with the
-// image's exclusive lock held.
-func CheckReplaced(images, vaults, name, from string, root bool) error {
-	data, err := readOwned(filepath.Join(images, name, "manifest.json"), 64<<10, root)
+// manifest from, and keeps that build if a vault needs it. Both the installed
+// build and the new one in stage must have the signature of signer, the key
+// that was reviewed. The manifest alone does not show this, because another key
+// can sign the same manifest. Call it with the image's exclusive lock held.
+func CheckReplaced(images, stage, vaults, name, from, signer string, root bool, keys []imagesig.PublicKey) error {
+	old, err := LoadImage(images, name, root, keys)
 	if err != nil {
 		return err
 	}
-	if fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != from {
+	if old.ManifestDigest != from {
 		return errors.New("another build of this image was installed after the review. Nothing was replaced")
+	}
+	next, err := LoadImage(stage, name, root, keys)
+	if err != nil {
+		return err
+	}
+	if old.Signer != signer || next.Signer != signer {
+		return errors.New("the signing key of this image changed after the review. Nothing was replaced")
 	}
 	_, err = KeepForVault(images, vaults, name, root)
 	return err

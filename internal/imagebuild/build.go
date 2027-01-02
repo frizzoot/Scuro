@@ -70,8 +70,9 @@ type Builder struct {
 	// previous build can still start until their key moves.
 	DeferMinRelease bool
 	// Replaces is the manifest digest of the only build that Publish may
-	// replace. Empty: it may replace any.
-	Replaces string
+	// replace. Empty: it may replace any. Publisher is the ID of the key that
+	// must have signed that build and the new one.
+	Replaces, Publisher string
 	// ProgramsReady says that PreparePrograms already ran for Root, so that a
 	// caller that builds several images does it once.
 	ProgramsReady bool
@@ -791,7 +792,7 @@ func (b *Builder) Publish(dir, name string) error {
 		argv = append(argv, "-defer-min-release")
 	}
 	if b.Replaces != "" {
-		argv = append(argv, "-replaces", b.Replaces)
+		argv = append(argv, "-replaces", b.Replaces, "-publisher", b.Publisher)
 	}
 	if err := runStream(b.Run, Cmd{Argv: argv, Sudo: true}, func(w io.Writer) error { return streamNativeBundle(dir, w) }); err != nil {
 		return fmt.Errorf("image publication: %w", err)

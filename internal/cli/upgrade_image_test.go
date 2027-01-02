@@ -182,6 +182,73 @@ func TestRebuildInputs(t *testing.T) {
 	}
 }
 
+// A Scuro directory does not change what an image from the isolated builder is
+// made from, unless the command names both the image and the directory.
+func TestSourceDirectoryDoesNotReplaceARecipe(t *testing.T) {
+	gone := func(h *imageRebuilds, _ *helperipc.ImageInfo) { h.store.Dir = filepath.Join(t.TempDir(), "recipes") }
+	for name, c := range map[string]struct {
+		change     func(*imageRebuilds, *helperipc.ImageInfo)
+		noHost     bool
+		hostErr    error
+		o          upgradeOptions
+		want       upgrade.RebuildState // "": the build file
+		problem    string
+		substitute bool
+	}{
+		"a saved recipe":                 {want: upgrade.Rebuildable},
+		"a saved recipe, chosen":         {o: upgradeOptions{image: "workbench"}, want: upgrade.Rebuildable},
+		"a saved recipe, all with -root": {o: upgradeOptions{root: "/src"}, want: upgrade.Rebuildable},
+		"no saved recipe":                {change: gone, want: upgrade.NeedsReview, problem: "No recipe is saved"},
+		"another signer": {change: func(_ *imageRebuilds, im *helperipc.ImageInfo) { im.Publisher = "other" }, want: upgrade.NeedsReview,
+			problem: "not signed with the key"},
+		"the build file is chosen": {o: upgradeOptions{image: "workbench", root: "/src"}, substitute: true},
+		"an image of the source":   {change: func(h *imageRebuilds, im *helperipc.ImageInfo) { gone(h, im); im.Name = "mine" }},
+		"no installed recipes":     {noHost: true, want: upgrade.Blocked, problem: "files of the isolated builder are not installed"},
+		"an unreadable host":       {noHost: true, hostErr: errors.New("no access"), want: upgrade.Blocked, problem: "no access"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, im := rebuildHost(t, nil)
+			if c.change != nil {
+				c.change(h, &im)
+			}
+			u := &upgrader{rebuilds: h, rebuildsErr: c.hostErr, o: c.o, specs: map[string]string{"workbench": "/src/images/workbench/spec.json", "mine": "/src/images/mine/spec.json"}}
+			if c.noHost {
+				u.rebuilds = nil
+			}
+			got := u.rebuild(im)
+			if c.want == "" {
+				if got != nil || (u.substitute != "") != c.substitute {
+					t.Fatalf("%+v, substitute %q", got, u.substitute)
+				}
+				return
+			}
+			if got == nil || got.State != c.want || !strings.Contains(strings.Join(got.Problems, "\n"), c.problem) || u.substitute != "" {
+				t.Fatalf("%+v, substitute %q", got, u.substitute)
+			}
+			// The general upgrade never builds such an image by itself.
+			p := upgrade.Make(upgrade.Facts{Agent: "new", Source: true, Images: []upgrade.Image{{Name: im.Name, Local: true, Spec: true, Agent: "old", Rebuild: got}}}, upgrade.Options{})
+			if i, _ := p.Find(upgrade.Images, im.Name); i.Ready() || i.Action != upgrade.Manual || !strings.Contains(i.Note, "-root DIR") {
+				t.Errorf("%+v", i)
+			}
+		})
+	}
+	// The Debian image has an operating system, which only the source builds.
+	h, im := rebuildHost(t, nil)
+	data, err := os.ReadFile("../../images/debian/spec.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(h.root, "images", "debian")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "spec.json"), data, 0o644)
+	gone(h, nil)
+	im.Name = "debian"
+	u := &upgrader{rebuilds: h, specs: map[string]string{"debian": "/src/images/debian/spec.json"}}
+	if got := u.rebuild(im); got != nil {
+		t.Errorf("debian: %+v", got)
+	}
+}
+
 func TestShowRebuildSaysWhatChanges(t *testing.T) {
 	show := func(packages bool, change func(*imageRebuilds, *helperipc.ImageInfo)) string {
 		h, im := rebuildHost(t, func(r *recipe.Record) {
