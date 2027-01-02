@@ -382,7 +382,7 @@ func TestGPUsSection(t *testing.T) {
 	m.stSec = stGPUs
 	m.w, m.h = 140, 20
 	out := plainScreen(m)
-	for _, want := range []string{"4 GPUs", "CARD", "0000:01:00.0", "Held", "In use by web", "In use by the host", "Blocked", "IOMMU group 3 also contains", "Quarantined", "Kept back after llm"} {
+	for _, want := range []string{"4 GPUs", "CARD", "0000:01:00.0", "Held", "In use by web", "In use by the host", "Blocked", "IOMMU group 3 also contains", "Quarantined", "Setup or cleanup for llm did not complete"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("GPUs: missing %q:\n%s", want, out)
 		}

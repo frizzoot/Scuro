@@ -27,7 +27,7 @@ func (s *Server) reconcileImages(image string) helperipc.Response {
 				return 0, err
 			}
 			if img.Disk != nil {
-				return 0, errors.New("only native image publications can be reconciled")
+				return 0, errors.New("only the update of a native image can be finished this way")
 			}
 			return img.Release, nil
 		},
@@ -67,11 +67,11 @@ func (s *Server) reconcileImages(image string) helperipc.Response {
 			Path: filepath.Base(row.Path), State: row.State, Reason: row.Reason,
 		})
 		if row.State != "reconciled" {
-			out.Error = "some publications remain active or uncertain; retained for inspection"
+			out.Error = "some updates are still in progress or could not be finished"
 		}
 	}
 	if err != nil {
-		out.Error = fmt.Sprintf("publication reconciliation stopped. Completed results are included: %v", err)
+		out.Error = fmt.Sprintf("the check of the interrupted updates stopped early. The results until then are in the list: %v", err)
 	}
 	return out
 }

@@ -94,11 +94,11 @@ func secretReset(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if !yes {
 		if !canPrompt(stdout) {
-			term.UIErr(stderr, "This removes every secret for good. Run it in a terminal to confirm, or add -y")
+			term.UIErr(stderr, "This removes every secret permanently. Run it in a terminal to confirm, or add -y")
 			return 2
 		}
 		// The reset removes every secret file, also one the listing could not read.
-		question := fmt.Sprintf("Remove every secret file, including the %d listed, and start a new store? Nobody can bring them back.", len(list.TypedSecrets))
+		question := fmt.Sprintf("Remove every secret file, including the %d listed, and start a new store? They cannot be recovered.", len(list.TypedSecrets))
 		if list.SecretsLocked {
 			term.UIWarn(stdout, "The secret store is locked. Its key cannot be opened again on this host")
 		}

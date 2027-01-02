@@ -60,7 +60,7 @@ func TestReconcileSignedPublicationAndIdempotentHistory(t *testing.T) {
 	s, stage := reconcileFixture(t)
 	for i := 0; i < 2; i++ {
 		r := s.Do(helperipc.Request{Op: helperipc.OpImageReconcile, Image: "base"})
-		if r.Error != "" || len(r.ImageRecovery) != 1 || r.ImageRecovery[0].State != "reconciled" || !strings.Contains(r.ImageRecovery[0].Reason, "committed") {
+		if r.Error != "" || len(r.ImageRecovery) != 1 || r.ImageRecovery[0].State != "reconciled" || !strings.Contains(r.ImageRecovery[0].Reason, "is complete") {
 			t.Fatal(r)
 		}
 		if min, err := ReadMinRelease(s.cfg.MinReleaseDir, "base", false); err != nil || min != 2 {

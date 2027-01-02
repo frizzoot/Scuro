@@ -26,7 +26,7 @@ func vaultSaveCmd(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&b.RecipientFile, "recipient-file", "", "public recovery key file")
 	fs.StringVar(&b.File, "o", "", "new backup file")
 	fs.StringVar(&b.VaultID, "id", "", "back up only this vault ID")
-	withImage := fs.Bool("with-image", false, "also save the image build the vault is sealed to, as FILE.image")
+	withImage := fs.Bool("with-image", false, "also save the image build that the vault needs, as FILE.image")
 	asJSON := fs.Bool("json", false, "write the finished backup as JSON")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -135,7 +135,7 @@ func vaultBackupCmd(op string, args []string, stdout, stderr io.Writer) int {
 		v, err = app.RestoreVaultFileInfo(fs.Arg(0), fs.Arg(1), identity)
 		if err == nil && asJSON {
 			if v.ID == "" || v.Name != fs.Arg(0) {
-				term.UIErr(stderr, "Restored vault identity is uncertain. Inspect scuro vault ls before cleanup")
+				term.UIErr(stderr, "Cannot confirm which vault was restored. Check it with scuro vault ls before you remove anything")
 				return 1
 			}
 			return writeJSONObject(stdout, stderr, map[string]any{"vault": v})
@@ -152,7 +152,7 @@ func vaultBackupCmd(op string, args []string, stdout, stderr io.Writer) int {
 			return vaultImageStep(fs.Arg(0), image, stdout, stderr)
 		}
 	}
-	term.UINote(stdout, "Unlocking was not checked. The original boot software is necessary")
+	term.UINote(stdout, "Not checked: if the vault opens. It opens only with the image and kernel it was last used with")
 	return 0
 }
 
@@ -166,7 +166,7 @@ func vaultBoot(name string) (*vaultbackup.Boot, error) {
 		return nil, errors.New(resp.Error)
 	}
 	if len(resp.Vaults) != 1 || resp.Vaults[0].Boot == nil {
-		return nil, errors.New("the boot this vault is sealed to was not recorded")
+		return nil, errors.New("Scuro has no record of the image build that this vault needs")
 	}
 	return resp.Vaults[0].Boot, nil
 }
@@ -177,7 +177,7 @@ var saveImageBuild = imagetransfer.SaveVaultImage
 // saveVaultImage saves the image build of boot, the one in the backup of name.
 func saveVaultImage(ctx context.Context, name string, boot *vaultbackup.Boot, out string) error {
 	if boot == nil {
-		return errors.New("the boot this vault is sealed to was not recorded")
+		return errors.New("Scuro has no record of the image build that this vault needs")
 	}
 	defer app.UIBusy("Saving the image build of %s", name).Stop()
 	return saveImageBuild(ctx, boot.Image, boot.ManifestDigest, out)
@@ -199,9 +199,9 @@ func vaultImageStep(name, bundle string, stdout, stderr io.Writer) int {
 	}
 	switch how {
 	case imagetransfer.VaultImagePresent:
-		term.UIOK(stdout, "The image %s is already the build that this vault is sealed to", boot.Image)
+		term.UIOK(stdout, "The image %s is already the build that this vault needs", boot.Image)
 	case imagetransfer.VaultImageInstalled:
-		term.UIOK(stdout, "Installed the image %s as the build that this vault is sealed to", boot.Image)
+		term.UIOK(stdout, "Installed the image %s, the build that this vault needs", boot.Image)
 	default:
 		term.UIOK(stdout, "Kept the sealed build of %s next to the installed build", boot.Image)
 		term.UINote(stdout, "The installed build is a different one. Move the vault to it before the first start: scuro vault upgrade -policy FILE "+name)

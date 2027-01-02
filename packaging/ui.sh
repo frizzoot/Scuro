@@ -1,6 +1,6 @@
 # shellcheck shell=sh disable=SC2034 # the scripts that source this file read its variables
 # Terminal output for Scuro's shell scripts (the installer, the uninstaller and
-# the image and GPU build tools), and the build folder of the tools. Each
+# the image and GPU build tools), and the build directory of the tools. Each
 # script writes its messages with their capitals; nothing here changes them.
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
@@ -70,7 +70,7 @@ cli_size() {
 }
 
 # build_dir ROOT: where a tool writes what it builds. A checkout uses its own
-# build/ folder; the root-owned copies in /usr/libexec/scuro or
+# build/ directory; the root-owned copies in /usr/libexec/scuro or
 # /usr/local/libexec/scuro use the user's cache. SCURO_BUILD_DIR overrides both.
 build_dir() {
   if [ -n "${SCURO_BUILD_DIR:-}" ]; then printf '%s\n' "$SCURO_BUILD_DIR"

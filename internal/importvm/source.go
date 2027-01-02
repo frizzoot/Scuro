@@ -2,7 +2,7 @@
 // libvirt domain XML, a QEMU command line or just a disk file) and boils it
 // down to what Scuro needs to run the same OS: the boot disk, its firmware and
 // bus, and the CPU and memory sizes. Everything else in the source is listed
-// as a note and not carried over, so nothing a Scuro VM would otherwise refuse
+// as a note and not imported, so nothing a Scuro VM would otherwise refuse
 // (a NIC, a host share, a USB device) slips in through an import.
 //
 // The parsers only read text. Nothing here opens the disk except SniffFormat
@@ -248,7 +248,7 @@ func ParseLibvirt(data []byte) (*Source, error) {
 		s.MemoryMiB = mib
 	}
 	if maxMiB > s.MemoryMiB {
-		s.note("maximum memory %d MiB not carried over. The import uses the current size, %d MiB", maxMiB, s.MemoryMiB)
+		s.note("maximum memory %d MiB not imported. The import uses the current size, %d MiB", maxMiB, s.MemoryMiB)
 	}
 	maxCPUs := 0
 	for _, v := range []string{d.VCPU.Value, d.VCPU.Current} {
@@ -263,7 +263,7 @@ func ParseLibvirt(data []byte) (*Source, error) {
 		s.VCPUs = n
 	}
 	if maxCPUs > s.VCPUs {
-		s.note("maximum of %d vCPUs not carried over. The import uses the current count, %d", maxCPUs, s.VCPUs)
+		s.note("maximum of %d vCPUs not imported. The import uses the current count, %d", maxCPUs, s.VCPUs)
 	}
 	if d.OS.Kernel != "" || d.OS.Initrd != "" {
 		return nil, errors.New("this VM boots a kernel directly (<kernel>/<initrd>) instead of from its disk. Scuro boots imported VMs from the disk only")
@@ -276,7 +276,7 @@ func ParseLibvirt(data []byte) (*Source, error) {
 	}
 	for _, dk := range d.Devices.Disks {
 		if dk.Device != "" && dk.Device != "disk" {
-			s.note("%s %s not carried over", dk.Device, dk.Target.Dev)
+			s.note("%s %s not imported", dk.Device, dk.Target.Dev)
 			continue
 		}
 		path := dk.Source.File
@@ -311,16 +311,16 @@ func ParseLibvirt(data []byte) (*Source, error) {
 		return nil, errors.New("the description has no disk to import")
 	}
 	if n := len(d.Devices.Interfaces); n > 0 {
-		s.note("%d network %s not carried over: a Scuro VM has no NIC", n, map[bool]string{true: "interface", false: "interfaces"}[n == 1])
+		s.note("%d network %s not imported: a Scuro VM has no NIC", n, map[bool]string{true: "interface", false: "interfaces"}[n == 1])
 	}
 	for _, h := range d.Devices.Hostdevs {
-		s.note("host device (%s) not carried over: pass a GPU through with gpu.devices in the policy", h.Type)
+		s.note("host device (%s) not imported: give the VM a GPU with gpu.devices in the policy", h.Type)
 	}
 	if len(d.Devices.TPMs) > 0 {
-		s.note("the TPM and its state are not carried over: set boot.tpm to \"required\" in the policy for a new, empty one")
+		s.note("the TPM and its state are not imported: set boot.tpm to \"required\" in the policy for a new, empty one")
 	}
 	if len(d.Devices.Filesystems) > 0 {
-		s.note("host file sharing not carried over: Scuro VMs never share host folders")
+		s.note("host file sharing not imported: Scuro VMs never share host directories")
 	}
 	return s, nil
 }
@@ -576,7 +576,7 @@ func ParseQEMU(args []string) (*Source, error) {
 			if err != nil {
 				return nil, err
 			}
-			s.note("CD-ROM %s not carried over", v)
+			s.note("CD-ROM %s not imported", v)
 		case "-bios":
 			v, err := next(&i, a)
 			if err != nil {
@@ -586,7 +586,7 @@ func ParseQEMU(args []string) (*Source, error) {
 			if strings.Contains(lv, "ovmf") || strings.Contains(lv, "edk2") || strings.Contains(lv, "uefi") {
 				s.Firmware = "uefi"
 			} else {
-				s.note("custom BIOS %s not carried over", v)
+				s.note("custom BIOS %s not imported", v)
 			}
 		case "-pflash":
 			if _, err := next(&i, a); err != nil {
@@ -614,28 +614,28 @@ func ParseQEMU(args []string) (*Source, error) {
 			case "ide-hd", "scsi-hd", "ide-drive", "usb-storage":
 				devBus[kv["drive"]] = "sata"
 			case "vfio-pci":
-				s.note("host device %s not carried over: pass a GPU through with gpu.devices in the policy", kv["host"])
+				s.note("host device %s not imported: give the VM a GPU with gpu.devices in the policy", kv["host"])
 			case "virtio-net-pci", "e1000", "e1000e", "rtl8139", "virtio-net", "vmxnet3":
-				s.note("network device %s not carried over: a Scuro VM has no NIC", drv)
+				s.note("network device %s not imported: a Scuro VM has no NIC", drv)
 			}
 			// Display, input, sound, balloon, rng and the like: nothing to carry over.
 		case "-netdev", "-net", "-nic":
 			if _, err := next(&i, a); err != nil {
 				return nil, err
 			}
-			s.note("network setup (%s) not carried over: a Scuro VM has no NIC", a)
+			s.note("network setup (%s) not imported: a Scuro VM has no NIC", a)
 		case "-kernel", "-initrd", "-append", "-dtb":
 			return nil, fmt.Errorf("%s: this VM boots a kernel directly instead of from its disk. Scuro boots imported VMs from the disk only", a)
 		case "-tpmdev":
 			if _, err := next(&i, a); err != nil {
 				return nil, err
 			}
-			s.note("the TPM and its state are not carried over: set boot.tpm to \"required\" in the policy for a new, empty one")
+			s.note("the TPM and its state are not imported: set boot.tpm to \"required\" in the policy for a new, empty one")
 		case "-virtfs", "-fsdev":
 			if _, err := next(&i, a); err != nil {
 				return nil, err
 			}
-			s.note("host file sharing not carried over: Scuro VMs never share host folders")
+			s.note("host file sharing not imported: Scuro VMs never share host directories")
 		default:
 			// Options that take a value and mean nothing here are skipped with
 			// it; flags without one just fall through. Unknown options are not
@@ -652,7 +652,7 @@ func ParseQEMU(args []string) (*Source, error) {
 	}
 	for _, d := range drives {
 		if d.media == "cdrom" {
-			s.note("CD-ROM %s not carried over", d.file)
+			s.note("CD-ROM %s not imported", d.file)
 			continue
 		}
 		disk := Disk{Label: d.id, Path: d.file, Format: d.format, Boot: d.boot}

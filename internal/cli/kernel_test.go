@@ -273,7 +273,7 @@ func TestPreviewCallsOutLowerLinuxVersionAndUnverifiedCurrentKernel(t *testing.T
 	plan.PreviousError = "old publisher is revoked"
 	out.Reset()
 	writeKernelPlan(&out, plan)
-	if !strings.Contains(out.String(), "current selection cannot be verified") {
+	if !strings.Contains(out.String(), "selected kernel cannot be verified") {
 		t.Fatal(out.String())
 	}
 }
@@ -388,7 +388,7 @@ func TestPublishTrustedKeyKeepsExistingEntry(t *testing.T) {
 }
 
 // The build script records its output directory in out/latest-KIND. A record from an
-// earlier build, a relative path, or a folder without a kernel is not accepted.
+// earlier build, a relative path, or a directory without a kernel is not accepted.
 func TestBuiltKernelDirReadsTheRecord(t *testing.T) {
 	work := t.TempDir()
 	t.Setenv("SCURO_KERNEL_DIR", work)
@@ -425,7 +425,7 @@ func TestBuiltKernelDirReadsTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := builtKernelDir("cpu", time.Now()); err == nil {
-		t.Fatal("a folder without a kernel was accepted")
+		t.Fatal("a directory without a kernel was accepted")
 	}
 }
 

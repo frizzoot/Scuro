@@ -39,7 +39,7 @@ func projectManage(be app.Backend, args []string, out, errs io.Writer) int {
 			return writeJSONObject(out, errs, map[string]any{"action": "project create", "project": args[0], "path": path})
 		}
 		term.UIOK(out, "Created the project %s", args[0])
-		writeNoteRows(out, [][2]string{{"Folder", term.Clean(app.HomeShort(filepath.Dir(path)))}})
+		writeNoteRows(out, [][2]string{{"Directory", term.Clean(app.HomeShort(filepath.Dir(path)))}})
 	case "init":
 		fs := flag.NewFlagSet("project init", flag.ContinueOnError)
 		fs.SetOutput(errs)
@@ -201,7 +201,7 @@ func projectManage(be app.Backend, args []string, out, errs io.Writer) int {
 			return writeJSONObject(out, errs, map[string]any{"action": "project rename", "old_project": app.ProjectName(old), "project": args[1], "path": path})
 		}
 		term.UIOK(out, "Renamed the project to %s", args[1])
-		writeNoteRows(out, [][2]string{{"Folder", term.Clean(app.HomeShort(filepath.Dir(path)))}})
+		writeNoteRows(out, [][2]string{{"Directory", term.Clean(app.HomeShort(filepath.Dir(path)))}})
 	case "connect", "disconnect":
 		rest, how, code := projectChangeArgs(op, args, nil, errs)
 		if code != 0 {
@@ -338,7 +338,7 @@ func firstArg(args []string) string {
 // writeProjectShow prints a project: its facts, its members, the routes it
 // lists and the notes that explain a check that did not pass.
 func writeProjectShow(out io.Writer, r app.ProjectResult) {
-	term.WriteRows(out, [][2]string{{"Project", term.Clean(r.Name)}, {"Folder", term.Clean(app.HomeShort(filepath.Dir(r.Path)))}, {"Check", r.Status}})
+	term.WriteRows(out, [][2]string{{"Project", term.Clean(r.Name)}, {"Directory", term.Clean(app.HomeShort(filepath.Dir(r.Path)))}, {"Check", r.Status}})
 	fmt.Fprintln(out)
 	if len(r.Members) == 0 {
 		fmt.Fprintln(out, "No members")

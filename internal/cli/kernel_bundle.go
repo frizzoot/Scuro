@@ -19,8 +19,8 @@ func kernelBundleCommand(op string, args []string, input io.Reader, stdout, stde
 	fs := flag.NewFlagSet("kernel "+op, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, kernelUsage) }
-	dir := fs.String("store", app.KernelStoreDir, "administrator-owned kernel store")
-	keys := fs.String("keys", app.KernelKeysDir, "administrator-trusted kernel publisher keys")
+	dir := fs.String("store", app.KernelStoreDir, "kernel store, a directory that belongs to root")
+	keys := fs.String("keys", app.KernelKeysDir, "directory with the trusted keys of kernel publishers")
 	asJSON := fs.Bool("json", false, "structured result")
 	installed := fs.Bool("installed", false, "verify selected release instead of reading a bundle")
 	dryRun := fs.Bool("dry-run", false, "preview installation without changing the kernel selection")
@@ -74,7 +74,7 @@ func kernelBundleCommand(op string, args []string, input io.Reader, stdout, stde
 		}
 	} else if op == "install" {
 		if os.Geteuid() != 0 {
-			term.UIErr(stderr, "Kernel installation requires an administrator", "Preview without sudo: scuro kernel install -dry-run "+kind+" BUNDLE.tar")
+			term.UIErr(stderr, "Kernel installation requires root", "Preview without sudo: scuro kernel install -dry-run "+kind+" BUNDLE.tar")
 			return 1
 		}
 		info, err = store.Install(kind, input)
@@ -97,7 +97,7 @@ func kernelBundleCommand(op string, args []string, input io.Reader, stdout, stde
 		}
 	}
 	if err != nil {
-		hint := "Inspect the current selection and publisher: scuro kernel ls -details"
+		hint := "Show the selected kernel and its publisher: scuro kernel ls -details"
 		if errors.Is(err, kernelstore.ErrNoPublisherKeys) {
 			hint = "Build a kernel and trust your own key: scuro kernel build -install cpu"
 		} else if strings.Contains(err.Error(), "publisher key") && strings.Contains(err.Error(), "pubkey-v2") {
@@ -138,7 +138,7 @@ func kernelBundleCommand(op string, args []string, input io.Reader, stdout, stde
 		writeKernelImpact(stdout, impact)
 	}
 	if plan != nil {
-		term.UINote(stdout, "Preview only. Installation rechecks publisher trust and release limits")
+		term.UINote(stdout, "Nothing was installed. An installation checks the signature and the release number again")
 	} else if op == "verify" && !*installed {
 		term.UINote(stdout, "A trusted signature identifies the publisher. It does not prove the kernel was boot-tested")
 	}
@@ -150,8 +150,8 @@ func kernelPack(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("kernel pack", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, kernelUsage) }
-	key := fs.String("key", "", "explicit existing publisher private key; never generated")
-	release := fs.Uint64("release", 0, "monotonic publisher release number")
+	key := fs.String("key", "", "existing private key of the publisher (this command does not make one)")
+	release := fs.Uint64("release", 0, "release number, higher than each earlier release of this publisher")
 	cert := fs.String("module-cert", "", "GPU build's public DER signing certificate")
 	if err := parseKernelFlags(fs, args, stdout, stderr); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -210,7 +210,7 @@ func writeKernelImpact(w io.Writer, impact kernelImageImpact) {
 	if impact.Unavailable || len(impact.Unknown) > 0 {
 		term.UINote(w, "Kernel information is missing for some images")
 	}
-	term.UINote(w, "New image builds and new managed VMs use the selection. Sealed vaults keep their boot until a vault upgrade moves them")
+	term.UINote(w, "New image builds and new VMs use this kernel. A VM with an encrypted vault keeps its old kernel until its vault is upgraded")
 }
 
 // kernelRows names a kernel release, one fact on each row.
@@ -246,7 +246,7 @@ func writeKernelPlan(w io.Writer, plan *kernelstore.UpdatePlan) {
 		term.UIWarn(w, "The Linux version is lower than the selected %s. Review the publisher's release notes before installing", plan.PreviousVersion)
 	}
 	if plan.PreviousError != "" {
-		term.UIWarn(w, "The current selection cannot be verified. This would replace it with the verified release")
+		term.UIWarn(w, "The signature of the selected kernel cannot be verified. An installation replaces it with this verified release")
 	}
 }
 

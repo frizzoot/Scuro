@@ -133,7 +133,7 @@ func (d *Daemon) canChangeImage(uid int, name string) error {
 	}
 	owner, ok, err := d.imageOwners().get(name)
 	if err != nil {
-		return fmt.Errorf("cannot verify the owner of image %s. Ask an administrator to inspect the owner record: %w", name, err)
+		return fmt.Errorf("cannot verify the owner of image %s. Check the owner record as root: %w", name, err)
 	}
 	if !ok || owner == uid {
 		return nil

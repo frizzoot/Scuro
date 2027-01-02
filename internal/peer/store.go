@@ -135,7 +135,7 @@ func LoadStore(dir string) (*Store, error) {
 	}
 	uid := st.Sys().(*syscall.Stat_t).Uid
 	if !st.Mode().IsRegular() || st.Mode().Perm()&0o022 != 0 || (uid != 0 && uid != uint32(os.Geteuid())) {
-		return nil, errors.New("peers file must be regular, administrator-owned and not writable by others")
+		return nil, errors.New("peers file must be a regular file that belongs to root and is not writable by others")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxStoreSize+1))
 	if err != nil {
@@ -182,7 +182,7 @@ func (s *Store) Save(dir string) error {
 }
 
 // writePublicFile publishes public identity/trust metadata atomically and
-// durably. Production writers run as root in an administrator-owned directory.
+// durably. In production, root writes to a directory that belongs to root.
 func writePublicFile(dir, name string, b []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

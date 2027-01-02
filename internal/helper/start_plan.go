@@ -32,7 +32,7 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 		return plan, err
 	}
 	if req.RequireNewVault && existingVault != 0 {
-		return plan, fmt.Errorf("helper: a retained vault already uses %s. Pass -reuse-vault to attach it", p.Name)
+		return plan, fmt.Errorf("helper: a vault of an earlier VM already uses the name %s. Add -reuse-vault to attach it", p.Name)
 	}
 	keys, err := LoadTrustedKeys(s.cfg.ImageKeysDir, s.cfg.requireRoot())
 	if err != nil {

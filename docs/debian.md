@@ -13,7 +13,7 @@ boot installs Debian and takes several minutes. Later starts use the system in t
 `scuro logs Debian` shows the whole console. To create and start the VM without logging in,
 use `scuro create -start Debian`, then `scuro ssh Debian` when you want a session.
 
-What stays and what goes:
+What stays after each action:
 
 - **Disconnect** (`exit`, or Ctrl-D): ends the SSH session. The VM keeps running.
 - **Stop** (`scuro stop Debian`): shuts the VM down. The encrypted vault keeps the Debian
@@ -21,8 +21,8 @@ What stays and what goes:
 - **Remove** (`scuro rm Debian`): removes the saved VM. The vault stays on the host until you
   remove it with `scuro vault rm debian`.
 
-In the dashboard, click **New** on **Machines** or press `n`. The form comes filled in: the
-`debian` image, its saved policy, and a free label and hostname. Change any setting, then
+In the dashboard, click **New** on **Machines** or press `n`. The form already has the
+`debian` image, its saved policy, and a label and hostname that are not in use. Change any setting, then
 choose **Create and Connect** (`c`) to log in at once, or **Create and Start** (`y`) to follow
 the console. On Machines, `o` opens a terminal on a running VM, or starts a stopped one and
 then logs in.
@@ -36,7 +36,7 @@ The image contains the tools to install Debian. On first start, the guest agent 
 It checks the size and checksum of each package against that list. It installs the packages into the [vault](storage.md#vaults).
 The vault keeps the Debian system and packages that you install with `apt` across restarts.
 
-The list is part of the signed image, so a mirror cannot change what gets installed. The downloads go through the
+The list is part of the signed image, so a download server cannot change what Scuro installs. The downloads go through the
 router, and the policy has to allow the software sources (`policy new -network debian` writes those rules:
 `deb.debian.org` and `snapshot.debian.org`, read-only).
 
@@ -68,9 +68,9 @@ come from the host through Scuro. Nothing else can reach it.
 Hostname, `/etc/hosts` and the account are made on the first start. Later changes to your keys apply when you start a
 new Debian machine. For an installed Debian machine, add keys to `~/.ssh/authorized_keys` inside the guest.
 
-If no usable key/account was supplied on first start, the console explains why. For recovery, enable
-`network.host_exec` in this machine's policy and apply it, then use `scuro exec` to administer the guest and add your
-public key. You can turn host exec off again afterward. It grants root administration while enabled.
+If Scuro could not make the account or had no usable key on the first start, the console shows the reason. For recovery, enable
+`network.host_exec` in this machine's policy and apply it, then use `scuro exec` to get a root shell in the machine and add your
+public key. Turn `host_exec` off again afterward. While it is on, it gives full control of the machine as root.
 
 ### Stored secrets in a session
 
@@ -85,7 +85,7 @@ initial process (`sshd`) and `scuro exec` have it.
 machine has no kernel of its own: the guest kernel is Scuro's, and `apt` is told not to install one.
 
 The Scuro guest agent remains PID 1. The Debian machine starts without systemd. Tools can be installed with apt, but services that depend on
-systemd need to be started and supervised explicitly. The machine runs sshd as its initial foreground program.
+systemd do not start by themselves, so start them by hand. The first program of the machine is `sshd`.
 
 `sudo reboot` restarts the machine: Scuro starts the VM again from its saved policy, as `scuro restart` does. `sudo
 poweroff` stops it. A machine can request at most one restart per boot.
@@ -117,12 +117,11 @@ Inside Debian you can become root with `sudo`. Scuro does not apply the native w
 user restrictions, empty capability sets or `no_new_privs` to your programs. Guest root
 can access the TPM device and the guest agent's memory, including keys. For this reason the
 guest agent rejects caller-side VM-to-VM credential swap. Choose a [native workload](architecture.md#guest-profiles)
-when the program must be isolated from the guest agent.
+if the program must not have access to the guest agent.
 
-If the policy enables `network.host_exec`, `scuro exec` administers this system as root and `scuro cp` can transfer
-its files through the guest agent. Keep that setting off if access should go through SSH accounts instead. Attached
-read-only data volumes remain available at their policy mountpoints after the root switch. The vault is the writable
-root and is reported as the machine's vault usage.
+If the policy enables `network.host_exec`, `scuro exec` runs commands in this system as root and `scuro cp` can transfer
+its files through the guest agent. If people must use SSH accounts instead, keep this setting off. Read-only data
+volumes are available at the paths in the policy.
 
 Updating the image (a new release of `debian`) means that the vault of an existing machine must be
 upgraded first: see [Upgrade a vault for a new image or settings](storage.md#upgrade-a-vault-for-a-new-image-or-settings).

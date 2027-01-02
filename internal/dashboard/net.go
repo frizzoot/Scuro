@@ -207,7 +207,7 @@ func (m *dashModel) firewallReview(allow bool, kind, target string) *app.DashAct
 		verb, title, label = "deny-", "Remove the firewall allowance for "+what+"?", "Remove Allowance"
 		info = append(info, "VMs that use it lose access. Their policies stay as they are.")
 	} else {
-		info = append(info, "Only VMs whose policy asks for it can use it. The VM policies stay as they are.")
+		info = append(info, "Only VMs whose policy requests it can use it. The VM policies stay as they are.")
 	}
 	if kind == "Private range" {
 		verb += "internal"
@@ -251,7 +251,7 @@ func atoiOr(s string) int {
 // the wider rule, and offers the review of removing that as a separate
 // choice.
 func (m *dashModel) coveredReview(r app.HostRow) *app.DashAction {
-	info := []string{"Covered by " + strings.Join(r.CoveredBy, ", ") + ": the firewall allows " + r.Target + " through a wider range, not a rule of its own.",
+	info := []string{"Covered by " + strings.Join(r.CoveredBy, ", ") + ": the firewall allows " + r.Target + " through a wider range. It has no separate rule.",
 		"Removing " + r.Target + " alone would change nothing."}
 	items := []menuItem{{label: "Back", note: "Change Nothing"}}
 	for _, c := range r.CoveredBy {

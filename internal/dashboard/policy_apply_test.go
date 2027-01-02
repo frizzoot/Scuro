@@ -245,7 +245,7 @@ func TestApplyFilePartialSave(t *testing.T) {
 			}
 			m.busy = ""
 			m.result(dashResult{act: *a, resp: &helperipc.Response{Apply: &helperipc.ApplyResult{Live: true}}})
-			if m.status != "Saved the rules in force for the next start of web" || len(m.polPending) != 0 {
+			if m.status != "Saved the active rules for the next start of web" || len(m.polPending) != 0 {
 				t.Errorf("retry: %q pending %v", m.status, m.polPending)
 			}
 		}

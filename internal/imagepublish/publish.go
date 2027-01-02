@@ -164,7 +164,7 @@ func (p Publisher) Publish(input io.Reader) (committed bool, err error) {
 	defer func() {
 		if committed && err != nil {
 			work.Close()
-			err = fmt.Errorf("%w. Publication work retained at %s", err, stage)
+			err = fmt.Errorf("%w. The files of this update are in %s", err, stage)
 		} else {
 			err = errors.Join(err, work.Remove())
 		}

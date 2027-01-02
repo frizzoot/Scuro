@@ -143,8 +143,8 @@ func gpuVolumeKeyTrusted(key imagesig.PublicKey, driver string) (bool, error) {
 	return false, nil
 }
 
-// The trust record grants only NVIDIA volume names and never replaces an
-// existing administrator key, including if another setup runs concurrently.
+// The trust record grants only NVIDIA volume names and never replaces a
+// key that is already trusted, also when another setup runs at the same time.
 func trustGPUVolumeKey(path string, pub imagesig.PublicKey, stdout, stderr io.Writer) error {
 	data := append(imagesig.MarshalPublic(pub), []byte("scope nvidia-*\nusage volume\n")...)
 	if err := publishTrustedKey(path, data, stdout, stderr); err != nil {
@@ -182,7 +182,7 @@ func gpuSetupCmd(args []string, sys gpu.Sysfs, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("gpu setup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	driver := fs.String("driver", app.DefaultNvidiaDriver, "NVIDIA driver `VERSION`")
-	keepKernel := fs.Bool("keep-kernel", false, "Use the selected GPU kernel and its retained build")
+	keepKernel := fs.Bool("keep-kernel", false, "Use the selected GPU kernel and its existing build directory")
 	rebuild := fs.Bool("rebuild-kernel", false, "Build the GPU kernel again even if a new build would be the same")
 	yes := fs.Bool("y", false, "Do not ask before starting")
 	help := func(w io.Writer) {
@@ -244,7 +244,7 @@ func gpuSetup(o gpuSetupOptions, stdout, stderr io.Writer) int {
 	}
 	if !o.keepKernel {
 		if err := checkGPUKernelKey(dir); err != nil {
-			hint := "Inspect the kernel signing key files in " + dir + ". If the host has a different trusted key, restore the matching signing key or ask the administrator to review the trust entry"
+			hint := "Check the kernel signing key files in " + dir + ". If the host has a different trusted key, restore the matching signing key or review the trust entry as root"
 			if strings.Contains(err.Error(), "privkey-v2") {
 				hint = oldKeyHint(kernelKeyFile, kernelPubFile, dir, "The next build makes a new key")
 			}
@@ -274,7 +274,7 @@ func gpuSetup(o gpuSetupOptions, stdout, stderr io.Writer) int {
 	trustPath := filepath.Join(gpuImageKeysDir, fmt.Sprintf("gpu-uid-%d.pub", os.Getuid()))
 	if !trusted {
 		if _, err := os.Lstat(trustPath); !errors.Is(err, os.ErrNotExist) {
-			term.UIErr(stderr, "A different NVIDIA volume trust record already exists, or cannot be checked: "+trustPath, "Ask the administrator to review the existing trust record")
+			term.UIErr(stderr, "A different NVIDIA volume trust record already exists, or cannot be checked: "+trustPath, "Review the existing trust record as root")
 			return 1
 		}
 	}
@@ -310,7 +310,7 @@ func gpuSetup(o gpuSetupOptions, stdout, stderr io.Writer) int {
 	}
 	steps := []string{"Build the GPU kernel (" + kernelBuildTime + ")"}
 	if reuse {
-		steps[0] = "Use the selected GPU kernel and its retained build"
+		steps[0] = "Use the selected GPU kernel and its existing build directory"
 	}
 	// In the order the steps run below: the key first, then its trust.
 	if !trusted {
@@ -394,7 +394,7 @@ func gpuSetup(o gpuSetupOptions, stdout, stderr io.Writer) int {
 		// An installed volume stays, also when an earlier signing key signed it.
 		if !app.DriverInstalled(app.ReadDriverVolumes(helperipc.DefaultVolumesDir, gpuImageKeysDir), o.driver, kernelSHA) {
 			term.UIErr(stderr, "The installed driver volume has no valid signature of a trusted key",
-				"If no VM with an encrypted vault uses it, delete its folder in "+helperipc.DefaultVolumesDir+" and run the same command again")
+				"If no VM with an encrypted vault uses it, delete its directory in "+helperipc.DefaultVolumesDir+" and run the same command again")
 			return 1
 		}
 		return 0

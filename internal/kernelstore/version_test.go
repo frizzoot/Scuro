@@ -85,7 +85,7 @@ func TestARMVersionRefuses(t *testing.T) {
 		"another architecture": {armImage(t, "RSCV", armBanner, 64, 4096), "for 64-bit ARM"},
 		"short":                {armImage(t, "", "", 0, 10), "for 64-bit ARM"},
 		"no version":           {armImage(t, armMagic, "", 64, 4096), "has no version"},
-		"long version":         {armImage(t, armMagic, "Linux version 6"+strings.Repeat("9", 200), 64, 4096), "bounded version"},
+		"long version":         {armImage(t, armMagic, "Linux version 6"+strings.Repeat("9", 200), 64, 4096), "no valid version"},
 		"strange version":      {armImage(t, armMagic, "Linux version 6.\x1b[31m ", 64, 4096), "invalid kernel version"},
 		"cut off":              {good[:len(good)/3], "cannot unpack"},
 		"damaged":              {damaged, "kernel boot image"},

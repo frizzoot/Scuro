@@ -214,7 +214,7 @@ func TestControlRequiresHelperInstance(t *testing.T) {
 	v.Instance = ""
 	h.vms["alice"] = v
 	r := changeControl(d, 1000, false, helperipc.ControlVMsPause)
-	if !strings.Contains(r.Error, "update the helper") || !d.Controls.TrafficBlocked(1000) || h.vms["alice"].State != helperipc.StateRunning {
+	if !strings.Contains(r.Error, "scuro-helper is too old") || !d.Controls.TrafficBlocked(1000) || h.vms["alice"].State != helperipc.StateRunning {
 		t.Fatalf("unsafe old-helper fallback: %+v", r)
 	}
 }

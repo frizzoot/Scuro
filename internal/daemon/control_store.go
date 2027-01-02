@@ -78,9 +78,9 @@ func OpenControls(stateDir string) *Controls {
 	}
 	c.dir = filepath.Join(stateDir, "control")
 	fail := func(err error) *Controls {
-		c.problem = "Safety control state needs repair: " + err.Error()
+		c.problem = "The saved network block and VM pause are damaged: " + err.Error()
 		if strictjson.IsNewer(err) {
-			c.problem = "Safety controls cannot be read: " + err.Error() + ". Update Scuro"
+			c.problem = "Cannot read the saved network block and VM pause: " + err.Error() + ". Update Scuro"
 		}
 		c.damaged = true
 		return c
@@ -175,7 +175,7 @@ func (c *Controls) executionHeld(owner int) bool {
 }
 func (c *Controls) changeable() error {
 	if c == nil || c.dir == "" {
-		return errors.New("controls require a durable daemon state directory. Configure -state-dir first")
+		return errors.New("a network block or VM pause must stay active after a restart of the daemon, so the daemon needs a state directory (-state-dir)")
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -210,7 +210,7 @@ func (c *Controls) save(s controlState, restrictive bool) error {
 		err = writeControlState(c.dir, data)
 	}
 	if err != nil {
-		c.problem = "Could not save safety controls; restrictions remain active: " + err.Error()
+		c.problem = "Cannot save the network block and VM pause. They stay active: " + err.Error()
 		return errors.New(c.problem)
 	}
 	c.state = s

@@ -375,7 +375,7 @@ func plainScreen(m *dashModel) string {
 	return regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(m.render(), "")
 }
 
-// scanPolicies reads the policy files of one folder.
+// scanPolicies reads the policy files of one directory.
 func scanPolicies(dir string) []app.PolFile {
 	files, _ := app.ScanPolicyDirs([]string{dir})
 	return files

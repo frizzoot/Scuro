@@ -52,20 +52,20 @@ func checkVaultParent(parent string, root bool) error {
 				return err
 			}
 			if st.Mode().Perm()&0001 == 0 {
-				return fmt.Errorf("vault: the VM user needs directory traversal permission on %s", p)
+				return fmt.Errorf("vault: the VM cannot reach the storage, because %s has no execute permission for other users", p)
 			}
 		}
 		if _, err := os.Lstat(filepath.Join(p, "vault.json")); !errors.Is(err, os.ErrNotExist) {
-			return errors.New("vault: storage cannot be nested inside a vault")
+			return errors.New("vault: the storage directory cannot be inside a vault")
 		}
 	}
 	return nil
 }
 
-// storageOwnerError says why a folder above vault storage is refused, and
-// what every such folder must be. checkOwned names the folder in err.
+// storageOwnerError says why a directory above vault storage is refused, and
+// what every such directory must be. checkOwned names the directory in err.
 func storageOwnerError(p string, err error) error {
-	const rule = ". Every folder above vault storage must belong to root and be writable only by root"
+	const rule = ". Every directory above vault storage must belong to root and be writable only by root"
 	msg := err.Error()
 	switch {
 	case strings.HasSuffix(msg, ": writable by group or others"):
@@ -183,7 +183,7 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 		return "", errors.New("vault: size must be between 16 and 1048576 MiB")
 	}
 	if !q.Create && (q.MiB != 0 || q.Owner != 0) {
-		return "", errors.New("vault: moving preserves size and ownership")
+		return "", errors.New("vault: a move cannot change the size or the owner")
 	}
 	if q.Parent == "default" {
 		q.Parent = base
@@ -204,7 +204,7 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 		}
 	}
 	if q.Parent != base && (strings.HasPrefix(q.Parent, base+"/") || strings.HasPrefix(base, q.Parent+"/")) {
-		return "", errors.New("vault: choose storage outside the default vault tree")
+		return "", errors.New("vault: choose a directory outside the default vault directory")
 	}
 	done, err := s.claimVaultOperation(q.Name, 0, q.Create)
 	if err != nil {
@@ -222,7 +222,7 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 	}
 	if dest != entry {
 		if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
-			return "", errors.New("vault: destination exists or cannot be inspected. No files replaced")
+			return "", errors.New("vault: the destination already exists or cannot be read. Nothing was changed")
 		}
 	}
 	var meta *vaultMeta
@@ -235,7 +235,7 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 			return "", err
 		}
 		if meta.ID == "" || meta.Pending != nil || !meta.Sealed {
-			return "", errors.New("vault: move requires an identified encrypted vault without a pending boot upgrade")
+			return "", errors.New("vault: only an encrypted vault without an unfinished upgrade can move")
 		}
 		q.MiB = meta.MiB
 	}
@@ -337,7 +337,7 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 			return "", err
 		}
 		if err := syncVaultDir(q.Parent); err != nil {
-			return "", fmt.Errorf("vault: original selection unchanged, inspect unpublished copy %s: %w", dest, err)
+			return "", fmt.Errorf("vault: the vault did not move. Check the incomplete copy in %s: %w", dest, err)
 		}
 		if q.Create {
 			err = atomicdir.RenameNoReplace(link, entry)
@@ -345,7 +345,7 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 			err = atomicdir.Exchange(link, entry)
 		}
 		if err != nil {
-			return "", fmt.Errorf("vault: selection unchanged, inspect unpublished copy %s: %w", dest, err)
+			return "", fmt.Errorf("vault: the vault did not move. Check the incomplete copy in %s: %w", dest, err)
 		}
 		if src == entry {
 			oldPath = link
@@ -353,7 +353,7 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 		if err := errors.Join(syncVaultDir(base), syncVaultDir(loc)); err != nil {
 			retained := loc
 			loc = ""
-			return "", fmt.Errorf("vault: selected %s but sync failed. Preserve %s and %s: %w", dest, retained, oldPath, err)
+			return "", fmt.Errorf("vault: the vault moved to %s, but this is possibly not saved on the disk. Keep %s and %s: %w", dest, retained, oldPath, err)
 		}
 	} else {
 		if err := atomicdir.Exchange(target, entry); err != nil {
@@ -361,15 +361,15 @@ func (s *Server) placeVault(q helperipc.VaultPlacement) (string, error) {
 		}
 		if err := errors.Join(syncVaultDir(base), syncVaultDir(stage)); err != nil {
 			stage = ""
-			return "", fmt.Errorf("vault: selection sync failed. Preserve %s and %s: %w", src, entry, err)
+			return "", fmt.Errorf("vault: cannot confirm that the move is saved on the disk. Keep %s and %s: %w", src, entry, err)
 		}
 	}
 	if !q.Create {
 		if err := os.RemoveAll(oldPath); err != nil {
-			return "", fmt.Errorf("vault: selected %s but old files remain at %s: %w", dest, oldPath, err)
+			return "", fmt.Errorf("vault: the vault moved to %s, but the old files are still in %s: %w", dest, oldPath, err)
 		}
 		if err := syncVaultDir(filepath.Dir(oldPath)); err != nil {
-			return "", fmt.Errorf("vault: selected %s but cleanup sync failed: %w", dest, err)
+			return "", fmt.Errorf("vault: the vault moved to %s, but the removal of the old files is possibly not saved on the disk: %w", dest, err)
 		}
 	}
 	s.log.Info("vault location selected", "name", q.Name, "path", dest, "created", q.Create)
@@ -394,7 +394,7 @@ func checkVaultMount(src string) error {
 				return strings.TrimSpace(id), nil
 			}
 		}
-		return "", errors.New("vault: cannot confirm mount identity")
+		return "", errors.New("vault: cannot confirm which filesystem is mounted")
 	}
 	parent, err := mountID(filepath.Dir(src))
 	if err != nil {
@@ -424,7 +424,7 @@ func copyStoppedVault(src, dest string, m *vaultMeta, root bool) error {
 		return err
 	}
 	if len(files) != 3 {
-		return errors.New("vault: unexpected or missing files in stopped vault. Preserve and inspect it")
+		return errors.New("vault: the directory of the vault has missing or unknown files. Keep it and check it")
 	}
 	tpm := filepath.Join(src, "tpm")
 	if err := checkOwned(tpm, true, root); err != nil {
@@ -505,7 +505,7 @@ func copyStoppedVault(src, dest string, m *vaultMeta, root bool) error {
 		return err
 	}
 	if !bytes.Equal(got[:], sum.Sum(nil)) {
-		return errors.New("vault: disk copy failed verification")
+		return errors.New("vault: the copy of the disk differs from the original")
 	}
 	if err := os.Chmod(dest, 0711); err != nil {
 		return err
@@ -522,7 +522,7 @@ func writeChecked(path string, data []byte) error {
 		return err
 	}
 	if got != sha256.Sum256(data) {
-		return errors.New("vault: metadata copy failed verification")
+		return errors.New("vault: the copy of the vault record differs from the original")
 	}
 	return nil
 }

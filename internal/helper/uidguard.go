@@ -64,7 +64,7 @@ func (s *Server) loadUIDGuards() error {
 			}
 		}
 		s.slots[uid-s.cfg.UIDBase] = true
-		s.log.Error("retained VM UID guard; inspect cleanup before reusing the UID or devices", "name", guard.Name, "uid", uid, "record", path)
+		s.log.Error("cleanup of a VM is not complete; its UID and devices stay locked", "name", guard.Name, "uid", uid, "record", path)
 	}
 	return nil
 }
@@ -126,7 +126,7 @@ func (s *Server) finishReservation(r *running, cleanupErr, gpuErr error) {
 			}
 			if s.uidGuardDir != "" {
 				if err := s.writeGuard(r, s.uidGuardPath(r), reason); err != nil {
-					s.log.Error("could not record GPU hold cause", "err", err)
+					s.log.Error("could not save why a GPU is locked", "err", err)
 				}
 			}
 			s.mu.Lock()
@@ -135,7 +135,7 @@ func (s *Server) finishReservation(r *running, cleanupErr, gpuErr error) {
 			}
 			s.mu.Unlock()
 		}
-		s.log.Error("VM cleanup incomplete; UID slot stays quarantined", "name", s.nameOf(r), "uid", r.uid, "err", err)
+		s.log.Error("cleanup of a VM is not complete; no other VM can use its UID", "name", s.nameOf(r), "uid", r.uid, "err", err)
 	}
 	// Keep the live GPU reservation consistent with the durable guard
 	// until both the persistent guard and all UID-owned state are reclaimed.
@@ -160,7 +160,7 @@ func ignoreMissing(err error) error {
 // guardUnrecordedOwnership finds files owned by a VM UID that no guard record
 // covers, for example after an interrupted cleanup. Console logs can be
 // reclaimed on startup. Persistent guest data and VFIO ownership need
-// administrator review before any UID is reused.
+// a check by root before any UID is used again.
 func (s *Server) guardUnrecordedOwnership() error {
 	dirs := []string{s.cfg.LogDir, s.cfg.VaultDir, s.cfg.DiskDir, s.cfg.DevVFIO}
 	if s.cfg.VaultDir != "" {
@@ -207,7 +207,7 @@ func (s *Server) guardUnrecordedOwnership() error {
 			}
 			stat, ok := info.Sys().(*syscall.Stat_t)
 			if !ok {
-				return fmt.Errorf("cannot inspect ownership of %s", path)
+				return fmt.Errorf("cannot read the owner of %s", path)
 			}
 			slot := int(stat.Uid) - s.cfg.UIDBase
 			if slot < 0 || slot >= len(s.slots) {
@@ -221,7 +221,7 @@ func (s *Server) guardUnrecordedOwnership() error {
 			if dir == s.cfg.DevVFIO {
 				group, err := strconv.Atoi(entry.Name())
 				if err != nil {
-					return fmt.Errorf("unrecognized slot-owned VFIO path %s", path)
+					return fmt.Errorf("a VM user owns the unknown VFIO device %s", path)
 				}
 				devices, err := s.cfg.Sysfs.GroupMembers(group)
 				if err != nil {

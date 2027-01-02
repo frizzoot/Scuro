@@ -40,5 +40,5 @@ func warnVaultsOnImage(w io.Writer, image string) {
 	if len(names) > 1 {
 		noun, verb = "vaults", "are"
 	}
-	term.UIWarn(w, "The %s %s %s sealed to a build of %s. Publishing a new release can block their current boot until the vaults are upgraded", noun, strings.Join(names, ", "), verb, image)
+	term.UIWarn(w, "The %s %s %s sealed to a build of %s. After a new build is installed, the VMs cannot start until their vaults are upgraded", noun, strings.Join(names, ", "), verb, image)
 }

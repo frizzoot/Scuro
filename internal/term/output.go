@@ -184,7 +184,7 @@ func Tidy(s string) string {
 // such file or directory") become "Cannot access /x: not found".
 func ErrText(err error) string {
 	if errors.Is(err, daemon.ErrCLIUserDenied) {
-		return "This user may not use Scuro. An administrator can allow it: sudo scuro user add " + CurrentUserName()
+		return "This user may not use Scuro. Root can allow it: sudo scuro user add " + CurrentUserName()
 	}
 	var pe *fs.PathError
 	if !errors.As(err, &pe) || err.Error() != pe.Error() {

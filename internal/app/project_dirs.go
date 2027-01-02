@@ -15,8 +15,8 @@ import (
 // maxProjects bounds how many personal projects a list reads.
 const maxProjects = 200
 
-// PersonalProjects is the folder of the projects that project create makes,
-// one folder each.
+// PersonalProjects is the directory of the projects that project create makes,
+// one directory each.
 func PersonalProjects() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
@@ -26,13 +26,13 @@ func PersonalProjects() (string, error) {
 }
 
 // ResolveProject is the path of a project's file: scuro.json in the current
-// folder for "", the personal project for a name, else the folder or file
+// directory for "", the personal project for a name, else the directory or file
 // given.
 func ResolveProject(ref string) (string, error) {
 	if ref == "" {
 		path := ProjectPath(".")
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			return "", &HintError{Msg: "this folder has no scuro.json", Hint: "Name a project, or list them: scuro project ls"}
+			return "", &HintError{Msg: "this directory has no scuro.json", Hint: "Name a project, or list them: scuro project ls"}
 		}
 		return path, nil
 	}
@@ -47,7 +47,7 @@ func ResolveProject(ref string) (string, error) {
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		hint := "List the projects: scuro project ls"
 		if info, err := os.Stat(ref); err == nil && info.IsDir() {
-			hint = "For the folder " + ref + ", use ./" + ref
+			hint = "For the directory " + ref + ", use ./" + ref
 		}
 		return "", &HintError{Msg: "no project is named " + ref, Hint: hint}
 	} else if err != nil {
@@ -159,7 +159,7 @@ func CreateEmptyProject(name string) (string, error) {
 		if !errors.Is(err, os.ErrExist) {
 			return "", err
 		}
-		// A deleted project can leave its folder with other files in it:
+		// A deleted project can leave its directory with other files in it:
 		// the name is free again, and the files stay as they are.
 		info, lerr := os.Lstat(dir)
 		if _, ferr := os.Lstat(filepath.Join(dir, ProjectFile)); lerr != nil || !info.IsDir() || !errors.Is(ferr, os.ErrNotExist) {
@@ -188,14 +188,14 @@ func CreateEmptyProject(name string) (string, error) {
 }
 
 // IsPersonalProject reports whether the project file at path is a personal
-// project, under ~/.config/scuro/projects, rather than a folder of policy
+// project, under ~/.config/scuro/projects, rather than a directory of policy
 // files. Only a personal project can be renamed.
 func IsPersonalProject(path string) bool {
 	base, err := PersonalProjects()
 	return err == nil && filepath.Dir(filepath.Dir(path)) == base
 }
 
-// RenameProject renames a personal project's folder and returns the path
+// RenameProject renames a personal project's directory and returns the path
 // of its file.
 func RenameProject(ref, name string) (string, error) {
 	if !policy.ValidName(name) {
@@ -212,10 +212,10 @@ func RenameProject(ref, name string) (string, error) {
 		return "", err
 	}
 	if filepath.Dir(dir) != base {
-		return "", errors.New("cannot rename a project outside the personal projects. Rename its folder instead")
+		return "", errors.New("cannot rename a project outside the personal projects. Rename its directory instead")
 	}
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return "", errors.New("cannot rename the project. Its folder is a symbolic link")
+		return "", errors.New("cannot rename the project. Its directory is a symbolic link")
 	}
 	dst := filepath.Join(base, name)
 	if err := atomicdir.RenameNoReplace(dir, dst); err != nil {

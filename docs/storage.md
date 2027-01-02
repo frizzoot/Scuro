@@ -1,6 +1,6 @@
 # Storage and your data
 
-A VM can access its own disks. The host does not mount shared folders in the VM. The table describes storage for native guests. The VM policy determines which optional disks a guest receives.
+A VM can access its own disks. The host does not mount shared directories in the VM. The table describes storage for native guests. The VM policy determines which optional disks a guest receives.
 
 | Disk | Purpose | Data lifetime |
 |---|---|---|
@@ -18,12 +18,11 @@ and writable by the workload. The host keeps it as a file that is deleted when t
 Deleting a file does not erase its blocks, so Scuro encrypts the disk inside the VM, and
 this is on by default.
 
-When the VM boots, before the workload starts, the guest agent draws a fresh random key,
+When the VM boots, before the workload starts, the guest agent creates a new random key,
 sets up AES-256-XTS encryption over the disk, formats it and mounts it. The key exists only
 in the guest's memory. It never touches the host disk, the root helper or the command line. When
-the VM powers off, the key is gone, and the file on the host is ciphertext under a key
-nobody has. If encryption cannot be set up (for example a kernel built without it), the
-agent stops and the workload does not start. It never falls back to plain text.
+the VM powers off, the key no longer exists, so nobody can decrypt the file on the host. If encryption cannot be set up (for example a kernel built without it), the
+agent stops and the workload does not start. It never uses an unencrypted disk instead.
 
 **Protects:** guest data left on the host disk after the VM is gone (free blocks, backups of
 `/var/lib/scuro`, a stolen or recycled drive), and, while the VM runs, other host users who
@@ -32,8 +31,8 @@ can read the file.
 memory, including the key), and it does not detect tampering: someone who can write the file
 can corrupt blocks, though they cannot choose what the guest reads.
 
-The cost is CPU time for scratch reads and writes. With AES instructions the disk speed
-stays near native. Look in `scuro logs NAME` for the line `scratch: encrypted`, and in
+The cost is CPU time for scratch reads and writes. If the processor has AES
+instructions, the disk is almost as fast as without encryption. Look in `scuro logs NAME` for the line `scratch: encrypted`, and in
 `scuro ps` for the SCRATCH column (`encrypted`, `plain` in yellow, or `-`).
 
 Turning it off is always labeled insecure:
@@ -44,28 +43,28 @@ Turning it off is always labeled insecure:
 | One VM | `"scratch_encryption": "required"` | Encrypted even if the host has it off |
 | Whole host | `scuro-helper -insecure-no-scratch-encryption` | Every scratch disk is plain unless a VM requires encryption. The root helper warns at start |
 
-Images and kernels from before this feature need a rebuild to get it. A VM with a scratch
-disk on an old kernel refuses to start and names the missing options.
+Images and kernels from before this feature need a rebuild. With an old kernel, a VM with a scratch
+disk does not start, and the message names the missing kernel options.
 
 Guests that have no `mkfs.ext4` (such as imported container images) get a plain ext4 file
 system written by the guest agent itself. The vault is formatted the same way.
 
 ## Vaults
 
-Some work needs data that stays: a model's fine-tuning, a database, a project checkout. Give
-the VM a **vault**:
+Some work needs data that remains after the VM stops, such as a database or a copy of a source
+repository. Give the VM a **vault**:
 
 ```json
 "resources": { "vcpus": 2, "memory_mib": 1024, "vault_mib": 2048 }
 ```
 
-It appears in the guest at `/vault`, writable by the workload, and is still there the next
-time a VM of that name starts. It is stored on the host, not in the policy or the image.
+The guest sees it at `/vault`, and the workload can write to it. The data is there again the next
+time a VM with that name starts. The vault is stored on the host, not in the policy or the image.
 
 ```sh
 scuro storage ls           # your vaults and the disks of imported VMs, together
 scuro vault ls             # your vaults: size, protection, in use or not
-scuro vault show NAME      # details, usage and the boot it is sealed to
+scuro vault show NAME      # details, usage, and the kernel and image that open it
 scuro vault rm [-y] NAME   # remove the vault and its key permanently (VM must be stopped). Asks first
 ```
 
@@ -84,7 +83,7 @@ use the same hostname, image, and measured boot settings. The image can have a n
 `scuro create -start -reuse-vault -hostname NAME -from FILE -image IMAGE LABEL` with the VM's
 policy file, or in the dashboard's New VM form type that hostname in **Hostname** and set
 **Reuse Vault** to **Yes**. The vault must
-still be there: Scuro never makes an empty one in its place. `scuro policy save NAME FILE` saves the policy of a VM while its
+still exist: Scuro does not create an empty vault instead. `scuro policy save NAME FILE` saves the policy of a VM while its
 definition still exists.
 To use a different hostname or image name, create a new VM and copy files from the original VM
 after its vault opens.
@@ -101,15 +100,15 @@ The guest agent fills that measurement at every boot, before anything untrusted 
 | `vault-agent-sha256` | The guest agent |
 | `vault-workload-sha256` | What the VM runs (`workload.json`) |
 
-So a different kernel, a different image, a switched setting such as plain scratch, a
-different agent or a different workload gets no key. The guest agent logs `vault: LOCKED`, the
-workload does not start and the data stays encrypted. Scuro keeps the recorded boot for an
-existing vault, including its managed kernel and automatic GPU driver. If a required artifact
-is missing, untrusted, or inconsistent with the stored measurements, the VM cannot start.
-`scuro build` warns when vaults use the installed image of the same name. Publishing an image
-can raise the minimum allowed image release even while a vault still needs its earlier build.
+So the TPM does not release the key if the kernel, the image, the guest agent, the workload or a
+measured setting, such as scratch encryption, is different. The guest agent then logs `vault: LOCKED`,
+the workload does not start and the data stays encrypted. For an existing vault, Scuro continues to use
+the recorded kernel, image, settings and GPU driver. If one of them is missing, is not trusted, or
+does not match the stored measurements, the VM cannot start.
+`scuro build` warns when vaults use the installed image of the same name. A new image build
+can make the host refuse older builds, even while a vault still needs an older one.
 
-The disk header holds only the sealed key, which is useless without this very TPM. The TPM's
+The disk header holds only the sealed key. Only the TPM of this VM can open it. The TPM's
 state is kept next to the vault disk, root-owned and private whenever the VM is not running.
 Deleting either file makes the data unavailable. `scuro vault rm` deletes both files.
 
@@ -140,43 +139,43 @@ OK: Upgraded the vault of web
     The next start uses the new versions. If it fails, try the previous ones: scuro start -recover web
 ```
 
-1. **Plan.** The new boot starts once with a small extra disk that tells its guest agent to report
-   its vault measurements and power off. The root helper checks the report against the boot
-   it composed from the signed manifest. Nothing changes yet.
-2. **Apply.** The boot the vault is sealed to starts once, from the build the root helper kept for
-   it. Its guest agent opens the key, seals it also to the planned value, stores that second sealed
-   key beside the first and powers off.
-3. **Complete.** `scuro start NAME` tries the exact boot you approved, even if the host
-   default changes again. Newly built images commit the second key after the guest agent starts
-   the workload. When the VM stops, the root helper records the new boot.
+1. **Plan.** The VM starts once with the new kernel, image and settings. A small extra disk tells the
+   guest agent to report its vault measurements and to power off. The root helper compares the report
+   with the values that it expects from the signed manifest. Nothing changes yet.
+2. **Apply.** The VM starts once with the versions that open the vault now. The root helper kept this
+   build for the vault. The guest agent opens the key and seals it a second time, for the new versions.
+   It stores the second sealed key beside the first and powers off.
+3. **Complete.** `scuro start NAME` starts exactly the versions that you approved, even if the default
+   kernel of the host changes again. After the workload starts, the guest agent replaces the old sealed
+   key with the new one. When the VM stops, the root helper records the new versions.
 
-If the new boot fails before its key is committed, stop the VM and run
+If the start with the new versions fails before the old key is replaced, stop the VM and run
 `scuro start -recover NAME`. In the dashboard, open the vault under **Assets › Vaults** and
-click **Start Previous Boot Once** in the bottom row or press `B`. Scuro uses the previous policy and
-measured artifacts for that boot. If the previous policy was not kept, use
-`scuro start -recover -policy FILE NAME`. An ordinary start tries the approved update
-again. When the new key has been committed, recovery uses a pre-upgrade backup.
-Make a stopped backup with `scuro vault backup -with-image` and keep the matching policy,
-volumes and managed kernel. Recovery checks current publisher trust and the image release
-floor. When a VM has already started on a newer image, that floor refuses the previous build.
+click **Start Previous Boot Once** in the bottom row or press `B`. For that start, Scuro uses the previous
+policy, kernel and image. If the previous policy was not kept, use
+`scuro start -recover -policy FILE NAME`. A normal start tries the new versions
+again. After the old key is replaced, you can go back only with a backup from before the upgrade.
+To prepare for this, stop the VM, make a backup with `scuro vault backup -with-image`, and keep the
+policy, volumes and kernel that the VM used. The host must still trust the publisher of the old image.
+If a VM has already started on a newer image, the host refuses the older build.
 [Go back to the previous versions](upgrade.md#go-back-to-the-previous-versions) has the steps for this case.
 
-Neither maintenance boot runs the workload or gets a network route, and a failed step leaves
-the vault as it was. `scuro vault show NAME` has an `Upgrade` row while one is planned or
+During these two short starts, the workload does not run and the VM has no network. If a step fails,
+the vault does not change. `scuro vault show NAME` has an `Upgrade` row while one is planned or
 ready, and an `Upgrade Problem` row when a step failed.
 
-- Only to a build of the **same image name** signed by a trusted key. That signature approves
-  the new build. The question is there to guard against mistakes.
-- The target is worked out by the root helper from a boot it started itself, never from the
-  daemon or the command line.
+- The new build must have the **same image name** and the signature of a trusted key. The signature
+  approves the new build. The question only helps to prevent mistakes.
+- The root helper measures the new versions itself. It does not accept these values from the daemon or
+  the command line.
 - The original build must still be on the host, with the volumes and settings the vault was
   made with.
-- An older sealed key stays valid for the older boot wherever a copy exists (an old backup).
-  Rollback protection is what refuses that boot.
+- A copy of the vault, such as an old backup, still opens with the older versions. Only rollback
+  protection prevents a start with them.
 
 ### Recover a missing boot record
 
-The boot record tells Scuro which image and settings unlock the vault. The helper saves it before the first boot. A host failure can leave a sealed vault without that record.
+The boot record tells Scuro which image and settings open the vault. The root helper saves it before the first start of the VM. After a failure of the host, the record of a vault can be missing.
 
 Keep the vault disk and its virtual TPM state. Stop the VM and use:
 
@@ -184,9 +183,9 @@ Keep the vault disk and its virtual TPM state. Stop the VM and use:
 scuro vault recover-boot -policy original.json -image debian NAME
 ```
 
-Use the original policy and image. If you need a retained image build, put its exact manifest digest in the policy's image digest list. If the policy uses a managed kernel and the selected kernel has changed, pass its retained SHA-256 with `-kernel-sha256 HASH`.
+Use the original policy and image. If a newer build of the image is installed, put the manifest digest of the original build in `image.digests` of the policy. If the policy names a kernel (`boot.kernel`) and the host now has a newer one, give the SHA-256 of the original kernel with `-kernel-sha256 HASH`.
 
-Scuro tests the key with copies of the original TPM state and vault header. This maintenance boot has no access to the vault data. It saves a record after the guest proves that the key opens. The original image needs a guest agent that supports vault upgrades. If the check fails, keep the original files and restore a verified backup on a host with the matching boot files.
+Scuro tests the key with copies of the original TPM state and vault header. During this test, the VM has no access to the vault data. Scuro saves the record only if the key opens. The original image needs a guest agent that supports vault upgrades. If the check fails, keep the original files and restore a verified backup on a host with the matching boot files.
 
 ### What a vault does not do
 
@@ -194,10 +193,10 @@ Scuro tests the key with copies of the original TPM state and vault header. This
   the orchestrator, a stolen disk, a copied vault file (the key is not on the disk) and other
   VMs. It does **not** protect against root on the host, who can read the TPM state or the
   guest's memory. That needs confidential-computing hardware, which Scuro does not use yet.
-- The encryption does not detect tampering or rolled-back data: someone who can write the file
-  while the VM is off can corrupt or replace blocks.
-- A VM that is killed rather than stopped may need a journal replay at the next mount. ext4
-  does that on its own.
+- The encryption does not detect changed data or older data: someone who can write the file
+  while the VM is off can damage blocks or replace them with older ones.
+- If a VM is forced off, the file system can need a repair at the next start. ext4 does this
+  automatically.
 
 ## Back up a vault
 
@@ -209,18 +208,18 @@ A backup is useful only if a replacement host can open it. Before you rely on on
 replacement host needs:
 
 - The backup file and the private recovery key (`identity.key`), kept apart from each other.
-- The exact image build that the vault is sealed to. `-with-image` saves it beside the backup.
+- The exact image build that opens the vault. `-with-image` saves it beside the backup.
 - The image signing **public** key, installed on the replacement host before the restore.
 - The VM's policy file and any signed data volumes. A backup does not hold them.
   `scuro policy save` writes the policy of a VM to a file.
-- Free space for the full logical vault size.
+- Free space for the full size of the vault, as `vault_mib` in the policy gives it.
 
 Restore uses the original vault name and refuses an existing destination. Do not delete your only
 working vault to test a backup: restore on a prepared replacement host instead.
 
 **On the source host.** Generate a recovery key pair in a new directory. It holds a private
 recovery key (`identity.key`) and a public recovery key (`recipient.pub`). Keep the private key
-apart from your backups. The public key decides which private key can recover a backup.
+apart from your backups. A backup that was made with a public key can be restored only with its private key.
 
 ```sh
 scuro vault keygen -dir vault-backup-keys
@@ -246,7 +245,7 @@ has the IDs.
 
 **On the replacement host.** Install Scuro and the image signing public key. Copy the backup, the
 `.image` file, `web.json` and the private recovery key. Then restore, and read the name of
-the image that the vault is sealed to in the **Image** row:
+the image that opens the vault in the **Image** row:
 
 ```sh
 scuro vault restore -identity vault-backup-keys/identity.key -image web.scuro-vault.image web web.scuro-vault &&
@@ -266,28 +265,26 @@ If the host has already used a newer build of the image, the start says so. Then
 Check a file that you know is in the vault.
 
 The backup file must be new. Restore checks for free space first and takes the full size of the
-vault disk on the host, as a new vault does. It never starts a VM, saves a VM definition, installs trust
-keys or lowers rollback numbers. Losing the backup identity makes the TPM package unreadable, and
-anyone who has both the backup and its identity has the unlocking material.
+vault disk on the host, as a new vault does. It never starts a VM, saves a VM definition, installs public
+keys or changes rollback protection. Without the private recovery key, a backup cannot be restored.
+Anyone who has both the backup and this key can open the vault.
 
-**Carry the image build.** A vault opens only under the exact image build it is sealed to, so
-a backup is useless once that build is gone. `-with-image` saves the build beside it.
-`scuro vault image NAME FILE` does the same later for a vault that is already restored. The
-file is accepted only when its signature verifies under an image key this host already
-trusts and its manifest is exactly the one the vault records, so a replacement host needs the
-signing **public** key installed first. If you
+**Save the image build with the backup.** A vault opens only with one exact image build. Without that
+build, the backup has no use. `-with-image` saves the build beside the backup.
+`scuro vault image NAME FILE` adds the build later to a vault that is already restored. Scuro
+accepts the file only if this host trusts the key that signed it, and if it is exactly the build that
+the vault needs. So install the signing **public** key on a replacement host first. If you
 [replaced your signing key](images.md#replace-your-signing-key) after the backup, install the old
-public key. The build is installed under its name if the host has never
-had that image, left alone if it is already installed, and otherwise kept beside the
-installed build for the vault's recorded boot and for `scuro vault upgrade`.
+public key. If the host has never had this image, Scuro installs the build under its name. If the host
+has another build of the image, Scuro keeps this one beside it, only for the vault.
 
 Scuro keeps a private copy of an installed build that an encrypted vault on the host needs,
 when that image is updated, signed again or removed. The update or removal stops if the copy
 cannot be made. `scuro image recover` removes the copy when no vault needs it.
 
-**Verify, then test.** `scuro vault verify` decrypts the small unlocking package and checks
-every part of the archive, so it catches damage and mix-ups. It does not boot the VM or mount
-the disk. Only a real restore, start and mount shows that it unlocks, so test a restore before
+**Verify, then test.** `scuro vault verify` decrypts the TPM state and checks
+every part of the archive, so it finds damage and files that do not belong together. It does not start the VM or open
+the disk. Only a real restore and start shows that the vault opens, so test a restore before
 you rely on a backup. Verification also does not prove who made an archive: restore only
 backups from a source you trust. In the dashboard, go to **Assets › Vaults**. Click the
 action in the bottom row or use `g` to generate keys, `b` to back up, `v` to verify or `r` to restore.
@@ -297,41 +294,43 @@ to protect the TPM recovery data. Key generation, backup, and verification
 show the public fingerprint of the recovery key. Compare the fingerprints
 if you have several recovery keys. See [Vault recovery](secrets.md#vault-recovery).
 
-Backups contain the full logical disk size even if the original file is smaller on disk, and
-there is no compression or incremental mode. Backups hold no credentials, router identities,
+A backup has the full size of the vault, even if the file of the vault uses less space on the host.
+Scuro does not compress backups, and each backup is complete. Backups hold no credentials, router identities,
 signing keys or VM memory, and no image unless `-with-image` saves the build beside them.
 
 ## Read-only volumes
 
 A signed volume holds approved data, such as a model or dataset, that a VM mounts read-only at
-`/models` or `/data` (`volumes` in the policy). The signature and a dm-verity hash are
-checked before the VM starts.
+`/models` or `/data` (`volumes` in the policy). Scuro checks the signature before the VM
+starts, and the guest checks each block with dm-verity when it reads it.
 
 ```
-sh images/build-volume.sh ...        # builds a volume from a folder
+sh images/build-volume.sh ...        # builds a volume from a directory
 scuro image sign -volume -name NAME -dir DIR   # signs it with your key
 ```
 
 ## Choose a vault directory or relocate a vault
 
-The default remains `/var/lib/scuro/vaults`. The administrator can select an
-existing directory per VM. Use a persistent local Linux filesystem with
-working ownership, permissions, file sync and atomic rename. The directory
-and its parents must be root-owned, free of symlinks and protected against
-group and other writes. Each directory must allow traversal by the VM user
-(for example, mode 0755). The helper must be able to write there. Keep the
-standard QEMU and TPM sandbox enabled. Avoid user-mounted or removable media.
+Scuro keeps vaults in `/var/lib/scuro/vaults`. Root can select another directory
+for each VM. Use a local Linux file system, such as ext4, XFS
+or Btrfs. Do not use a network share, a removable drive or a drive that a user
+mounts. The directory and its parents must belong to root. None of them can be a
+symbolic link, and only root can have write access. Other users must be able to
+open them (for example, mode 0755). The root helper must be able to write there.
+Keep the standard sandbox of QEMU and the TPM on.
 
 For example, to allow a dedicated directory on a mounted drive, first check
-`scuro ps` and stop all VMs before restarting services. On a host with that
-drive mounted at `/mnt/data`, use the following one-time setup. The
-drop-in grants access only to the selected directory. It must have a new
-filename. Configure the drive to mount at boot before the helper starts.
-For an optional drive, use a non-blocking mount configuration such as
-`nofail` with an appropriate device timeout. The leading `-` in
-`ReadWritePaths` lets systemd start the helper if the directory is absent.
-Replace any earlier `RequiresMountsFor` dependency on this drive in the
-helper drop-in, or systemd will still require it.
+`scuro ps` and stop all VMs, because the services restart. If the drive is
+mounted at `/mnt/data`, do the following setup once. It writes a systemd
+drop-in file that gives the root helper access only to the selected directory.
+If a file with this name already exists, use another name. The host must mount
+the drive at boot, before the root helper starts.
+
+If the drive is not always connected, use a mount option such as `nofail` with a
+device timeout, so that the host still starts without it. The `-` in
+`ReadWritePaths=-` lets the root helper start when the directory is missing. If
+an earlier drop-in file has `RequiresMountsFor` for this drive, remove that line.
+Otherwise systemd does not start the helper without the drive.
 
 ```sh
 (
@@ -346,11 +345,11 @@ helper drop-in, or systemd will still require it.
 )
 ```
 
-A custom vault directory must be a mount point unless you specify the
-filesystem's mount point with `-mount`. The directory must be on that device,
-which must differ from its parent mount's device. A same-device bind mount
-does not qualify. Use `-mount /` only to store vaults on the root filesystem.
-The `default` destination takes no mount option.
+If the vault directory is not a mount point itself, give the mount point of its
+drive with `-mount`. This lets Scuro notice when the drive is missing. The mount
+point must belong to another device than the directory above it, so a bind mount
+from the same drive does not work. Use `-mount /` only to store vaults on the
+root file system. The `default` destination takes no mount option.
 
 Back up an existing encrypted vault before moving it. The VM must be
 **stopped**, with no pending upgrade. First preview the move:
@@ -368,14 +367,14 @@ scuro vault show demo &&
 scuro start demo
 ```
 
-The destination is `DIRECTORY/demo`. Confirm a known file inside the guest
-after boot. To return, stop the VM and use `sudo scuro vault move demo default`.
-A manually bind-mounted individual vault cannot be exchanged while mounted.
-Keep existing bind mounts in place until you have a separate migration plan.
+The destination is `DIRECTORY/demo`. After the start, check a file in the VM
+that you know. To move the vault back, stop the VM and use
+`sudo scuro vault move demo default`. Scuro cannot move a vault whose directory is a
+bind mount that you made yourself.
 
-For a **new** name, allocate encrypted storage before its first boot.
-The default owner is the invoking sudo user's UID. Use `-owner UID` to select
-another owner. Use a policy with the same name and vault size in MiB.
+For a **new** VM, create the vault in that directory before the first start.
+The vault belongs to the user who runs `sudo`. Use `-owner UID` for another
+user. The policy of the VM must have the same name and the same `vault_mib`.
 
 ```sh
 sudo scuro vault create -size 2048 -mount /mnt/data demo /mnt/data/scuro-vaults &&
@@ -383,25 +382,22 @@ scuro vault show demo &&
 scuro create -start -reuse-vault -hostname demo -from demo.json -image debian Demo
 ```
 
-The first boot initializes encryption. A move copies the disk, TPM state and
-record, checks SHA-256 on the destination, then atomically switches the
-original name to a root-only location record. Scuro removes the old files
-after the switch is durable. A move skips writing zero-filled chunks, then
-reserves the full disk size at the destination, as when a vault is created,
-so a full drive fails the move instead of the running guest. The destination
-needs free space for the whole vault. The move reads the full disk for
-verification.
+The first start of the VM encrypts the new vault. A move copies the disk, the TPM
+state and the boot record, and compares the checksums of the copies. Then Scuro
+saves the new location and deletes the old files. The destination needs free
+space for the full size of the vault, and the move reserves it. So a full drive
+stops the move, and not the running VM later.
 
-The location record pins the mount point and vault ID. If the drive is
-missing or the ID differs during startup, the affected VM stays offline.
-Other VMs can start. UID guards from interrupted cleanup remain reserved.
-Check the helper journal, restore the correct drive, then stop all VMs
-before restarting the helper and daemon to repeat the ownership scan.
-Never delete the location record or substitute another vault at that path.
+Scuro remembers the mount point and the ID of the vault. If the drive is missing
+or has another vault, this VM does not start. Other VMs can start. In this case,
+read the journal with `sudo journalctl -u scuro-helper`, connect the correct drive,
+stop all VMs, and restart `scuro-helper.service` and `scuro.service`. Never
+delete the file that Scuro left at the old location, and do not put another
+vault at the new one.
 
-A disconnected client can leave the helper finishing the move. Check
-`scuro vault show NAME` and the helper journal. If the host loses power,
-preserve any unselected copy and hidden `.vault-move-*` or `.vault-location-*`
-directories until the selected vault has been unlocked and checked.
-Backups remain portable and restore to the default store. Move the restored
-vault separately. A restored vault gets a fresh ID.
+If you close the terminal during a move, the root helper can continue it. Check
+`scuro vault show NAME` and the journal of `scuro-helper`. If the host loses power
+during a move, keep both copies and all hidden directories with the names
+`.vault-move-*` and `.vault-location-*` until the vault opens and you have
+checked it. A backup of a moved vault restores to the default directory. Move the
+restored vault again if necessary. A restored vault gets a new ID.

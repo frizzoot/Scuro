@@ -53,7 +53,8 @@ not remove or replace such a saved VM or secret, also when you ask for it. Only 
 secrets, because it starts an empty store.
 
 What an older version cannot read stays protected. When it cannot read the limits of the host, no VM starts. When it cannot
-read the [controls](running-vms.md#pause-the-workloads), the network of all VMs stays blocked.
+read if a [network block or VM pause](running-vms.md#block-the-network-or-pause-all-vms) is active, the network of all VMs
+stays blocked.
 
 To go back after an upgrade, see [Go back to the previous versions](upgrade.md#go-back-to-the-previous-versions).
 

@@ -44,8 +44,8 @@ func importCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // sourceDiskPath makes a disk path from a description absolute. A relative
-// path is relative to the description's folder (descDir; "" for a command
-// line typed with -qemu, which is relative to the current folder), and only
+// path is relative to the description's directory (descDir; "" for a command
+// line typed with -qemu, which is relative to the current directory), and only
 // to it: a file of the same name elsewhere is never taken in its place. The
 // error says where the disk was expected when it is not there.
 func sourceDiskPath(p, descDir string) (string, error) {
@@ -119,7 +119,7 @@ func runImport(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		qemuFile   = fs.String("qemu-file", "", "file that holds a QEMU command line")
 		policyOut  = fs.String("policy-out", "", "where to write the policy (default: ~/.config/scuro/policies/NAME.json)")
 		noPolicy   = fs.Bool("no-policy", false, "do not write a policy")
-		stageDir   = fs.String("stage", "", "folder for the converted raw copy of a non-raw disk (private, mode 0600. Default: next to the disk)")
+		stageDir   = fs.String("stage", "", "directory for the converted raw copy of a non-raw disk (private, mode 0600. Default: next to the disk)")
 		keyPath    = fs.String("key", filepath.Join(app.DefaultKeyDir(), keyFile), "signing key")
 		yes        = fs.Bool("y", false, "do not ask for confirmation")
 		gpus       listFlag
@@ -184,7 +184,7 @@ func runImport(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
-	// A disk named on the command line is relative to the current folder.
+	// A disk named on the command line is relative to the current directory.
 	named := ""
 	if len(positional) == 1 {
 		p, err := filepath.Abs(positional[0])
@@ -208,7 +208,7 @@ func runImport(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		src.Disk = named
 	} else {
 		// A relative path in a description file is relative to that file's
-		// folder: a copied launch script does not say where it ran.
+		// directory: a copied launch script does not say where it ran.
 		descDir := ""
 		for _, f := range []string{*libvirt, *qemuFile} {
 			if f != "" {
@@ -439,7 +439,7 @@ func runImport(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	// 8. The policy.
 	if !*noPolicy {
 		if _, err := os.Stat(polPath); err == nil {
-			term.UIWarn(stderr, "%s already exists and was not changed. The new policy would pin sha256:%s", polPath, sum)
+			term.UIWarn(stderr, "%s already exists and was not changed. The new policy would allow only sha256:%s", polPath, sum)
 		} else {
 			data, err := app.MarshalPolicy(pol)
 			if err != nil {
@@ -658,7 +658,7 @@ func importFits(name, stageDir string, size uint64) error {
 		n.Disks = append(n.Disks, fit.Disk{Dir: stageDir, Bytes: size, What: "the raw copy while converting"})
 	}
 	if problems := fit.Current().Check(n); len(problems) > 0 {
-		return fmt.Errorf("not enough room on this host: %s. Free some space or choose another folder for the raw copy with -stage", strings.Join(problems, "; "))
+		return fmt.Errorf("not enough room on this host: %s. Free some space or choose another directory for the raw copy with -stage", strings.Join(problems, "; "))
 	}
 	return nil
 }

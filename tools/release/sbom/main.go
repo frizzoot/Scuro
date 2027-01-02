@@ -256,7 +256,7 @@ func imageComponent(ctx context.Context, dir, name, keysDir string, requireRoot 
 	img := component{BOMRef: ref, Type: "container", Name: name,
 		Properties: []prop{{"scuro:package-coverage", "unknown"}, {"scuro:unmanaged-files", "unknown"}}}
 	if _, err := os.Stat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
-		return img, nil, fmt.Errorf("the %s image is not in %s. Install it, name the folder of a local build with -image-dir, "+
+		return img, nil, fmt.Errorf("the %s image is not in %s. Install it, name the directory of a local build with -image-dir, "+
 			"or use -images none to list only programs and host tools", name, dir)
 	} else if err != nil {
 		return img, nil, err

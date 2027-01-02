@@ -241,7 +241,7 @@ func (m *dashModel) vmRulesKey(k dashKey) *app.DashAction {
 }
 
 // saveRulesAs is s on VM Rules: the VM's rules as a new file in this
-// account's policy folder. A file of that name is never replaced.
+// account's policy directory. A file of that name is never replaced.
 func (m *dashModel) saveRulesAs(r vmRules) *app.DashAction {
 	if !m.mayChange() {
 		return nil
@@ -261,7 +261,7 @@ func (m *dashModel) saveRulesAs(r vmRules) *app.DashAction {
 			m.say(why, true)
 			return nil
 		case m.fileTaken(file, app.HomeShort(personalPolicyDir())):
-			m.say("A file named "+file+" exists in that folder. Choose another name", true)
+			m.say("A file named "+file+" exists in that directory. Choose another name", true)
 			return nil
 		}
 		cur, ok := m.ruleSelected()

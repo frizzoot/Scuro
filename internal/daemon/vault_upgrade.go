@@ -119,7 +119,7 @@ func (d *Daemon) vaultUpgrade(uid int, req helperipc.Request) helperipc.Response
 		if !ok {
 			source = sv
 			if err := d.saved().savePreviousPolicy(source, original.Boot); err != nil {
-				return fail(fmt.Errorf("could not retain the original policy: %w", err))
+				return fail(fmt.Errorf("cannot save the original policy: %w", err))
 			}
 		}
 		if err := d.upgradeStep(sv, source.Policy, vaultformat.UpgradeReseal, req.UpgradeID); err != nil {
@@ -165,7 +165,7 @@ func (d *Daemon) sameSaved(sv SavedVM) (SavedVM, error) {
 		return sv, nil
 	}
 	if !ok || now.Definition != sv.Definition || now.Owner != sv.Owner || now.Image != sv.Image || now.Policy != sv.Policy {
-		return now, fmt.Errorf("the saved definition of %s changed meanwhile", sv.Name)
+		return now, fmt.Errorf("the saved definition of %s changed at the same time", sv.Name)
 	}
 	return now, nil
 }
@@ -236,7 +236,7 @@ func (d *Daemon) upgradeStep(sv SavedVM, text, step, upgradeID string) error {
 		return err
 	}
 	if len(resp.VMs) != 1 || resp.VMs[0].Instance == "" || resp.VMs[0].Name != sv.Name {
-		return fmt.Errorf("the helper did not identify the maintenance VM %s. Inspect scuro ps", sv.Name)
+		return fmt.Errorf("the helper did not confirm which VM it started to upgrade the vault of %s. Check it with scuro ps", sv.Name)
 	}
 	instance := resp.VMs[0].Instance
 	deadline := time.Now().Add(upgradeStepTimeout)
@@ -246,14 +246,14 @@ func (d *Daemon) upgradeStep(sv SavedVM, text, step, upgradeID string) error {
 			return nil
 		}
 		if err == nil && current.Instance != instance {
-			return fmt.Errorf("%s was replaced during the maintenance boot. Inspect the vault status", sv.Name)
+			return fmt.Errorf("another VM named %s started during the vault upgrade. Check the vault with scuro vault show", sv.Name)
 		}
 		if time.Now().After(deadline) {
 			stopped, stopErr := d.Helper.Do(helperipc.Request{Op: helperipc.OpStop, Name: sv.Name, ExpectedInstance: instance})
 			if stopErr != nil || stopped == nil || stopped.Error != "" {
-				return fmt.Errorf("the maintenance boot of %s timed out. Inspect scuro ps and scuro vault show %s", sv.Name, sv.Name)
+				return fmt.Errorf("the start of %s for the vault upgrade took too long. Check it with scuro ps and scuro vault show %s", sv.Name, sv.Name)
 			}
-			return fmt.Errorf("the maintenance boot of %s timed out and was switched off. Inspect scuro vault show %s before retrying", sv.Name, sv.Name)
+			return fmt.Errorf("the start of %s for the vault upgrade took too long, so the VM was stopped. Check the vault with scuro vault show %s before the next try", sv.Name, sv.Name)
 		}
 		time.Sleep(stopPoll)
 	}

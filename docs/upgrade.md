@@ -44,7 +44,7 @@ only what is on the host and do not connect to kernel.org.
 | Component | What the upgrade does |
 |---|---|
 | CPU kernel | Installs the signed kernel from the Scuro package. Without one, builds the kernel from the kernel.org source and signs it with the local key |
-| Images | Installs the signed image from the package. Without one, builds the image again from its build file in the Scuro folder |
+| Images | Installs the signed image from the package. Without one, builds the image again from its build file in the Scuro directory |
 | GPU kernel and driver | Builds them on the host, as `scuro gpu setup` does. Skipped on a host without a GPU kernel |
 | VMs | Changes the encrypted vault of a stopped VM to open with the new kernel and image. With `-restart`, also restarts the running VMs that use old versions |
 
@@ -52,16 +52,15 @@ only what is on the host and do not connect to kernel.org.
   same key signed. What was built on the host is built again. Scuro only lists the images of other
   publishers, and `scuro image update USER@HOST NAME` gets them. It does not change imported disks.
 - **An image is out of date** when it has another guest agent than the installed Scuro, or an older kernel
-  than the selected one. An image build uses `images/NAME/spec.json` in the Scuro folder. Run the command in that
-  folder, or give `-root FOLDER`. Options that were given to `scuro build` on the command line are used
+  than the selected one. An image build uses `images/NAME/spec.json` in the Scuro directory. Run the command in that
+  directory, or give `-root DIR`. Options that were given to `scuro build` on the command line are used
   only if they were saved with `-save`.
-- **A policy can hold an image back.** If `image.digests` excludes the new build,
-  the plan shows the digest for a matching packaged update. Add it alongside the old
-  digest. For a local rebuild, the plan suggests removing the pin. Only do this if
-  you accept other builds from a trusted publisher. To keep pinning, review the
-  replacement build and add its [manifest digest](images.md) instead.
-  Stop the VM before running `scuro policy apply NAME FILE`. Keep the old digest
-  until you have confirmed the new build starts.
+- **A policy can prevent the update of an image.** This occurs if `image.digests` in the policy does
+  not list the new build. For an image from the Scuro package, the list shows the digest to add beside
+  the old one. For an image that you build, the list suggests that you remove `image.digests`. The VM
+  then accepts each build from a trusted publisher. To accept only exact builds, add the
+  [manifest digest](images.md) of the new build instead. Stop the VM before you run
+  `scuro policy apply NAME FILE`. Keep the old digest until the VM has started with the new build.
 - **An imported container image** has no build file. Import its archive again with
   [`scuro import-oci`](import.md).
 - **The GPU driver is out of date** when it does not fit the selected GPU kernel, when Scuro uses a newer version, or when
@@ -82,10 +81,9 @@ scuro upgrade -restart
 ```
 
 Scuro requests a clean shutdown and never forces a VM off during an upgrade.
-If a stop fails, Scuro stops no more running VMs. During the sealed vault
-phase it still processes the remaining eligible VMs that are already stopped,
-then tries to restart the VMs it stopped. After each start Scuro waits for the
-guest agent to answer before continuing.
+If a VM does not stop, Scuro does not stop the other running VMs. It still upgrades
+the vaults of the VMs that are already stopped. Then it starts the VMs that it
+stopped. After each start, Scuro waits until the guest agent answers.
 
 ## Encrypted vaults
 
@@ -102,7 +100,7 @@ mkdir backups
 scuro upgrade -restart -backup-dir backups -recipient-file vault-backup-keys/recipient.pub
 ```
 
-Each backup includes the image that opens it. Without a backup folder, Scuro asks if
+Each backup includes the image that opens it. Without a backup directory, Scuro asks if
 it can continue without a backup. In a script, use `-no-backup`.
 
 A backup does not include the policy of the VM. Save it too, for example
@@ -112,7 +110,7 @@ A backup does not include the policy of the VM. Save it too, for example
 - **All vaults change before the first VM starts.** A VM that starts on a new image makes the host refuse older
   builds of that image. So with `-restart`, all VMs with a vault are off during this time. Their backups
   take most of this time.
-- **A running VM with a vault holds its image back.** Without `-restart`, the image is not replaced
+- **A running VM with a vault delays the update of its image.** Without `-restart`, the image is not replaced
   while such a VM runs, because its vault could block its next start.
 - **If the upgrade of one vault fails**, the vaults of the other stopped VMs are still upgraded. Then Scuro
   tries to restart the VMs it stopped.
@@ -135,9 +133,9 @@ still upgraded. Scuro lists the components that it upgraded, and those stay. Run
 continue. A second run compares the versions again, so it does not build or install a component that is
 current. It also uses a kernel build that was finished but not selected.
 
-After a power cut during the upgrade, run `sudo scuro image recover`. It deletes the unfinished copy of an image,
-and keeps what it is not sure about. If it names an image, see
-[recover and reconcile](images.md#see-and-clean-up-images) before you go on.
+After a power failure during the upgrade, run `sudo scuro image recover`. It deletes the unfinished copy of an image.
+If it is not sure about a file, it keeps the file. If it names an image, see
+[recover and reconcile](images.md#see-and-clean-up-images) before you continue.
 
 ### Go back to the previous versions
 
@@ -152,13 +150,13 @@ scuro stop web
 scuro start -recover web
 ```
 
-This works as long as the vault still has its previous key. What Scuro answers says how to go on:
+This works only while the vault still has its previous key. The answer of Scuro shows how to continue:
 
 | Answer | What to do |
 |---|---|
 | The VM starts | It runs the previous versions this time. Its data is the same |
 | `sealed to release N ..., older than release M already used on this host` | A VM has started on the newer image, and the host refuses the older build. See [Allow the older image once](#allow-the-older-image-once) |
-| `the policy of web pins other images than this one` | The policy has `image.digests` without the older build. Add the digest from the message to a copy of the policy, and start with `-policy` as in the next section. Rollback protection has nothing to do with this message |
+| `the policy of web does not allow this image` | `image.digests` in the policy does not list the older build. Add the digest from the message to a copy of the policy, and start with `-policy` as in the next section. Rollback protection has nothing to do with this message |
 | `no pending boot to recover from`, or `the previous key for web is unavailable` | The VM has started completely on the new versions, and its vault opens only with them. This can also occur when only the kernel changed. Stay on the new versions, or see [Return to a backup](#return-to-a-backup) |
 
 #### Allow the older image once
@@ -182,13 +180,13 @@ scuro policy check web-once.json
 scuro start -recover -policy web-once.json web
 ```
 
-The saved policy of the VM stays as it is, so its next normal start is protected again.
+The saved policy of the VM does not change, so its next normal start is protected again.
 
 #### Return to a backup
 
 A backup from before the upgrade has the old files of the VM. Files that are newer are only in the current vault, and
 a restore on the same host replaces that vault. So do these steps in order, one block at a time, and stop at the first
-one that fails. The current vault stays as it is until step 3.
+one that fails. The current vault does not change before step 3.
 
 Some answers in these steps name `scuro vault upgrade`. Do not run it here: it changes the vault to the newer build.
 
@@ -212,7 +210,7 @@ If you saved the old policy before the upgrade, use that file as `web-before.jso
 since then, copy the current policy: `cp web-today.json web-before.json`. If it changed and you have no copy, undo the
 changes in a copy of `web-today.json`. Step 2 shows if the result is correct.
 
-**2. Prove that the old backup works.** `scuro vault verify` finds damage, but only a real start shows that the backup
+**2. Test the old backup.** `scuro vault verify` finds damage, but only a real start shows that the backup
 opens. So start the old backup on another host, with its original build. Use a host that has never installed or
 started a newer build of this image, and that has no vault or VM with the name `web`. On a fresh recovery host, install
 the Scuro version used before the upgrade. A newer package may install a Debian image that prevents the older backup from
@@ -235,18 +233,20 @@ scuro vault restore -identity vault-backup-keys/identity.key -image backups/web-
 scuro vault show web
 ```
 
-The row **Image** has the name of the image. Use it for `IMAGE`, and start the VM:
+The row **Image** has the name of the image. Replace `IMAGE` with this name, and start the VM:
 
 ```sh
 scuro create -start -reuse-vault -hostname web -from web-before.json -image IMAGE web
 ```
 
-Then read a file in the VM that you know. If the host refuses the build, or if the VM does not start or does not open
-its vault, the backup is not proven. An upgrade of the restored vault is no proof, because it tests a different boot.
-Keep the current vault and do not do step 3. Do the same if you have no other host.
+Then read a file in the VM that you know. Do not do step 3, and keep the current vault, in these cases:
 
-**3. Replace the vault.** You can also leave this host as it is and use the VM on the other host. To replace the vault
-here, go on only if step 1 ended without an error and you read the known file in step 2.
+- The host refuses the build, or the VM does not start or does not open its vault. Do not upgrade the restored vault to
+  correct this, because the test is then for other versions.
+- You have no other host for this test.
+
+**3. Replace the vault.** You can also change nothing here and use the VM on the other host. To replace the vault
+here, continue only if step 1 ended without an error and you read the known file in step 2.
 
 First make sure that you are on the correct host, and find the current vault:
 
@@ -260,20 +260,20 @@ Write down the `id` of the vault with the `name` `web`. Stop if it has no `id`. 
 scuro rm web
 ```
 
-Go on only after `OK: Removed the saved VM web and its policy`. After `Nothing was removed` or an error, stop. Now look
+Continue only after `OK: Removed the saved VM web and its policy`. After `Nothing was removed` or an error, stop. Now look
 at the vaults again:
 
 ```sh
 scuro vault ls -json
 ```
 
-The vault `web` must still be there with the same `id`. If it is not, stop. Then remove it, with that `id` for `ID`:
+The vault `web` must still be there with the same `id`. If it is not, stop. Then remove it. Replace `ID` with this `id`:
 
 ```sh
 scuro vault rm -id ID web
 ```
 
-With `-id`, Scuro removes nothing if the vault is a different one. Go on only after `OK: Removed the vault of web`. Then
+With `-id`, Scuro removes nothing if the vault is a different one. Continue only after `OK: Removed the vault of web`. Then
 restore the old backup:
 
 ```sh
@@ -304,7 +304,7 @@ If the editor does not open, the file already exists. Use a new file name. Then 
 scuro create -start -reuse-vault -hostname web -from web-older.json -image IMAGE web
 ```
 
-If the answer is `the policy of web pins other images than this one`, add the digest from the message to `image.digests`
+If the answer is `the policy of web does not allow this image`, add the digest from the message to `image.digests`
 in the copy in the same way. Do this in step 2 too, if you see this answer there.
 
 After that:
@@ -326,11 +326,11 @@ sum=$(scuro vault verify -identity vault-backup-keys/identity.key backups/web-DA
 grep -l "\"kernel_sha256\": *\"$sum\"" /var/lib/scuro/kernels/*/generations/*/manifest.json
 ```
 
-If it shows no file, this host does not have the kernel, and the old backup cannot start there. Otherwise, put the
-folder of that file for `FOLDER`, and pack the kernel:
+If it shows no file, this host does not have the kernel, and the old backup cannot start there. Otherwise, replace
+`DIR` with the directory of that file, and pack the kernel:
 
 ```sh
-tar -C FOLDER -cf old-kernel.tar manifest.json manifest.sig vmlinuz config
+tar -C DIR -cf old-kernel.tar manifest.json manifest.sig vmlinuz config
 ```
 
 For a GPU kernel, include `module-signing.x509` after `config` in the same command.
@@ -349,7 +349,7 @@ If the version and the publisher are correct, select it:
 sudo scuro kernel install cpu old-kernel.tar
 ```
 
-A host that already has a newer kernel of this publisher refuses the old one. Use another host for the proof. A VM with
+A host that already has a newer kernel of this publisher refuses the old one. Use another host for the test. A VM with
 a GPU also needs the driver volume that it used then.
 
 On the original host you do not install the kernel again. Scuro finds it by its checksum.
@@ -370,7 +370,7 @@ scuro vault ls -json
 |---|---|---|
 | Has the `id` that you wrote down | The current vault. It was not removed | Keep it. If the VM is not in the list, make it again with the `scuro create` command above, but with `web-today.json` |
 | Is not in the list | The current vault is removed, and the restore made nothing | Correct the cause and restore again. There is nothing to remove |
-| Has a different `id` | The restored old vault. If only its image failed, the vault is complete | Correct the cause. Then add the image with `scuro vault image web backups/web-DATE.scuro-vault.image`, and go on with `scuro create` |
+| Has a different `id` | The restored old vault. If only its image failed, the vault is complete | Correct the cause. Then add the image with `scuro vault image web backups/web-DATE.scuro-vault.image`, and continue with `scuro create` |
 
 To return to the current state when the restored vault is there, write down its new `id`. If `scuro ps -a` shows the VM
 `web`, stop it and remove it with `scuro rm web`. Remove the restored vault with `scuro vault rm -id ID web` and the new

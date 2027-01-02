@@ -216,7 +216,7 @@ func TestAskSpecFresh(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	for _, want := range []string{"What should the image be called?", "Which kernel should the VM boot?", "NVIDIA 595.99.02",
-		"images/gpu/workload-x.json", "not a valid name", "no such kernel file", "Already included", "pinned Debian snapshot"} {
+		"images/gpu/workload-x.json", "not a valid name", "no such kernel file", "Already included", "from the Debian snapshot"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}

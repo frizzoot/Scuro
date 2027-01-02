@@ -55,7 +55,7 @@ func ScanPolicyDirs(dirs []string) ([]PolFile, []string) {
 			continue
 		}
 		if err != nil {
-			issues = append(issues, "Cannot read the policy folder "+d+": "+pathErrText(err))
+			issues = append(issues, "Cannot read the policy directory "+d+": "+pathErrText(err))
 			continue
 		}
 		shown := HomeShort(d)

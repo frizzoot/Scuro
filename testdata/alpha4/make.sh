@@ -1,5 +1,5 @@
 #!/bin/sh
-# Write the files in this folder again, with the code of v0.1.0-alpha.4 and
+# Write the files in this directory again, with the code of v0.1.0-alpha.4 and
 # made-up data. Usage: sh testdata/alpha4/make.sh
 # The programs of ../alpha1 write the same data as there. The programs in make
 # add what alpha 2 to alpha 4 write for the first time.

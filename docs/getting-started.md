@@ -80,12 +80,11 @@ Then [start your first VM](#start-your-first-vm).
 - Removing the package stops the services. Settings, keys, images and vaults
   stay in `/etc/scuro` and `/var/lib/scuro`. The package leaves the selected
   kernel and existing Debian image in place.
-- On a running system the installer checks the
-  Debian image manifest, kernel digest and rollback floor before releasing the upgrade guard.
-  The guest verifies root filesystem blocks as it reads them. If the check fails, inspect the error
-  from `sudo scuro image check debian`, restore the trusted release or its publisher key
-  as indicated, then retry the same package install. For offline installs, run the check
-  after starting the services on the target host.
+- At the end, the package checks the signature, the kernel and the release of the Debian image.
+  No VM can start before this check is successful. If it fails, run
+  `sudo scuro image check debian`, correct the problem that it shows, and install the same
+  package again. If you install the package into a system that is not running, run this command
+  after the first start of the services.
 
 If a service fails during setup, check `sudo journalctl -u scuro-firewall -u scuro-helper -u scuro -n 30`.
 A package upgrade keeps the selected kernel, the images and the VMs. `scuro upgrade` brings
@@ -93,11 +92,11 @@ them up to date with the new version ([Upgrading](upgrade.md)).
 
 ### A package install that did not finish
 
-A full disk, a power cut or an interrupted package manager can stop an install in the middle. Then nobody
-knows which files are new, so Scuro starts no VM until the install is complete. `scuro start` and
+A full disk, a power failure or an interrupted package manager can stop an installation before it is complete.
+Some files are then new and others are old, so Scuro starts no VM until the installation is complete. `scuro start` and
 `scuro doctor` say "A Scuro package install is not finished", or "The last Scuro install did not finish"
-after a restart of the host. VMs, vaults and settings stay as they are. When the power goes off before any
-new file is in place, the old version goes on as before.
+after a reboot of the host. VMs, vaults and settings do not change. If the power fails before the first
+new file is installed, the old version continues to work.
 
 1. Correct the problem that the package manager printed. For example, free some disk space.
 2. Run the same install command again. On Debian and Ubuntu, `sudo dpkg --configure scuro` is enough if the
@@ -114,8 +113,8 @@ version has not started yet, because it can change the saved data:
 | Arch Linux | `sudo pacman -U ./FILE` |
 
 If the install says that a file such as `/etc/scuro/kernel-keys/scuro-release.pub` is empty or damaged, or that
-its folder is missing, it does not put the key back, because an administrator may have removed the trust. It
-prints the command that trusts the key again and the command that leaves it out. Run one of them, then install
+its directory is missing, it does not restore the key, because root may have removed it on purpose. The message shows
+two commands: one trusts the key again, and the other continues without the key. Run one of them, then install
 again. A first install that did not finish is completed without a question.
 
 ## Quick start from the archive
@@ -157,10 +156,10 @@ before it changes the host. A host that already has publisher keys keeps them. A
 release keys yourself in that case ([kernel trust](kernel.md#install-a-signed-release),
 [image trust](images.md#limit-a-key-to-some-image-names)).
 
-The extracted folder also carries the image specs. With `debootstrap` and the Debian archive
-keyring installed, `scuro build -y debian` rebuilds the Debian image from that folder on the
+The extracted directory also carries the image specs. With `debootstrap` and the Debian archive
+keyring installed, `scuro build -y debian` rebuilds the Debian image from that directory on the
 selected CPU kernel. The optional `base` and `workbench` images build in an isolated VM, from
-any other folder: `scuro build -y workbench` ([optional images](images.md#optional-images)).
+any other directory: `scuro build -y workbench` ([optional images](images.md#optional-images)).
 
 ## Quick start from source
 
@@ -196,7 +195,7 @@ your system.
 **Go.** The distribution's Go (1.21 or newer) is enough. The build pins one exact Go release
 (the `GOTOOLCHAIN` line of the `Makefile`), and Go downloads it on first use and checks it
 against Go's checksum database. To avoid that download, install that exact release from
-[go.dev/dl](https://go.dev/dl/) and put its `bin` folder first on your `PATH`; the build then
+[go.dev/dl](https://go.dev/dl/) and put its `bin` directory first on your `PATH`; the build then
 uses it as it is. The source route also downloads the Linux source and Debian's packages, so it
 needs network access. On a host without one, use a [package](#quick-start-from-a-package) or the
 [archive](#quick-start-from-the-archive).
@@ -212,7 +211,7 @@ sh packaging/install.sh
 This gets the newest release. Git reports a "detached HEAD" state, which is normal for a release.
 The `main` branch has the unfinished next version. To test it, leave out `--branch v0.1.0-alpha.4`.
 
-The installer asks for your sudo password when it needs it, so do not put `sudo` in front.
+The installer asks for your sudo password when it needs it, so do not run it with `sudo`.
 The installer checks the host and builds the programs. It compiles and signs the `cpu` guest kernel.
 Allow 2 to 10 minutes for this step, plus the download. The installer builds the signed `debian` bootstrap image.
 It downloads the Debian packages while the kernel compiles.
@@ -235,7 +234,7 @@ On first start, the signed `debian` bootstrap image starts the guest agent. It d
 and verifies Debian packages and installs a writable system in the VM's encrypted vault.
 Installation takes several minutes and needs internet access to the Debian package servers.
 The supplied policy permits these downloads and gives the VM a 6 GiB vault and a 128 MiB
-scratch disk. Later starts use the installed system. You can administer it with `sudo`.
+scratch disk. Later starts use the installed system. In the VM, you can use `sudo`.
 
 While waiting for SSH, Scuro shows the latest console message. Press Ctrl-C to cancel
 the connection attempt. Debian continues installing. Run `scuro ssh Debian` to reconnect.
@@ -243,8 +242,8 @@ Type `exit` to disconnect: the VM keeps running. `scuro create -start Debian` cr
 starts the VM without logging in. [The Debian machine](debian.md)
 
 `create -connect` checks the SSH port in the policy, the `ssh` client and the terminal before
-it saves anything. It logs in to the boot that it started and to no other. If the VM restarts
-or is replaced while Scuro waits, the connection stops with an error.
+it saves anything. If the VM restarts or another VM gets its name while Scuro waits, the connection
+stops with an error.
 
 ## Default names
 
@@ -346,8 +345,8 @@ scuro policy apply Debian "$work/debian.json"
 To go back, apply `"$work/original.json"` the same way. The change is for this VM only. New VMs made
 from `debian`, including those created by `scuro try debian`, still start from the template in `/etc/scuro/policies`.
 To make your file the template for your new VMs, copy it to `~/.config/scuro/policies/debian.json`
-as a separate step: a file there wins over the system template for every later `create` and `try`
-by that name.
+as a separate step. Each later `create` and `try` with that name then uses your file instead of the
+system template.
 
 Network rules can change while the VM is running. For CPU, memory or other boot settings,
 stop the VM, apply the policy to its saved definition, then run `scuro start Debian`.
@@ -398,7 +397,7 @@ installer refuses to continue while VMs run. `--force` stops them. The installer
 ## When installation stops
 
 The installer prints the reason and the last lines of the log. Fix it and run the same
-command again from the same directory. `scuro doctor` lists every check with a remedy, in three groups: Required, Image builds and Optional features. Its last line says whether VMs can run on this host.
+command again from the same directory. `scuro doctor` lists every check with a remedy, in three groups: Required, Image builds and Optional features. Its last line shows if VMs can run on this host.
 
 | Where it stopped | What to do |
 | --- | --- |
@@ -415,8 +414,8 @@ message. [Debian first boot and recovery](debian.md)
 
 ## Uninstall
 
-Stop your VMs with `scuro stop NAME` and give back any GPU first. Then run the
-uninstaller as your regular user:
+Stop your VMs with `scuro stop NAME`. If Scuro has a GPU, return it to the host with
+`scuro gpu give`. Then run the uninstaller as your regular user:
 
 ```sh
 scuro uninstall -check
@@ -427,7 +426,7 @@ It stops the services, removes the firewall table, the programs, the units, the
 `scuro ssh -setup` lines in `~/.ssh/config` and the other files the installer
 added, and asks before it changes anything. `-check` lists the changes it plans
 to make. The installer keeps the uninstaller in `/usr/local/libexec/scuro`, so the
-source folder is not needed; `sh packaging/uninstall.sh` from a source folder or
+source directory is not needed; `sh packaging/uninstall.sh` from a source directory or
 release archive does the same. The uninstaller refuses if a VM
 is running, a GPU is assigned or reserved for VMs, or Scuro is installed
 through a package manager. Your VMs, images, vaults,
@@ -436,10 +435,10 @@ back.
 
 **To delete saved data**, preview the list with `scuro uninstall -check -purge`.
 Run `scuro uninstall -purge` in a terminal and type `delete` to confirm removal of
-the Scuro data, your configuration and build folders (`~/.config/scuro`,
+the Scuro data, your configuration and build directories (`~/.config/scuro`,
 `~/.local/state/scuro` and `~/scuro-kernel`), and the service user.
 [Back up personal projects](projects.md#move-or-back-up-a-project) outside
-`~/.config/scuro` before a purge. The purge lists other users' folders but leaves them in place.
+`~/.config/scuro` before a purge. The purge lists other users' directories but leaves them in place.
 A removal that keeps the data leaves the uninstaller in `/usr/local/libexec/scuro/packaging`.
 Run `sh /usr/local/libexec/scuro/packaging/uninstall.sh --purge` later to delete the data.
 A custom kernel build directory set by `SCURO_KERNEL_DIR` stays. Back up the
@@ -461,11 +460,11 @@ manager for your host.
 These commands remove the installed package and keep the saved data.
 On Debian and Ubuntu, `sudo apt purge scuro` also deletes the data in `/etc/scuro`,
 `/var/lib/scuro`, `/var/lib/scuro-daemon` and `/var/log/scuro`, and the `scuro` user.
-It leaves any of those that holds a mounted vault or disk, or is a symbolic link, and
-says so. It deletes nothing when it cannot read the host's mount list. When anything
-stays, the purge fails, keeps the `scuro` user and group for the data that is left, and
-keeps the package listed: resolve the problem it names, then run `sudo dpkg --purge scuro`
-again. On Fedora and Arch Linux, delete those folders yourself after the removal.
+It does not delete a directory that is a symbolic link or that contains a mounted vault or
+disk, and prints a message about it. If it cannot read the mounts of the host, it deletes
+nothing. If some data remains, the purge fails, and the `scuro` user, its group and the package
+entry remain too. Correct the problem in the message, then run `sudo dpkg --purge scuro`
+again. On Fedora and Arch Linux, delete those directories yourself after the removal.
 When Scuro was installed from source or from the archive after the removal, the purge
 keeps the data for that install and clears only the package's entry.
 Each user's `~/.config/scuro`, `~/.local/state/scuro` and `~/scuro-kernel` stay on every
@@ -475,7 +474,7 @@ For a source or standalone install, use the uninstaller above.
 ### Switch installers
 
 Use the same installer for updates. For a source install, stop your VMs and run this in the
-Scuro folder. Set `release` to the tag of the new [release](https://github.com/frizzoot/Scuro/releases):
+Scuro directory. Set `release` to the tag of the new [release](https://github.com/frizzoot/Scuro/releases):
 
 ```sh
 release='REPLACE_WITH_RELEASE_TAG' &&
@@ -517,8 +516,8 @@ Keep `/etc/scuro`, `/var/lib/scuro`, and `/var/lib/scuro-daemon` for either swit
 ## Other systems
 
 **Fedora and Arch** run VMs the same way. On Arch, reboot after a kernel update before
-installing, or `modprobe` and `nft` fail. On Fedora, SELinux can block things: look at
-`ausearch -m avc` if a service will not start.
+installing, or `modprobe` and `nft` fail. On Fedora, SELinux can stop a service. If a service
+does not start, run `sudo ausearch -m avc`.
 
 **Not supported as a host:** Alpine and other non-systemd systems, NixOS, 32-bit ARM.
 
@@ -544,10 +543,10 @@ If the computer has Scuro from source, read [Switch installers](#switch-installe
    and `qemu-system-aarch64` instead of `qemu-system-x86` on Arch. Scuro needs QEMU 7.1 or newer. The other tools
    have the same names.
 2. Raspberry Pi OS starts with the memory limits of the kernel off. Scuro cannot limit a VM without them. Add
-   `cgroup_enable=memory` to the end of the only line in `/boot/firmware/cmdline.txt`, then restart the computer.
+   `cgroup_enable=memory` to the end of the only line in `/boot/firmware/cmdline.txt`, then reboot.
    The package and the installer stop with a message when this is missing.
-   Its folder `/tmp` is in memory, so save vault backups in another folder.
-3. Keep `/var/lib/scuro` and the build folder on an SSD. An SD card is slow, and the writes of a vault wear it out.
+   Its directory `/tmp` is in memory, so save vault backups in another directory.
+3. Keep `/var/lib/scuro` and the build directory on an SSD. An SD card is slow, and the writes of a vault wear it out.
    If the system is on an SD card and the SSD is mounted at `/mnt/ssd`, run this once, before the install:
 
    ```sh
@@ -569,12 +568,12 @@ about 10 minutes in all. The first start of a Debian VM takes about 25 seconds u
 
 - GPU VMs and imported disk images do not work. Scuro Desktop has no ARM version. Use the command line or
   `scuro dashboard`.
-- An image, a kernel or a vault backup works only on the architecture that made it. Scuro refuses the other one before
-  it changes anything.
+- An image, a kernel or a vault backup works only on the architecture that made it. Scuro refuses one from the other architecture
+  before it changes anything.
 - A Raspberry Pi has no TPM chip, so [stored secrets](secrets.md) are not encrypted on its disk. Only root and the
   Scuro service can read the file. The virtual TPM of each VM works, so vaults are encrypted.
-- The log of each VM has one line about a TPM error 256 at the start. It means nothing: no firmware starts the virtual
-  TPM on ARM, so the guest kernel does it itself.
+- The log of each VM has one line about a TPM error 256 at the start. You can ignore it. On ARM, no
+  firmware starts the virtual TPM, so the guest kernel starts it.
 - Encrypted disks need a processor with AES instructions to be fast. The Raspberry Pi 5 has them, and the Raspberry
   Pi 4 does not.
 

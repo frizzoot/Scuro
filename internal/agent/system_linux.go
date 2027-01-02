@@ -295,7 +295,7 @@ func startInstall(root string) error {
 			continue
 		}
 		if !resuming {
-			return errors.New("system: the vault holds files but no installed system. Leaving it untouched (restore it from a backup, or remove the machine's vault to start over)")
+			return errors.New("system: the vault holds files but no installed system. It was not changed. Restore it from a backup, or remove the vault of the machine to install the system again")
 		}
 	}
 	if resuming {

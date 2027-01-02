@@ -113,8 +113,8 @@ func TestNewPolicy(t *testing.T) {
 }
 
 // A copy is the same bytes under a new file name, the hostname in it
-// included, in the source's folder first. Only a file of the same name in
-// that folder is in the way.
+// included, in the source's directory first. Only a file of the same name in
+// that directory is in the way.
 func TestCopyPolicy(t *testing.T) {
 	m := polModel(t, polBase, "", false)
 	press(m, "c")

@@ -41,8 +41,8 @@ const (
 // debianLayout is where Debian's packages of one architecture keep the shared
 // libraries and the dynamic loader.
 type debianLayout struct {
-	libs   string // folder below lib and usr/lib
-	loader string // folder of the loader, which every program names
+	libs   string // directory below lib and usr/lib
+	loader string // directory of the loader, which every program names
 }
 
 var debianLayouts = map[string]debianLayout{
@@ -552,7 +552,7 @@ var publicTreeFiles = map[string]os.FileMode{
 	"usr/sbin/shutdown":                  0o755,
 }
 
-// publicTreeModes sets the modes of these files and of the folders that lead to them. A
+// publicTreeModes sets the modes of these files and of the directories that lead to them. A
 // checkout that was made with a private umask has them for its owner only. Everything else
 // keeps its mode, because the tree of another image can have private files anywhere.
 func publicTreeModes(tree string) error {
@@ -579,7 +579,7 @@ func publicTreeModes(tree string) error {
 	return nil
 }
 
-// plainPath reports whether file is a regular file and each of dirs a real folder. A
+// plainPath reports whether file is a regular file and each of dirs a real directory. A
 // change of a mode follows a link, which can lead out of the tree.
 func plainPath(file string, dirs []string) (bool, error) {
 	for _, dir := range slices.Backward(dirs) {

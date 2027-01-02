@@ -236,7 +236,7 @@ func (m *dashModel) pageKeys() []hk {
 				}
 				return append(keys, k(0, "Esc Back"), help)
 			}
-			keys := []hk{sel, sec, k(0, "Enter Open"), k(1, "p Project"), k(1, "o Open Folder")}
+			keys := []hk{sel, sec, k(0, "Enter Open"), k(1, "p Project"), k(1, "o Open Directory")}
 			if !ro {
 				keys = append(keys, k(0, "n New"))
 				if len(m.projects) > 0 {
@@ -455,7 +455,7 @@ var helpGeneral = []helpEntry{
 	{"General", "Tab, Shift-Tab", "Next, Previous", "Next or Previous Screen"},
 	{"General", "←→, [ ]", "Sections", "Sections of the Current Screen"},
 	{"General", "↑↓, j k", "Select", "Move the Selection"},
-	{"General", "m", "Activity", "What the Bottom Line Said This Session"},
+	{"General", "m", "Activity", "Messages and Results of This Session"},
 	{"General", "Esc", "Back", "Close a Page or Clear a Message"},
 	{"General", "q", "Quit", "Leave the Dashboard (VMs Keep Running)"},
 }
@@ -474,12 +474,12 @@ func helpMachineActions() []helpEntry {
 var helpTopics = map[string][]helpEntry{
 	"Home": {
 		{"Home", "p", "Project", "Show One Project or All on Inventory, Attention and Activity"},
-		{"Home", "Esc", "Back", "After Enter, Return From the List to Where You Were"},
-		{"Inventory", "Enter", "Open", "List of the Selected Kind of Resource"},
+		{"Home", "Esc", "Back", "After Enter, Go Back to the Previous List"},
+		{"Inventory", "Enter", "Open", "List the Resources of the Selected Row"},
 		{"Inventory", "i", "Breakdown", "Split the Count Into Its Groups, Then Open One Resource"},
-		{"Inventory", "r", "Refresh", "Read the Inventory Again, Verifying Kernels"},
+		{"Inventory", "r", "Refresh", "Read the Inventory Again and Verify the Kernels"},
 		{"Projects", "Enter", "Open", "Members, Routes and the Check"},
-		{"Projects", "o", "Open Folder", "Check a Project by Path"},
+		{"Projects", "o", "Open Directory", "Check a Project by Path"},
 		{"Projects", "n", "New", "Create an Empty Project"},
 		{"Projects", "d", "Delete", "Delete a Project File, Keeping Its VMs, Policies and Other Files"},
 		{"Projects", "r", "Check", "Check Again"},
@@ -494,13 +494,13 @@ var helpTopics = map[string][]helpEntry{
 		{"Project", "D", "Delete Project", "Delete the Project File, Keeping Its VMs, Policies and Other Files"},
 		{"Attention", "Enter", "Open", "Go to the Affected Resource"},
 		{"Attention", "i", "Affected VMs", "VMs That Use the Selected Image"},
-		{"Attention", "f", "Show", "All, Errors, Warnings or Unchecked (Kept From an Earlier Read)"},
+		{"Attention", "f", "Show", "All, Errors, Warnings or Unchecked (From an Earlier Read)"},
 		{"Attention", "r", "Recheck", "Read the Inventory Again"},
 		{"Activity", "↑↓, PgUp/PgDn", "Select", "Older and Newer Entries"},
 		{"Activity", "Enter", "Details", "Time, Result, Target, Projects and Each Step of the Entry"},
 		{"Activity", "f", "Show", "All, Problems, Actions, Changes or Messages"},
 		{"Activity", "End", "Latest", "Follow the Newest Entry Again"},
-		{"Activity", "Enter (Details)", "Open in Machines", "The Entry's VM, When the Same VM Is Listed. Not a Newer VM of the Same Name"},
+		{"Activity", "Enter (Details)", "Open in Machines", "Show the VM of the Entry. Not Available if a Newer VM Has Its Name"},
 		{"Activity", "↑↓, PgUp/PgDn (Details)", "Scroll", "A Long Entry. Its Result Stays in View"},
 	},
 	"Machines": append(append([]helpEntry{
@@ -512,7 +512,7 @@ var helpTopics = map[string][]helpEntry{
 		{"View", "f", "Forwards", "Background Forwards on the Network Screen"},
 	}, helpMachineActions()...), []helpEntry{
 		{"Connect", "o", "Open Terminal", "Log In Over SSH in This Terminal. A Stopped VM Starts First"},
-		{"Manage", "n", "New", "New VM, Filled In: Change Any Setting, Then Create"},
+		{"Manage", "n", "New", "Create a VM. The Form Is Already Filled In"},
 		{"Manage", "c", "Clone", "Same Image and Policy, New Empty Storage"},
 		{"Manage", "R", "Edit Label", "Change the Label. The Hostname Stays"},
 		{"Manage", "P", "Apply Policy File", "Choose a Policy File, Review the Changes, Then Apply"},
@@ -540,7 +540,7 @@ var helpTopics = map[string][]helpEntry{
 		{"Settings", "Enter", "Change", "Change the Setting, Open or Close a Group, or Run the Selected Action"},
 		{"Settings", "←→", "Open or Close", "Open or Close a Group. On the Actions, Choose an Action"},
 		{"Settings", "v", "Review Policy", "Open the Complete Policy"},
-		{"Settings", "p", "Capacity", "Check Memory, Storage, and Boot Inputs on This Host Now"},
+		{"Settings", "p", "Capacity", "Check Memory, Storage and Boot Files on This Host"},
 		{"Actions", "c", "Create and Connect", "Create and Start the VM, Then Log In Over SSH in This Terminal"},
 		{"Actions", "y", "Create and Start", "Save the VM and Start It"},
 		{"Actions", "s", "Save Stopped", "Save the VM, Stopped, When the Settings Are Valid"},
@@ -551,10 +551,10 @@ var helpTopics = map[string][]helpEntry{
 		{"Routes", "x", "Remove Rule", "Review What Each VM Loses, Then Remove the Rules of the Route"},
 		{"Routes", "n", "Connect", "Choose Two VMs and a Port, Review, Then Allow the Route on Both"},
 		{"Routes", "f", "Show", "All, Needs Review, Waiting, Remote or Host Forwards"},
-		{"Host Access", "a", "Allow in Firewall", "Review Who Asks for It, Then Allow the Port or Range"},
-		{"Host Access", "d", "Remove Allowance", "Review Who Loses It, Then Remove the Firewall Rule"},
+		{"Host Access", "a", "Allow in Firewall", "Review Which VMs Request It, Then Allow the Port or Range"},
+		{"Host Access", "d", "Remove Allowance", "Review Which VMs Lose Access, Then Remove the Firewall Rule"},
 		{"Forwards", "Enter", "Details", "Local Address, VM Port and State"},
-		{"Forwards", "n", "New", "Forward a VM Port to This Machine"},
+		{"Forwards", "n", "New", "Forward a VM Port to This Host"},
 		{"Forwards", "d", "Close", "Close the Selected Forward"},
 		{"Peers, Interfaces", "Enter", "Details", "The Selected Paired Host or Host Interface"},
 		{"Network Activity", "Enter", "Details", "What the Result Means, With the VM's Rules and Route. A Site Without a Rule Can Get a Read-Only One"},
@@ -566,10 +566,10 @@ var helpTopics = map[string][]helpEntry{
 		{"Vaults", "Enter", "Details", "Protection, Usage and Recorded Boot"},
 		{"Vaults", "g", "Recovery Keys", "Generate a Private and a Public Recovery Key"},
 		{"Vaults", "b", "Back Up", "Save a Stopped Encrypted Vault and Its Encrypted TPM Package"},
-		{"Vaults", "v", "Verify Backup", "Check a Backup With a Private Identity File. Guest Unlock Is Not Tested"},
+		{"Vaults", "v", "Verify Backup", "Check a Backup With the Private Recovery Key. No VM Starts"},
 		{"Vaults", "r", "Restore", "Restore a Backup Under Its Original Name (No VM Starts)"},
 		{"Vaults", "u", "Upgrade", "Let the Vault Open With the New Kernel, Image and Settings (Press Again to Confirm)"},
-		{"Vaults", "B", "Start Previous Boot Once", "Start Once With the Boot Recorded Before the Upgrade"},
+		{"Vaults", "B", "Start Previous Boot Once", "Start Once With the Kernel, Image and Settings From Before the Upgrade"},
 		{"Images", "r", "New VM", "Open New VM With This Image"},
 		{"Images", "s", "Sign", "Sign the Image With the Local Signing Key"},
 		{"Images", "p", "Review Unusable", "Review, Then Remove, Every Image That Cannot Start"},
@@ -599,14 +599,14 @@ var helpTopics = map[string][]helpEntry{
 	"Host": {
 		{"Overview", "↑↓, PgUp/PgDn", "Scroll", "Scroll When the Panels Do Not Fit"},
 		{"Overview", "r", "Refresh", "Read Host Hardware and VM Usage Again"},
-		{"GPUs", "t", "Take for VMs", "Hand the GPU to VMs. The Desktop Can Stop"},
+		{"GPUs", "t", "Take for VMs", "Take the GPU From the Host for VMs. The Desktop Can Stop"},
 		{"GPUs", "g", "Give Back to Host", "Return the GPU to the Host"},
 		{"Doctor", "f", "Show", "Toggle Between All Checks and Warnings or Errors Only"},
 		{"Doctor", "r", "Refresh", "Run the Host Checks Again"},
 		{"Controls", "Enter", "Review", "Review the Selected Action Before Confirming"},
 		{"Controls", "Enter", "Change Scope", "Whole Host Requires Root"},
 		{"Controls", "y", "Apply", "Apply the Reviewed Action"},
-		{"Controls", "Other Key", "Cancel", "Leave Workloads Unchanged"},
+		{"Controls", "Other Key", "Cancel", "Change Nothing"},
 	},
 	"Settings": {
 		{"Settings", "Enter", "Change", "Choose a Value From the List"},

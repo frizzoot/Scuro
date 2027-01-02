@@ -45,7 +45,7 @@ func execInstance(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	fs.Var(&env, "env", "extra KEY=VALUE for the command (repeat)")
 	secs := fs.Int("t", 0, "stop the command after this many seconds (0: no limit)")
 	maxBytes := fs.Int64("max-bytes", 0, "stop if guest stdout exceeds this many bytes")
-	noStdin := fs.Bool("no-stdin", false, "send EOF to the command without reading local stdin")
+	noStdin := fs.Bool("no-stdin", false, "do not read stdin; the command gets an empty stdin")
 	asJSON := fs.Bool("json", false, "wait, then print the exit code and output as JSON")
 	wait := fs.Int("wait", 0, "with -check, wait this many seconds for the guest agent on this VM instance to accept commands")
 	check := fs.Bool("check", false, "check whether the VM can accept commands without starting one")
@@ -450,7 +450,7 @@ func waitExecSize(name, expected string, wait time.Duration, size *proto.ExecSiz
 	}
 	v, ok := app.VMOfName(list.VMs, name)
 	if !ok || v.Instance == "" || expected != "" && expected != v.Instance {
-		return fail(execWaitChanged, fmt.Errorf("%s stopped or changed. Inspect scuro logs -n 20 %s", name, name))
+		return fail(execWaitChanged, fmt.Errorf("%s stopped or changed. Read its log: scuro logs -n 20 %s", name, name))
 	}
 	if v.NoAgent || v.ExecState == "disabled" || v.State == helperipc.StatePaused {
 		return fail(execWaitOff, fmt.Errorf("commands unavailable for %s. Check its guest agent, running state and network.host_exec", name))
@@ -472,10 +472,10 @@ func waitExecSize(name, expected string, wait time.Duration, size *proto.ExecSiz
 		case execWaitUnsupported:
 			return fail(reason, errors.New(last))
 		default:
-			return fail(reason, fmt.Errorf("%s. Inspect scuro logs -n 20 %s", last, name))
+			return fail(reason, fmt.Errorf("%s. Read its log: scuro logs -n 20 %s", last, name))
 		}
 		time.Sleep(min(delay, time.Until(deadline)))
 		delay = min(delay*2, time.Second)
 	}
-	return fail(execWaitTimeout, fmt.Errorf("%s did not accept guest commands within %s (%s). Inspect scuro logs -n 20 %s", name, wait, last, name))
+	return fail(execWaitTimeout, fmt.Errorf("%s did not accept commands within %s (%s). Read its log: scuro logs -n 20 %s", name, wait, last, name))
 }

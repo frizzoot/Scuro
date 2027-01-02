@@ -23,7 +23,7 @@ command -v systemctl >/dev/null || fail "Cannot inspect live Scuro services: sys
 # turns off. Say so before the package changes the host.
 CONTROLLERS=/sys/fs/cgroup/cgroup.controllers
 if [ -f "$CONTROLLERS" ] && ! grep -qw memory "$CONTROLLERS"; then
-  fail "The kernel does not limit the memory of programs, which Scuro needs for each VM. Add cgroup_enable=memory to the kernel command line, restart the host, then install again. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt"
+  fail "The kernel does not limit the memory of programs, which Scuro needs for each VM. Add cgroup_enable=memory to the kernel command line, reboot the host, then install again. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt"
 fi
 
 live=0
@@ -56,8 +56,8 @@ if [ "$live" -ne 0 ] || [ -S "$SOCKET" ]; then
   fi
 fi
 
-# A restart clears /run. This mark on the disk outlasts a power cut, so that no VM
-# starts with half of the new files. The post-install step removes it.
+# A reboot clears /run. This mark is on the disk, so it is still there after a power
+# failure, and no VM starts with only some of the new files. The post-install step removes it.
 if [ ! -e "$UNFINISHED" ]; then
   { [ -d /var/lib/scuro ] || mkdir -m 0755 /var/lib/scuro; } && : >"$UNFINISHED" && sync -f "$UNFINISHED" ||
     fail "Could not write $UNFINISHED. Check the disk"

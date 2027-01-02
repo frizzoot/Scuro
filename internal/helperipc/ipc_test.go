@@ -126,17 +126,17 @@ func TestCallTimesOutOnSilentHelper(t *testing.T) {
 
 func TestPlainErrorDropsOnlyLeadingComponentNames(t *testing.T) {
 	for in, want := range map[string]string{
-		"helper: the policy of web pins other images": "the policy of web pins other images",
-		"helper: vault: stop the VM first":            "stop the VM first",
-		"vault backup: age failed":                    "age failed",
-		"vault backup metadata: trailing JSON":        "trailing JSON",
-		"tpm: no device":                              "no device",
-		"vault:":                                      "vault:",
-		"helper: ":                                    "helper: ",
-		"stop the VM first: helper: busy":             "stop the VM first: helper: busy",
-		"policy: network.egress is not allowed":       "policy: network.egress is not allowed",
-		"vaulted: not a component":                    "vaulted: not a component",
-		"":                                            "",
+		"helper: the policy of web does not allow this image": "the policy of web does not allow this image",
+		"helper: vault: stop the VM first":                    "stop the VM first",
+		"vault backup: age failed":                            "age failed",
+		"vault backup metadata: trailing JSON":                "trailing JSON",
+		"tpm: no device":                                      "no device",
+		"vault:":                                              "vault:",
+		"helper: ":                                            "helper: ",
+		"stop the VM first: helper: busy":                     "stop the VM first: helper: busy",
+		"policy: network.egress is not allowed":               "policy: network.egress is not allowed",
+		"vaulted: not a component":                            "vaulted: not a component",
+		"":                                                    "",
 	} {
 		if got := PlainError(in); got != want {
 			t.Errorf("PlainError(%q) = %q, want %q", in, got, want)

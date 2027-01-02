@@ -182,7 +182,7 @@ func GPUHandoff(verb, addr string, stdout, stderr io.Writer, display, confirmed 
 				term.UIErr(stderr, "No active GPU transfer for "+addr, "Check scuro gpu ls")
 				return 1
 			}
-			term.UIOK(stdout, "No card is handed to VMs")
+			term.UIOK(stdout, "No card is available for VMs")
 			return 0
 		}
 	}
@@ -199,7 +199,7 @@ func GPUHandoff(verb, addr string, stdout, stderr io.Writer, display, confirmed 
 		}
 	}
 	if verb == "start" {
-		term.UIOK(stdout, "Handed GPU %s to VMs", addr)
+		term.UIOK(stdout, "GPU %s is available for VMs", addr)
 		if display && confirmed {
 			if rc := GPUKeep(io.Discard, stderr); rc != 0 {
 				term.UIWarn(stdout, "The card returns to the host in %d seconds. Keep it for VMs with: scuro gpu keep", GPUConfirmSeconds)
@@ -228,16 +228,16 @@ func GPUBusy(resp *helperipc.Response, addr string) string {
 func HoldReason(code string) string {
 	switch code {
 	case "partial_bind":
-		return "Device binding stopped after a possible driver change"
+		return "The change to the vfio-pci driver stopped before it was complete"
 	case "reset_or_rebind_failed":
-		return "Device reset or driver reattachment failed"
+		return "The reset of the card failed, or its driver could not use it again"
 	case "cgroup_busy":
-		return "Could not confirm that VM processes exited"
+		return "Processes of the VM can still be running"
 	case "uid_cleanup_failed":
-		return "VM user cleanup incomplete"
+		return "The cleanup of the UID of the VM is not complete"
 	case "unrecorded_ownership":
-		return "VM-owned VFIO device without a guard"
+		return "The device belongs to the UID of a VM that Scuro has no record of"
 	default:
-		return "Retained UID guard after interrupted cleanup"
+		return "A cleanup was interrupted, so the UID of the VM is still locked"
 	}
 }

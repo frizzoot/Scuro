@@ -196,7 +196,7 @@ func (s *Store) readSelection(kind string) (selection, error) {
 		return out, err
 	}
 	if out.Schema != 1 || !hexRE.MatchString(out.Digest) || out.Release == 0 || out.Release > MaxRelease {
-		return out, errors.New("kernel: invalid selected generation")
+		return out, errors.New("kernel: the record of the selected kernel is not valid")
 	}
 	return out, nil
 }
@@ -212,7 +212,7 @@ func (s *Store) generation(kind, digest string, keys []imagesig.PublicKey) (*Inf
 	}
 	for _, entry := range entries {
 		if _, ok := sizes[entry.Name()]; !ok {
-			return nil, errors.New("kernel: unexpected generation artifact")
+			return nil, errors.New("kernel: unexpected file in a stored kernel release")
 		}
 		if err := checkedPath(filepath.Join(dir, entry.Name()), s.requireRoot); err != nil {
 			return nil, err
@@ -223,7 +223,7 @@ func (s *Store) generation(kind, digest string, keys []imagesig.PublicKey) (*Inf
 		return nil, err
 	}
 	if info.Digest != digest {
-		return nil, errors.New("kernel: generation identity mismatch")
+		return nil, errors.New("kernel: a stored kernel release does not match its digest")
 	}
 	return info, nil
 }
@@ -247,7 +247,7 @@ func (s *Store) Current(kind string) (*Info, error) {
 		return nil, err
 	}
 	if info.Release != record.Release {
-		return nil, errors.New("kernel: selected release differs from the retained generation")
+		return nil, errors.New("kernel: the release number of the selected kernel does not match its stored files")
 	}
 	return info, nil
 }
@@ -256,7 +256,7 @@ func (s *Store) Current(kind string) (*Info, error) {
 // It does not change the selected generation or override publisher revocation.
 func (s *Store) Retained(kind, kernelSHA string) (*Info, error) {
 	if !Kind(kind) || !hexRE.MatchString(kernelSHA) {
-		return nil, errors.New("kernel: invalid retained kernel kind or digest")
+		return nil, errors.New("kernel: invalid kernel kind or digest")
 	}
 	keys, err := s.Keys()
 	if err != nil {
@@ -271,7 +271,7 @@ func (s *Store) Retained(kind, kernelSHA string) (*Info, error) {
 		return nil, err
 	}
 	if len(entries) > 10000 {
-		return nil, errors.New("kernel: too many retained generations")
+		return nil, errors.New("kernel: too many stored kernel releases")
 	}
 	var verificationErr error
 	for _, entry := range entries {
@@ -296,9 +296,9 @@ func (s *Store) Retained(kind, kernelSHA string) (*Info, error) {
 		}
 	}
 	if verificationErr != nil {
-		return nil, fmt.Errorf("kernel: retained %s kernel could not be verified: %w", kind, verificationErr)
+		return nil, fmt.Errorf("kernel: the stored %s kernel cannot be verified: %w", kind, verificationErr)
 	}
-	return nil, fmt.Errorf("kernel: retained %s kernel %s is unavailable", kind, kernelSHA)
+	return nil, fmt.Errorf("kernel: the %s kernel %s is not stored on this host", kind, kernelSHA)
 }
 
 func syncDir(path string) error {
@@ -326,12 +326,12 @@ func (s *Store) retainedFloor(kind string) (uint64, error) {
 		return 0, err
 	}
 	if len(entries) > 10000 {
-		return 0, errors.New("kernel: too many retained generations")
+		return 0, errors.New("kernel: too many stored kernel releases")
 	}
 	var floor uint64
 	for _, entry := range entries {
 		if !hexRE.MatchString(entry.Name()) || !entry.IsDir() {
-			return 0, errors.New("kernel: uncertain retained generation")
+			return 0, errors.New("kernel: unexpected entry in the directory of the stored kernel releases")
 		}
 		path := filepath.Join(dir, entry.Name(), "manifest.json")
 		if err := checkedPath(path, s.requireRoot); err != nil {
@@ -343,7 +343,7 @@ func (s *Store) retainedFloor(kind string) (uint64, error) {
 		}
 		var m Manifest
 		if sum(data) != entry.Name() {
-			return 0, errors.New("kernel: retained manifest identity changed")
+			return 0, errors.New("kernel: the manifest of a stored kernel release was changed")
 		}
 		if err := strictjson.StoredVersion(data, &m, "schema_version", 1); err != nil {
 			return 0, err
@@ -428,7 +428,7 @@ func (s *Store) Install(kind string, input io.Reader) (*Info, error) {
 			return nil, err
 		}
 		if err := syncDir(generations); err != nil {
-			return nil, fmt.Errorf("kernel: generation retained, selection unchanged: %w", err)
+			return nil, fmt.Errorf("kernel: the new release is stored, but the selected kernel did not change: %w", err)
 		}
 	}
 	// Revalidate trust immediately before activation, including an existing target.
@@ -463,7 +463,7 @@ func (s *Store) Install(kind string, input io.Reader) (*Info, error) {
 		return nil, err
 	}
 	if err := syncDir(base); err != nil {
-		return nil, fmt.Errorf("kernel: selection may have changed. Inspect status before retrying: %w", err)
+		return nil, fmt.Errorf("kernel: the selected kernel can have changed. Check it with scuro kernel ls before the next try: %w", err)
 	}
 	return next, nil
 }
@@ -540,7 +540,7 @@ func (s *Store) checkRelease(kind string, next *Info, keys []imagesig.PublicKey)
 		floor = max(floor, current.Release)
 	}
 	if next.Release < floor {
-		return nil, fmt.Errorf("kernel: release %d is below retained floor %d", next.Release, floor)
+		return nil, fmt.Errorf("kernel: release %d is older than release %d, which was already installed on this host", next.Release, floor)
 	}
 	// A different artifact at the same release would erase release identity.
 	generations := filepath.Join(s.Dir, kind, "generations")
@@ -558,7 +558,7 @@ func (s *Store) checkRelease(kind string, next *Info, keys []imagesig.PublicKey)
 			return nil, err
 		}
 		if old.Release == next.Release && entry.Name() != next.Digest {
-			return nil, errors.New("kernel: release already identifies a different generation")
+			return nil, errors.New("kernel: a different kernel with the same release number is already installed")
 		}
 	}
 	// An exact retry must not hide damage to the already retained target.

@@ -15,7 +15,7 @@ import (
 
 // New file and copy file, in the Policy Files section of the Access screen. Both
 // write a file into the first policy directory the user can write to (the
-// folder of the file copied, when it can take the copy), never over a file,
+// directory of the file copied, when it can take the copy), never over a file,
 // then show it selected and say where it went. A new file has the content of
 // `scuro policy new`; a copy has the same bytes as its source, the hostname
 // in it included.
@@ -421,7 +421,7 @@ func (m *dashModel) policyCopy(f app.PolFile, back dashMode) *app.DashAction {
 			m.say(why, true)
 			return nil
 		case m.fileTaken(file, f.Dir):
-			m.say("A file named "+file+" exists in that folder. Choose another name", true)
+			m.say("A file named "+file+" exists in that directory. Choose another name", true)
 			return nil
 		}
 		return m.start(&app.DashAction{Req: helperipc.Request{Op: opPolicyWrite}, Argv: []string{file, string(f.Text), filepath.Dir(f.Path)},

@@ -19,7 +19,7 @@ import (
 // The Policy Files section of the Access screen: the policy files you can use
 // (the same directories as `scuro create -from NAME`) and whether each is
 // valid. A row is a file: its name, the hostname written in it and its
-// folder. A file says nothing about which VMs use it: applying copies its
+// directory. A file says nothing about which VMs use it: applying copies its
 // settings into one VM's own policy, and a later edit of the file changes
 // no VM. Opening one shows it in plain words. Apply to VM (policy_apply.go)
 // compares it with a VM the user chooses and applies it after a review.
@@ -144,7 +144,7 @@ func (m *dashModel) policiesScreen(w, room int) []string {
 			room--
 		}
 	}
-	cols := []tcol{{head: "POLICY FILE", mid: true}, {head: "CHECK"}, {head: "HOSTNAME IN FILE", drop: 2}, {head: "FOLDER", drop: 1, last: true}}
+	cols := []tcol{{head: "POLICY FILE", mid: true}, {head: "CHECK"}, {head: "HOSTNAME IN FILE", drop: 2}, {head: "DIRECTORY", drop: 1, last: true}}
 	var rows [][]tcell
 	for _, f := range m.polFiles {
 		check, style, host := "Valid", term.AnsiGreen, "-"
@@ -570,7 +570,7 @@ func fileOrigin(f app.PolFile) string {
 	return origin
 }
 
-// personalPolicyDir is this account's own folder of policy files.
+// personalPolicyDir is this account's own directory of policy files.
 func personalPolicyDir() string {
 	if home, err := os.UserHomeDir(); err == nil {
 		return filepath.Join(home, ".config", "scuro", "policies")
@@ -579,7 +579,7 @@ func personalPolicyDir() string {
 }
 
 // personalCopyName is a file name for a personal copy of file that no
-// listed file of the personal folder has: the same name, else name-copy,
+// listed file of the personal directory has: the same name, else name-copy,
 // name-copy-2 and so on. The write itself never replaces a file either.
 func (m *dashModel) personalCopyName(file string) string {
 	dir := app.HomeShort(personalPolicyDir())
@@ -609,7 +609,7 @@ func (m *dashModel) readOnlyFile(f app.PolFile, back dashMode) *app.DashAction {
 		info = append(info, "Personal copy: "+app.HomeShort(filepath.Join(dir, copyName)))
 		items = append(items,
 			menuItem{label: "Make Personal Copy", note: "The Original Stays As It Is"},
-			menuItem{label: "Make Copy and Edit", note: "Copy to Personal Folder and Open in Editor"},
+			menuItem{label: "Make Copy and Edit", note: "Copy to Personal Directory and Open in Editor"},
 		)
 	}
 	m.askMenuInfo("Read-Only Policy File", info, items, 0, back, func(i int) *app.DashAction {

@@ -273,8 +273,8 @@ func LoadFirewall() (*firewall.Settings, error) { return firewall.LoadSettings(f
 
 func FwUnset(err error) bool { return errors.Is(err, os.ErrNotExist) }
 
-// LoadPeers reads the list of paired hosts. The file is world-readable and
-// only the administrator CLI writes it.
+// LoadPeers reads the list of paired hosts. Every user can read the file,
+// and only root can write it.
 func LoadPeers() ([]peer.Peer, error) {
 	dir, err := PeerDir()
 	if err != nil {

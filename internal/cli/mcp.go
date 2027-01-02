@@ -48,7 +48,7 @@ type mcpServer struct {
 	allowRun bool
 	policies map[string]bool // nil: any saved policy
 	anyVM    bool
-	dir      string // exchange folder; "" turns copying off
+	dir      string // exchange directory; "" turns copying off
 
 	mu      sync.Mutex
 	started map[string]string // name -> helper-issued instance started by this session
@@ -75,7 +75,7 @@ func mcpCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	allow := fs.Bool("allow-run", false, "also offer start, exec, copy, stop and remove")
 	pols := fs.String("policy", "", "only these saved policies may be started (comma separated)")
 	anyVM := fs.Bool("any-vm", false, "let the run tools act on any VM the caller owns, not only ones this server started")
-	dir := fs.String("dir", "", "the one host folder files may be copied from and results copied into")
+	dir := fs.String("dir", "", "host directory to copy files from and to; the client can use no other directory")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		if err == nil {
 			fmt.Fprint(stderr, mcpUsage)
@@ -93,7 +93,7 @@ func mcpCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
-			term.UIErr(stderr, "-dir must be an existing folder")
+			term.UIErr(stderr, "-dir must be an existing directory")
 			return 1
 		}
 		s.dir = abs
@@ -890,7 +890,7 @@ var mcpTools = []mcpTool{
 					VM   helperipc.VMInfo `json:"vm"`
 				}
 				if json.Unmarshal([]byte(out), &r) != nil || r.Name != name || r.VM.Name != name || r.VM.Instance == "" {
-					return "VM started without a confirmed instance; inspect scuro ps before cleanup", true
+					return "Cannot confirm which VM was started. Check it with scuro ps before you remove anything", true
 				}
 				s.mu.Lock()
 				s.started[r.Name] = r.VM.Instance
@@ -935,8 +935,8 @@ var mcpTools = []mcpTool{
 			}
 			return fitExec(o), false
 		}},
-	{name: "scuro_copy_in", runTool: true, needsDir: true, desc: "Copy a file or folder from the exchange folder into a VM (the policy needs network.host_exec). In a workload VM only /scratch and /tmp are writable; the default destination is /scratch/.",
-		schema: obj(map[string]any{"name": strProp("VM name"), "source": strProp("Path inside the exchange folder (relative, or absolute inside it)"), "dest": strProp("Path in the VM, for example /scratch/input.txt; end with / for a folder. Default /scratch/")}, "name", "source"),
+	{name: "scuro_copy_in", runTool: true, needsDir: true, desc: "Copy a file or directory from the exchange directory into a VM (the policy needs network.host_exec). In a workload VM only /scratch and /tmp are writable; the default destination is /scratch/.",
+		schema: obj(map[string]any{"name": strProp("VM name"), "source": strProp("Path inside the exchange directory (relative, or absolute inside it)"), "dest": strProp("Path in the VM, for example /scratch/input.txt; end with / for a directory. Default /scratch/")}, "name", "source"),
 		call: func(ctx context.Context, s *mcpServer, a map[string]json.RawMessage) (string, bool) {
 			name, expected, bad := s.vmArg(a, true)
 			if bad != "" {
@@ -959,7 +959,7 @@ var mcpTools = []mcpTool{
 			}
 			return fmt.Sprintf(`{"copied":true,"name":%q}`, name), false
 		}},
-	{name: "scuro_copy_out", runTool: true, needsDir: true, desc: "Copy a file or folder out of a VM into the exchange folder, under <folder>/<VM name>/. What comes out is untrusted: read it, do not run it.",
+	{name: "scuro_copy_out", runTool: true, needsDir: true, desc: "Copy a file or directory out of a VM into the exchange directory, under <directory>/<VM name>/. What comes out is untrusted: read it, do not run it.",
 		schema: obj(map[string]any{"name": strProp("VM name"), "source": strProp("Path in the VM")}, "name", "source"),
 		call: func(ctx context.Context, s *mcpServer, a map[string]json.RawMessage) (string, bool) {
 			name, expected, bad := s.vmArg(a, true)
@@ -975,7 +975,7 @@ var mcpTools = []mcpTool{
 				return err.Error(), true
 			}
 			if _, err := s.insideDir(dest); err != nil {
-				return "result folder is outside the exchange folder", true
+				return "result directory is outside the exchange directory", true
 			}
 			if err := s.copyOut(ctx, name, src, dest, expected); err != nil {
 				return err.Error(), true
@@ -1033,7 +1033,7 @@ func (s *mcpServer) withPolicyFile(ctx context.Context, a map[string]json.RawMes
 	return strings.ReplaceAll(out, path, "policy"), failed
 }
 
-// insideDir resolves p against the exchange folder and refuses anything outside it.
+// insideDir resolves p against the exchange directory and refuses anything outside it.
 func (s *mcpServer) insideDir(p string) (string, error) {
 	if p == "" {
 		return "", errors.New("source is required")
@@ -1046,7 +1046,7 @@ func (s *mcpServer) insideDir(p string) (string, error) {
 		return "", errors.New("source does not exist")
 	}
 	if real != s.dir && !strings.HasPrefix(real, s.dir+string(filepath.Separator)) {
-		return "", errors.New("source is outside the exchange folder")
+		return "", errors.New("source is outside the exchange directory")
 	}
 	return real, nil
 }

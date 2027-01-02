@@ -175,7 +175,7 @@ func TestReadOldDisks(t *testing.T) {
 	})
 }
 
-// After a cleanup that was cut off, the user ID and the GPU stay reserved.
+// After a cleanup that was cut off, the UID and the GPU stay reserved.
 func TestReadOldUIDGuard(t *testing.T) {
 	olddata.Each(t, func(t *testing.T, old olddata.Release) {
 		s, _ := oldServer(t, old)

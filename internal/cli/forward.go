@@ -94,7 +94,7 @@ func forwardCmd(args []string, stdout, stderr io.Writer) int {
 	case strings.Contains(err.Error(), proto.CodeConnectFailed):
 		term.UIWarn(stderr, "%v. Connections retry while the VM starts", err)
 	default:
-		term.UIErr(stderr, term.ErrText(err), "Run scuro ps to check the VM state. Run scuro info "+a.Name+" to inspect host access to the port")
+		term.UIErr(stderr, term.ErrText(err), "Run scuro ps to check that the VM runs. Run scuro info "+a.Name+" to check that its policy lets this host reach the port")
 		return 1
 	}
 	if a.Background {

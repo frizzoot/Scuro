@@ -59,7 +59,7 @@ func (d *Daemon) writeTypedSecret(uid int, name string, payload credential.Recor
 		return err
 	}
 	if createOnly && expectedRevision != 0 {
-		return errors.New("create-only cannot be combined with a revision requirement")
+		return errors.New("a new secret cannot have a revision to replace")
 	}
 	s := d.Secrets
 	s.mu.Lock()
@@ -75,13 +75,13 @@ func (d *Daemon) writeTypedSecret(uid int, name string, payload credential.Recor
 			return errors.New("a secret with that name already exists. Open it to change its value")
 		}
 		if old.Type != payload.Type {
-			return errors.New("credential type cannot change. Create a new secret and update its consumers")
+			return errors.New("the type of a secret cannot change. Make a new secret, and name it in the policies that use this one")
 		}
 		if expectedRevision != 0 && expectedRevision != old.Revision {
-			return errors.New("secret version changed. Inspect metadata before retrying")
+			return errors.New("the secret changed at the same time. Check it with scuro secret ls before the next try")
 		}
 		if old.Revision == math.MaxUint64 {
-			return errors.New("secret revision exhausted")
+			return errors.New("the secret was changed too often. Remove it and set it again")
 		}
 		owner, revision = old.Owner, old.Revision+1
 	case errors.Is(err, os.ErrNotExist):

@@ -190,7 +190,7 @@ func TestInstalledDiskCopyIsPrivateWhileWritten(t *testing.T) {
 }
 
 // A relative disk path in a description file is relative to that file's
-// folder, and only to it: a file of the same name in the current folder is
+// directory, and only to it: a file of the same name in the current directory is
 // never taken in its place.
 func TestSourceDiskPathUsesTheDescriptionFolder(t *testing.T) {
 	root := t.TempDir()
@@ -202,7 +202,7 @@ func TestSourceDiskPathUsesTheDescriptionFolder(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "other.raw"), []byte("y"), 0o644)
 	t.Chdir(root)
 	if got, err := sourceDiskPath("system.raw", cases); err != nil || got != filepath.Join(cases, "system.raw") {
-		t.Errorf("from the parent folder: %q %v", got, err)
+		t.Errorf("from the parent directory: %q %v", got, err)
 	}
 	abs := filepath.Join(root, "other.raw")
 	if got, err := sourceDiskPath(abs, cases); err != nil || got != abs {
@@ -211,7 +211,7 @@ func TestSourceDiskPathUsesTheDescriptionFolder(t *testing.T) {
 	if got, err := sourceDiskPath("other.raw", ""); err != nil || got != abs {
 		t.Errorf("typed command line: %q %v", got, err)
 	}
-	// The disk is missing next to the description, and the current folder
+	// The disk is missing next to the description, and the current directory
 	// has a file of that name: the import stops and names the expected path.
 	if got, err := sourceDiskPath("other.raw", cases); err == nil || got != filepath.Join(cases, "other.raw") ||
 		!strings.Contains(err.Error(), "is not at "+filepath.Join(cases, "other.raw")) {
@@ -220,7 +220,7 @@ func TestSourceDiskPathUsesTheDescriptionFolder(t *testing.T) {
 }
 
 // The review's cases: a disk missing next to its description is never
-// replaced by a file of the same name in the current folder, for libvirt and
+// replaced by a file of the same name in the current directory, for libvirt and
 // QEMU files alike; a disk named on the command line replaces it; a disk
 // named by another path to the same file keeps its bus.
 func TestImportNeverTakesAnotherFolderDisk(t *testing.T) {

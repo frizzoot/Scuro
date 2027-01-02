@@ -100,7 +100,7 @@ func restartCmd(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if len(resp.VMs) != 1 || resp.VMs[0].Name != req.Name || resp.VMs[0].Instance == "" || resp.VMs[0].Instance == req.ExpectedInstance {
-		term.UIErr(stderr, "The restart of "+req.Name+" ended, but its reply does not confirm the new boot", "Inspect it: scuro ps -a")
+		term.UIErr(stderr, "The restart of "+req.Name+" ended, but its reply does not confirm the new boot", "Check the VM: scuro ps -a")
 		return 1
 	}
 	return writeJSONObject(stdout, stderr, map[string]any{"action": "restart", "name": req.Name, "vm": resp.VMs[0]})
@@ -179,7 +179,7 @@ func nameCmd(op, usage string, args []string, stdout, stderr io.Writer) int {
 		// VM that boots from it again must match the pin. The pin goes only
 		// with the last of the VM's storage (scuro ssh -forget drops it).
 		if !writeKeptStorage(stdout, name) && forgetPinnedKey(name) {
-			term.UINote(stdout, "Removed the pinned SSH host key for %s", name)
+			term.UINote(stdout, "Removed the saved SSH host key of %s", name)
 		}
 		removedFromProjects(app.DaemonCall, stdout, stderr, name, shown)
 	}
@@ -210,7 +210,7 @@ func writeKeptStorage(stdout io.Writer, name string) (kept bool) {
 			switch {
 			case d.Name != name:
 			case d.Unreadable:
-				// No size and no delete command: what the folder holds
+				// No size and no delete command: what the directory holds
 				// is not known.
 				rows = append(rows, [2]string{"Disk", "Disk record unreadable. Size and reuse are unknown"})
 				unknown = true
@@ -274,7 +274,7 @@ func startCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if asJSON {
 		if len(resp.VMs) != 1 || resp.VMs[0].Name != req.Name || resp.VMs[0].Instance == "" {
-			term.UIErr(stderr, "Started VM identity is uncertain. Inspect scuro ps before cleanup")
+			term.UIErr(stderr, "Cannot confirm which VM was started. Check it with scuro ps before you remove anything")
 			return 1
 		}
 		return writeJSONObject(stdout, stderr, map[string]any{"action": "start", "name": req.Name, "vm": resp.VMs[0]})
@@ -373,7 +373,7 @@ func cloneCmd(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		if len(resp.VMs) != 1 || resp.VMs[0].Name != dst || resp.VMs[0].Instance == "" {
-			term.UIErr(stderr, "Started VM identity is uncertain. Inspect scuro ps before cleanup")
+			term.UIErr(stderr, "Cannot confirm which VM was started. Check it with scuro ps before you remove anything")
 			return 1
 		}
 		result["vm"] = resp.VMs[0]

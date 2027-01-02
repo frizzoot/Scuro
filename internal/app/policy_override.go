@@ -470,9 +470,9 @@ func tierText(t policy.Tier) string {
 	case policy.TierNative:
 		return "signed images only"
 	case policy.TierOCI:
-		return "signed images or container images pinned by digest"
+		return "signed images, or container images allowed by their digest"
 	case policy.TierFullVM:
-		return "images pinned by hash"
+		return "images allowed by their hash"
 	}
 	return string(t)
 }
@@ -488,22 +488,22 @@ func (d *differ) image(a, b policy.Image) {
 	if a.MinTier != b.MinTier {
 		line := fmt.Sprintf("The image rule changes from %s to %s.", tierText(a.MinTier), tierText(b.MinTier))
 		if !b.MinTier.AtLeast(a.MinTier) {
-			line += " Images with weaker provenance may start."
+			line += " Images with a weaker check can then start."
 		}
 		d.add("%s", line)
 	}
 	switch {
 	case len(a.Digests) > 0 && len(b.Digests) == 0:
-		d.add("Removes the image pins, so any image that meets the image rule may start.")
+		d.add("Removes the list of allowed images, so any image that meets the image rule can start.")
 	default:
 		for _, p := range a.Digests {
 			if !slices.Contains(b.Digests, p) {
-				d.add("The image pin %s is removed.", shortDigest(p))
+				d.add("The image %s is no longer allowed.", shortDigest(p))
 			}
 		}
 		for _, p := range b.Digests {
 			if !slices.Contains(a.Digests, p) {
-				d.add("The image pin %s is added.", shortDigest(p))
+				d.add("The image %s is allowed.", shortDigest(p))
 			}
 		}
 	}

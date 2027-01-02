@@ -32,13 +32,13 @@ type UpgradeDeps struct {
 	Be Backend
 	// Offline does not ask kernel.org for newer Linux versions.
 	Offline bool
-	// Source: there is a Scuro folder that can build images. Specs names the
+	// Source: there is a Scuro directory that can build images. Specs names the
 	// images that have a build file in it.
 	Source bool
 	Specs  []string
 	// ReleaseDirs hold signed kernels and images that came with Scuro.
 	ReleaseDirs []string
-	// KeyDir is the folder with the user's signing keys.
+	// KeyDir is the directory with the user's signing keys.
 	KeyDir string
 
 	Agent       string // identity of the guest agent of this Scuro
@@ -55,7 +55,7 @@ type UpgradeDeps struct {
 // KernelNews is what a new build of a selected kernel would change.
 type KernelNews struct {
 	Newer, Version, Unchecked string
-	Retained                  bool // the build folder of the kernel is there
+	Retained                  bool // the build directory of the kernel is there
 	Buildable                 bool // the kernel build files are installed
 }
 
@@ -63,7 +63,7 @@ type KernelNews struct {
 type UpgradeFacts struct {
 	upgrade.Facts
 	// KernelBundles and ImageBundles are the signed kernels (by kind) and image
-	// folders (by name) in the installed package.
+	// directories (by name) in the installed package.
 	KernelBundles, ImageBundles map[string]string
 	// ImageBytes is the stored size of each image, and VaultBytes the size of
 	// each vault.
@@ -244,7 +244,7 @@ func readKernelNews(kind string, k *kernelstore.Info, offline bool) KernelNews {
 
 func kernelNews(script, kind string, k *kernelstore.Info, offline bool) KernelNews {
 	n := compareKernel(script, kind, k, offline)
-	// Without its build folder or kernel.org, the options that count most can still
+	// Without its build directory or kernel.org, the options that count most can still
 	// be read: the config is in the signed kernel release.
 	if script != "" && k != nil && n.Newer == "" && kernelUnprotected(script, kind, k) {
 		n.Newer, n.Unchecked = "This kernel lacks protections against processor flaws", ""
@@ -284,7 +284,7 @@ func compareKernel(script, kind string, k *kernelstore.Info, offline bool) Kerne
 		return n
 	}
 	if offline {
-		n.Unchecked = "Its build folder is gone, so this kernel was not compared"
+		n.Unchecked = "Its build directory is gone, so this kernel was not compared"
 		return n
 	}
 	newest, err := NewestKernel(script, kind)

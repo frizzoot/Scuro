@@ -205,7 +205,7 @@ func TestUnpackTakesOnlyWhatWasRequested(t *testing.T) {
 			t.Errorf("%s for %+v left %s", tc.name, *tc.want, names(t, dst))
 		}
 	}
-	// A name for one file needs no folder, and still takes only that file.
+	// A name for one file needs no directory, and still takes only that file.
 	one := filepath.Join(t.TempDir(), "copy.txt")
 	if err := Unpack(evil(t, tar.Header{Name: "notes.txt", Typeflag: tar.TypeReg, Mode: 0o644}, "x"), one, file); err == nil {
 		t.Error("took another file under a new name")
@@ -428,7 +428,7 @@ func TestUnpackStopsAtTheRoom(t *testing.T) {
 	}
 }
 
-// replaced is a folder in which something else takes a name right after it was
+// replaced is a directory in which something else takes a name right after it was
 // looked at.
 type replaced struct {
 	hostFiles

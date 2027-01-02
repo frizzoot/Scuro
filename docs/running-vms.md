@@ -15,12 +15,12 @@ across starts.
 | `scuro create -start ... LABEL` | Save a new VM and start it |
 | `scuro create -connect ... LABEL` | Save a new VM, start it, wait for SSH and log in, in this terminal. A failed login leaves the VM running |
 | `scuro create -start -forget-on-stop ... LABEL` | Start a new VM and remove its saved definition when it stops. Its vault or imported disk stays |
-| `scuro create -start -reuse-vault -hostname HOSTNAME ... LABEL` | Start a new VM that attaches the vault a removed VM of that hostname left behind. `-reuse-disk` does the same for an imported disk |
+| `scuro create -start -reuse-vault -hostname HOSTNAME ... LABEL` | Start a new VM with the vault of a removed VM that had the same hostname. `-reuse-disk` does the same for an imported disk |
 | `scuro try POLICY -- COMMAND` | Run one command in a new VM, then remove the VM and its vault. See [Try a command in a new VM](#try-a-command-in-a-new-vm) |
 | `scuro stop VM` | Request shutdown. Scuro can force power-off if shutdown fails |
 | `scuro stop -force VM` | Turn it off at once |
 | `scuro start VM` | Start a saved, stopped VM again |
-| `scuro restart VM` | Stop, then start: a fresh boot |
+| `scuro restart VM` | Stop the VM, then start it again |
 | `scuro pause VM`, `scuro resume VM` | Pause the VM's CPUs, and resume them |
 | `scuro clone [-image I] [-hostname HOSTNAME] [-project PROJECT] [-start] VM LABEL` | Save a copy of the VM's policy and image with the label LABEL and a new hostname, with new, empty storage |
 | `scuro rename [-definition ID] VM LABEL` | Change the label of a VM. Its hostname stays |
@@ -57,35 +57,35 @@ what was reviewed, run `scuro rm -y -definition ID VM` with the reviewed `defini
 
 | Action | Saved definition | Persistent data (vault or imported disk) |
 |---|---|---|
-| `scuro stop NAME` | Kept for `scuro start` | Kept. Scratch ends |
+| `scuro stop NAME` | Kept for `scuro start` | Kept. The scratch disk is deleted |
 | Stop of a VM started with `-forget-on-stop` | Removed | Kept |
 | `scuro rm NAME` | Removed | Kept, and listed |
 | `scuro clone NAME NEW` | New definition with the same policy and image | New, empty storage for NEW. Nothing is copied |
 | End of `scuro try POLICY -- COMMAND` | Removed | Deleted, unless `-keep` was given or a `-out` copy failed |
 | `scuro vault rm NAME`, `scuro disk rm NAME` | Not changed | Deleted permanently |
 
-Use `scuro ps -a` and `scuro storage ls` to see what remains. Delete them with `scuro vault rm NAME` or `scuro disk rm NAME`. To attach a retained vault to a new VM with the same hostname, run `scuro create -start -reuse-vault -hostname HOSTNAME -from FILE LABEL`, with `-image IMAGE` when the image has another name than the policy. The vault must be there: Scuro never makes an empty one in its place. `scuro vault show NAME` shows the image in the **Image** row. In New VM, type that hostname in **Hostname** and set **Reuse Vault** to **Yes**. Use the original boot settings. See [Vaults](storage.md#vaults) and [Imported disks](import.md).
+Use `scuro ps -a` and `scuro storage ls` to see what remains. Delete them with `scuro vault rm NAME` or `scuro disk rm NAME`. To attach a retained vault to a new VM with the same hostname, run `scuro create -start -reuse-vault -hostname HOSTNAME -from FILE LABEL`, with `-image IMAGE` when the image has another name than the policy. The vault must exist: Scuro does not create an empty vault instead. `scuro vault show NAME` shows the image in the **Image** row. In New VM, type that hostname in **Hostname** and set **Reuse Vault** to **Yes**. Use the original boot settings. See [Vaults](storage.md#vaults) and [Imported disks](import.md).
 
 ### Stop, pause and resume
 
 **Clean stop.** `scuro stop` asks the VM's agent to stop. The workload gets SIGTERM (SIGKILL
 10 seconds later), the VM wipes GPU memory and powers itself off. If it has not powered off
-after 30 seconds (`-t SECONDS`, up to 180) it is turned off. A VM is also turned off at once if
-you pass `-force`, if the guest agent cannot be asked (an image from before clean stop, a VM still
-starting), or on timeout. Forced power-off can lose unsaved work. If Scuro cannot confirm that GPU memory was
+after 30 seconds (`-t SECONDS`, up to 180), Scuro forces it off. Scuro also forces it off immediately
+with `-force`, or if the guest agent does not answer, for example in an old image or while the VM still
+starts. Forced power-off can lose unsaved work. If Scuro cannot confirm that GPU memory was
 wiped, it marks the GPU for a wipe before the next VM can use it. For a clean shutdown
 only, use `scuro stop -instance ID @HOSTNAME` without `-force`. If that request times
 out, check `scuro ps -a` before trying again.
 
 **Pause.** `scuro pause` stops the CPUs. Memory, GPU, scratch disk and keys stay inside the
-running QEMU process and nothing is written to disk, so a paused VM exposes nothing a running
-one does not. It cannot answer requests or `scuro attest` until resumed. In a script, add `-instance ID`
+running QEMU process and nothing is written to disk, so a paused VM has the same
+protections as a running one. It cannot answer requests or `scuro attest` until resumed. In a script, add `-instance ID`
 to `scuro pause` or `scuro resume`: if the VM restarted or was replaced, Scuro refuses and nothing changes.
 
 ### Clone or rename a VM
 
-A clone copies the *definition* (policy and image name), never memory or
-disks, and boots fresh. The copy also accepts the public SSH keys for login that the VM got when it
+A clone copies the *definition* (policy and image name). It does not copy memory or
+disks. The copy also accepts the public SSH keys for login that the VM got when it
 was created. `scuro clone -dry-run VM LABEL` shows the copy, its access, the number of these keys and whether it can start, and
 saves nothing. A clone of a GPU VM uses the same GPU, so only one can run at a time.
 Use `scuro clone -project PROJECT VM LABEL` to add the copy to a [project](projects.md).
@@ -156,8 +156,8 @@ After the rename, `scuro info` shows the same hostname and address:
   never changed. Use it in a script that must know the hostname.
 - A command that takes a VM accepts its hostname or its exact label. When the text names more
   than one VM, the command changes nothing and lists the hostnames. Write `@HOSTNAME`, such as
-  `scuro stop @database-2`, to name a VM by its hostname only. The VM is looked up after the
-  command's options and after `--` alike, and `-y` skips only the question. When the list of VMs
+  `scuro stop @database-2`, to name a VM by its hostname only. `-y` skips only the question, and not this check.
+  When the list of VMs
   cannot be read, only `@HOSTNAME` works, and nothing is changed. Scripts should use `@HOSTNAME`
   or JSON output, where `name` is the hostname and `label` the label. The project commands
   (`project add`, `remove`, `connect`, `disconnect`) take a VM the same way.
@@ -287,26 +287,26 @@ scripts keep working).
 | SCRATCH, VAULT | How full the scratch disk and the vault are; `-` when the VM has none |
 | SECURITY | `No alerts`, `Pending`, the name of one alert, or a count such as `2 alerts`. Run `scuro ps -v` for details. |
 
-Color (off when piped or with `NO_COLOR`): green is as intended, yellow needs a look (for
+Color (off when piped or with `NO_COLOR`): green is correct, yellow needs attention (for
 example plain scratch), red is wrong (a plaintext link, no reply, an open network). CPU, memory
 and disk turn yellow from 70% and red from 90%.
 
-**Network check.** A few seconds after it starts, each guest checks that nothing leads out
-except the policy router: it looks for a network interface with an address and tries a direct
+**Network check.** A few seconds after it starts, each guest checks that the policy router is its
+only way to the network. It looks for a network interface with an address and tries a direct
 connection to a public address. If either works, `scuro ps` shows `Net Open` in red. A normal
 VM has no network device, so `scuro ps -v` shows `Net Isolated` in green.
 
 To type at an imported VM's serial console (the login prompt): `scuro console NAME`. Leave with
 Ctrl-] then q, or press Enter and type `~~.` (two tildes and a period), also over SSH.
 
-### See which sites a VM uses
+### Check which sites a VM uses
 
 `scuro net activity NAME` shows the connections of a running VM to sites outside. Each row has a
 destination, a result, a count and the time of the last one, newest first.
 
 The list has names, addresses and ports. It never has web addresses, headers, content or secrets.
-It is only in the memory of the service. It starts again when the VM or the service starts, and
-the first line shows since when. Only the owner of the VM and root can read it. Connections to other
+The daemon keeps it only in memory, so it is empty again after a start of the VM or of the
+daemon. The first line shows the time of its first entry. Only the owner of the VM and root can read it. Connections to other
 VMs, to paired hosts and to `host.scuro` are not in it.
 
 Scuro keeps 64 rows for opened connections and 64 for all other results. When a list is full, a
@@ -328,7 +328,7 @@ In a script, use `-json`, and `-instance ID` to read one boot only. Each event a
 | `refused` | `inspection_off` | Inspection is off | The service runs with `-no-inspect` |
 | `refused` | `malformed` | Malformed request | Only in `vm_events` |
 | `refused` | `name_not_allowed` | Name not allowed | The text is not a valid name. Scuro does not keep it |
-| `refused` | `networking_blocked` | Networking blocked by host controls | See `scuro control status` |
+| `refused` | `networking_blocked` | Network block is active | See `scuro control status` |
 | `refused` | `no_rule` | No rule for this destination | The policy does not have this name |
 | `refused` | `port_blocked` | Port always blocked | Port 53 (DNS) or 853 (DNS over TLS). No rule can open them |
 | `refused` | `port_not_in_rule` | Port not in the rule | A rule has this name with other ports |
@@ -357,12 +357,12 @@ scuro policy apply -allow-read files.example.org:443 NAME
 
 `scuro report` lists guest kernels, machines, routes, host access, full internet access,
 forwards, images, policies, secrets (names and types only), vaults,
-disks and graphics cards. It changes nothing. The VISIBILITY column says whether a list is the
-user's own (Own) or the whole host's (Host): the machine list shows every user's VMs, and DETAIL
-counts the user's own. Routes are Host when the account sees the rules of every VM, as root does,
+disks and graphics cards. It changes nothing. The VISIBILITY column shows if a list has only the
+items of the user (Own) or those of the whole host (Host): the machine list shows every user's VMs, and DETAIL
+counts the user's own. Routes are Host when the user can see the rules of every VM, as root does,
 or when the host has no VMs, and Own otherwise. Host Access is then Mixed: the host firewall is the same for every user, and
-the VM requests next to it are those of the VMs whose rules the account sees. A part it cannot read is named in a warning, and its count shows `?`
-(`"complete": false` in JSON), so an unread list never looks empty. Routes to VMs on other
+the VM requests next to it are those of the VMs whose rules the user can see. If Scuro cannot read a part, a warning names it, and its count shows `?`
+(`"complete": false` in JSON). Routes to VMs on other
 hosts are counted as remote, apart from blocked routes.
 
 ## Run commands and copy files
@@ -395,7 +395,7 @@ VM, and turning it off ends open sessions.
   privileges and no capabilities. It can still change data that user can write,
   including a mounted vault. In a [Debian machine](debian.md), commands run as
   root with the ordinary machine privileges instead. Granting `host_exec` there
-  grants administration of the guest system. It remains off unless the policy enables it.
+  gives the host full control of the guest system. It remains off unless the policy enables it.
 - The working directory and environment are the workload's, plus the proxy and CA settings and
   any `-env KEY=VALUE`. At most eight commands run in a VM at once.
 - `-t SECONDS` ends the command (status 124). If `scuro exec` is interrupted or the connection
@@ -403,7 +403,7 @@ VM, and turning it off ends open sessions.
 - `-no-stdin` sends EOF immediately. Use it for background commands and for commands that read piped input to EOF even when you pass their input as arguments. For example, use it when running Pi with a prompt argument from a terminal.
 - `scuro exec -max-bytes N NAME -- COMMAND` stops the session if guest stdout exceeds N bytes.
   Scuro counts bytes before terminal filtering or JSON capture. A stream can receive the first
-  N bytes. Exceeding the limit returns an error, including with `-json`. Stderr is independent.
+  N bytes. If the output is larger, the command fails with an error, also with `-json`. The limit does not count stderr.
 - `scuro exec -check NAME` checks the guest's command context through the same authorized connection as exec, without running a command. A guest agent older than the host cannot answer the check: the error says so, and `-wait` stops at once instead of waiting. Rebuild the image to update its guest agent. A VM that stopped and a VM that another boot replaced each get their own error.
 - If the connection closes before the exit status arrives, `scuro exec` fails and says that the command may have finished. If it closes before the guest agent confirms the start, `scuro exec` says that the command may have started. Check its effects before running it again. Scuro never runs a command again by itself.
 - On a terminal, the output passes the same filter as `scuro console`: text, colors and cursor movement stay, and
@@ -443,8 +443,8 @@ questions, so the key must be unlocked, for example with `ssh-add`.
 For agent copies, files travel as a tar stream. Treat files from a VM as
 untrusted. Scuro extracts only regular files and directories inside the
 destination, and only under the name that was requested, so a VM cannot
-replace another file in that folder. It rejects links, devices, absolute
-paths, and paths with `..`. It removes set-id bits. If the destination folder
+replace another file in that directory. It rejects links, devices, absolute
+paths, and paths with `..`. It removes set-id bits. If the destination directory
 already holds a link, a pipe or a device under a name that arrives, the copy
 stops instead of writing through it. Name the link itself as the destination
 to write to the file behind it. A file that is larger than the free space is
@@ -459,7 +459,7 @@ is removed. A copy over SSH writes into the existing file, so a copy that stops 
 Ctrl-C cancels a guest agent copy. Files that were already copied stay.
 
 Use `-r` to copy directories. A destination ending with a slash,
-or an existing folder, receives the files inside it. Otherwise, the path names one file.
+or an existing directory, receives the files inside it. Otherwise, the path names one file.
 
 For scripts and agents, `scuro exec -json` waits for the command and prints `schema_version`,
 `name`, `exit_code`, `timed_out`, `stdout`, `stderr` and `truncated` (each stream is kept up to
@@ -488,10 +488,10 @@ scuro try debian
 | End | The VM stops, its definition goes, and its vault and any imported disk copy are deleted |
 
 - Before it starts the VM, `try` makes sure that no file in DIR has the name of an `-out` copy.
-  Each copy arrives in a new folder in DIR first and is then moved into place in one step that
+  Each copy arrives in a new directory in DIR first and is then moved into place in one step that
   fails if the name exists by then, so a copy never replaces a file, even when two trials use
-  the same DIR. A copy that brings back other names is refused. A copy that cannot be moved into
-  place stays in its folder in DIR, and the summary names that folder.
+  the same DIR. If the VM sends files with other names, Scuro refuses the copy. A copy that cannot be moved into
+  place stays in its directory in DIR, and the summary names that directory.
 - Every `-out` path is tried, even after the command failed: a log can explain the failure.
 - If a `-out` copy fails, the VM stays running, so the files in it can be copied by hand. The
   summary lists each path that was not copied. `-keep` keeps the VM in every case. Stop it with
@@ -499,22 +499,23 @@ scuro try debian
 - The summary shows only what Scuro confirmed. `VM` is `Removed`, `Stopped` (its definition
   stays), `Running` or `Unknown`. `Vault` is `Removed`, `Kept` or `Unknown`. `Disk`, for an
   imported image or one Scuro cannot find in the image list, comes from a lookup of that one
-  disk: `Removed` when its folder is gone, `Kept` when it is there (the VM still runs, or its
+  disk: `Removed` when its directory is gone, `Kept` when it is there (the VM still runs, or its
   deletion failed), or `Unknown` when the lookup fails or the disk's record cannot be read. An
-  `Unknown` disk is never counted as removed. A kept disk that is not a fresh-every-run copy
-  belongs to another VM that took the name, so it is `Unknown` too. A hint names the commands that
-  remove what stays. Each names the trial's own instance or vault ID (`scuro stop -instance ID NAME`,
-  `scuro rm -instance ID NAME`, `scuro vault rm -id ID NAME`), so it refuses a VM or vault that
-  took the name since. Without those IDs, the hint names inspection commands only. A hint never
-  deletes a disk: only its name identifies it. Inspect a disk that stays with `scuro disk ls`.
+  `Unknown` disk is never counted as removed. If the disk is not a temporary copy, it belongs to
+  another VM with the same name, so it is `Unknown` too. A hint shows the commands that remove
+  what stays. Each has the instance or vault ID of this trial (`scuro stop -instance ID NAME`,
+  `scuro rm -instance ID NAME`, `scuro vault rm -id ID NAME`), so it does nothing
+  if another VM or vault has the name now. Without these IDs, the hint shows only commands that
+  change nothing. A hint never has a command that deletes a disk, because a disk has only its name.
+  Use `scuro disk ls` to see a disk that stays.
 - Over SSH, the status of `ssh` cannot tell a command's own exit status from a lost connection,
   because both can be 255. The command leaves an exit record in the home directory, and `try`
   reads it with a second connection. Without the record the result is unconfirmed: the command
   may not have started, may have run, or may still run. Unless the time limit expired, `try` exits with 1 and shows
   `Status Unknown`. Do not run a command again only because its result is unconfirmed.
-- `-t SECONDS` over SSH ends the connection, not the command for certain. `try` still reads the
-  record: a record is the command's own status, including 124. Without one the timeout is
-  unconfirmed: `timed_out` and `unconfirmed` are true, `ran` is false, `exit_code` is null, and
+- Over SSH, `-t SECONDS` ends the connection, but the command in the VM can continue. `try` still
+  reads the record. It has the exit status of the command, which can also be 124. Without a
+  record, the result is unconfirmed: `timed_out` and `unconfirmed` are true, `ran` is false, `exit_code` is null, and
   `try` exits with 124 (1 with `-json`).
 - Press Ctrl-C during startup to cancel the trial. Scuro tries to remove the temporary VM
   and its storage. It can force the VM off if shutdown fails. With `-keep`, Scuro leaves
@@ -530,7 +531,7 @@ scuro try debian
 - `-json` prints one object with `action`, `name`, `instance`, `policy_file`, `image`, `ran`,
   `exit_code` (null when the command did not run or its result is unconfirmed), `timed_out`, `interrupted`, `stdout`,
   `stderr`, `truncated`, `outputs` (each with `path` and `file`), `missing_outputs` (each with
-  `path`, `file`, `error`, and `staged` when the copy stays in a folder), `unconfirmed` (true
+  `path`, `file`, `error`, and `staged` when the copy stays in a directory), `unconfirmed` (true
   when the end of an SSH command could not be confirmed; `ran` is false and `exit_code` null),
   `vm`, `vault`, `disk` (`none` for a Scuro image), `removed` (true only when the VM, its vault
   and any imported disk copy are confirmed gone), and `error` when a step
@@ -603,53 +604,57 @@ rsync -a ./src/ debian.scuro:src/
 ```
 
 `-setup` adds (or updates) one marked block for `Host *.scuro` at the top of `~/.ssh/config`
-and leaves the rest alone. `-i KEY` names a key for every VM. Give a login only one image
-uses in its own `Host NAME.scuro` entry, since `-user` applies to every VM. A
-[Debian machine](debian.md)'s login is your own user name, and `scuro ssh` uses it by itself. `scuro ssh -config` prints the block
+and does not change the rest. `-i KEY` sets the key and `-user USER` the login user for every VM. If
+only one VM needs another user, add a `Host NAME.scuro` entry for it. In a
+[Debian machine](debian.md), the login user has your user name, and `scuro ssh` uses it automatically. `scuro ssh -config` prints the block
 instead of writing it. Run `-setup` again after moving or reinstalling scuro.
-`scuro ssh -setup -remove` takes the block out again (`scuro uninstall` does this too).
+`scuro ssh -setup -remove` removes the block again (`scuro uninstall` does this too).
 
-**Host keys.** A VM whose key lasts between boots (an imported disk) is pinned on first use in
-`~/.config/scuro/known_hosts`. If the key changes, SSH refuses access. After an intentional change,
-run `scuro ssh -forget NAME`. `scuro rm NAME` keeps the pin while the VM's disk or vault stays,
-because a VM that boots from it again has the same key, and drops it with the VM's last storage. A native guest creates a new key at every boot and uses SSH without this pin.
-Use `-no-pin` to disable pinning.
+**Host keys.** If a VM keeps its SSH host key between boots, as an imported disk does, `scuro ssh` saves the key at the
+first connection in `~/.config/scuro/known_hosts`. If the key is different later, SSH refuses the connection. After an intentional change,
+run `scuro ssh -forget NAME`. The disk or the vault of the VM has the key, so `scuro rm NAME` keeps
+the saved key while one of them exists. Scuro deletes it together with the last storage of the VM. A native guest creates a new key at every boot and uses SSH without this check.
+Use `-no-pin` to turn the check off.
 
 `scuro cp` over ssh runs `scp` on the same connection, so it needs the OpenSSH client here and
 `sshd` with sftp in the VM. A VM path is `NAME:PATH` or `USER@NAME:PATH`. Exactly one side is a
 VM (copy through this machine to move data between two VMs).
 
-## Pause the workloads
+## Block the network or pause all VMs
 
-Use the controls to restrict a workload while keeping access to its management tools.
-In the terminal dashboard, press `!` to open **Host › Controls**. From the CLI, use `scuro control`.
-
-| Control | What happens | Release it with |
-|---|---|---|
-| Workload networking | Scuro closes existing connections and rejects new connections. Virtual CPUs continue to run. | Restore networking |
-| VM execution | Scuro blocks networking and pauses the virtual CPUs. The VM keeps its memory, scratch, vault, and GPU. | Resume VMs |
+If you suspect that a program in one of your VMs is doing something harmful, one command blocks the network of all
+your VMs or pauses them. The VMs are not stopped, so they can still be examined, and nothing in their memory is lost.
+In the terminal dashboard, press `!` to open **Host › Controls**. From the CLI, use `scuro control`:
 
 ```sh
 scuro control status
 scuro control network block        # and: scuro control network restore
 scuro control vms pause            # and: scuro control vms resume
-sudo scuro control vms pause -all  # whole host (root only)
+sudo scuro control vms pause -all  # the VMs of all users (root only)
 ```
 
-Both directions ask for confirmation (`-y` confirms in a script). The default scope is **My
-workloads**, based on your user. Root can choose the whole host. Pausing adds a traffic block.
-Resuming removes that block only after the VM resumes. A separate network block
-stays. A personal control cannot override a host-wide one. After the last pause is released,
-only VMs that were running when first paused resume. VMs that were already paused stay
-paused, and nothing is restarted. A pause also refuses starts, resumes and restarts for that
-owner. `scuro stop -force NAME` remains available.
+| Command | Effect | Ended by |
+|---|---|---|
+| `network block` | Scuro closes all open connections of the VMs and refuses new ones. The VMs keep running | `network restore` |
+| `vms pause` | Scuro blocks the network in the same way and also pauses the virtual CPUs. Each VM keeps its memory, scratch disk, vault and GPU | `vms resume` |
 
-The policy router keeps running. The block covers internet traffic, host services, forwards and VM-to-VM
-streams, and closes pending and open streams. Data already sent stays at its destination. Pausing
-keeps RAM (it still uses memory) and is not a backup or a disk snapshot. **Queued GPU work may
-continue.** The controls survive a daemon restart and are stored privately in
-`/var/lib/scuro-daemon/control/state.json`. If that file is damaged, networking and starts stay
-blocked until you repair or restore it. Do not delete it to get around a restriction.
+Each command asks for confirmation, which `-y` skips in a script. The commands apply only to your own VMs. With
+`-all`, root can block or pause the VMs of all users, and only root can end this block or pause.
+
+**Network block.** The block stops all connections of the VMs to the Internet, to services on the host and to other VMs, and
+the port forwards from the host. The VMs can still be inspected and stopped. The block does not affect data that a VM
+has already sent.
+
+**Pause.** While the pause is active, your VMs cannot be started, resumed or restarted, but `scuro stop -force NAME`
+can still power them off. A paused VM keeps using its memory, and the GPU can finish work that it has already received.
+`vms resume` resumes only the VMs that this pause stopped. A VM that was already paused with `scuro pause` stays
+paused. The network works again as soon as the VMs run again, unless it was also blocked with `network block`. In
+that case, `network restore` is still necessary.
+
+Both settings remain active after a restart of the daemon, because Scuro saves them in
+`/var/lib/scuro-daemon/control/state.json`. If this file is damaged, Scuro cannot determine which VMs were blocked. It
+then blocks the network of all VMs and does not start any VM until the file is repaired or restored from a backup. Do
+not delete the file, because this would end every block and pause.
 
 ## If the daemon restarts
 
@@ -658,15 +663,15 @@ to the VMs still running under the root helper. VM memory, scratch, vault mounts
 in place. Open network streams drop, so applications must reconnect. A paused VM stays paused
 and a network block stays in force.
 
-Before accepting traffic, the new daemon takes over its listeners, reapplies saved controls,
+Before accepting traffic, the new daemon takes over its listeners, applies the saved network block and VM pause again,
 asks the root helper for the live VMs and checks each one's owner, policy and keys. The saved VM
-files cannot override a surviving VM's owner or policy, and the live rules do not replace
-the saved policy for the next start. Not everything survives: open sessions,
-the network activity, the list of recent refusals and rate counters start over. Byte counters are not saved, so limited
+files do not change the owner or the policy of a running VM, and the current rules do not replace
+the saved policy for the next start. These are lost: open sessions, the network activity,
+the list of recent refusals and the rate counters. Byte counters are not saved, so limited
 outside traffic stays blocked for the rest of the hour or day (until a restart for a `run`
 budget). See [Speed and data limits](policy.md#speed-and-data-limits).
 
-A VM whose record is missing or does not check out stays running but unroutable.
+If the record of a VM is missing or not valid, the VM continues to run, but its network stays blocked.
 `scuro ps -a` shows the reason. These checks leave VM state and keys unchanged. A restart of
 the **helper** or the whole host is different: QEMU stops with the root helper, and VMs must start
 again. Keep the CLI, daemon and helper at the same version.

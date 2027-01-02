@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// UpdateStore is used only by the administrator CLI, never by the daemon or
-// helper socket. Serialize the read/modify/write across administrator processes.
+// UpdateStore is used only by the CLI as root, never by the daemon or the
+// helper socket. A lock keeps two processes from changing the file at the same time.
 func UpdateStore(dir, action string, entry Peer) error {
 	if !ValidName(entry.Name) {
 		return errors.New("invalid peer name")
@@ -26,7 +26,7 @@ func UpdateStore(dir, action string, entry Peer) error {
 		}
 	case "address":
 		if entry.Fingerprint != "" {
-			return errors.New("changing an address cannot change a pinned key")
+			return errors.New("changing an address cannot change a saved key")
 		}
 	default:
 		return errors.New("unknown peer store action")
@@ -55,7 +55,7 @@ func UpdateStore(dir, action string, entry Peer) error {
 		return err
 	}
 	if st.Mode().Perm()&0o022 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return errors.New("peer directory must belong to the administrator and not be writable by others")
+		return errors.New("peer directory must belong to root and not be writable by others")
 	}
 	lock, err := os.OpenFile(filepath.Join(dir, ".peers.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {

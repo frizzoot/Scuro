@@ -498,7 +498,7 @@ func askPolicy(p *prompter, name string, spec *imagebuild.Spec, root, shipped st
 			usual = i + 1
 		}
 	}
-	opts = append(opts, option{"skip for now", "write one by hand later (scuro help guide policy)"})
+	opts = append(opts, option{"skip for now", "write one later in a text editor (scuro help guide policy)"})
 	idx, _ := p.choose(opts, usual, "", nil)
 	if idx == len(opts)-1 {
 		return policyAnswers{}
@@ -616,7 +616,7 @@ func askPolicyFields(p *prompter, a *policyAnswers, name string, spec *imagebuil
 	if a.Scratch > 0 {
 		p.heading("Encrypt the scratch disk?",
 			"Recommended. The VM encrypts it with a new key on every run, and the key never leaves the VM's memory,\n"+
-				"so nothing written there can be read from this machine's disk, even after the VM is gone.\n"+
+				"so nobody can read these files from the disk of this host, also after the VM stops.\n"+
 				"It costs a little CPU (the processor's AES instructions do the work).")
 		plain := !p.yesNo("Encrypt it?", a.ScratchEncryption != policy.ScratchEncryptOff)
 		switch {
@@ -629,7 +629,7 @@ func askPolicyFields(p *prompter, a *policyAnswers, name string, spec *imagebuil
 	}
 
 	if spec.NVIDIA != "" || len(a.GPU) > 0 || a.GPUCard != "" {
-		p.heading("Which GPU does it get?", "\"auto\" is this machine's card, or the one handed over when there are several. A card's address\npasses that card with its audio. A list of addresses passes exactly those functions.")
+		p.heading("Which GPU does it get?", "\"auto\" is the card of this host, or the one that was taken for VMs if there are several. A card's address\npasses that card with its audio. A list of addresses passes exactly those functions.")
 		if len(detected) > 0 {
 			fmt.Fprintf(p.out, "Scuro found: %s\n", strings.Join(detected, " "))
 		} else {

@@ -14,8 +14,8 @@ import (
 func TestWriteVaultsUnreadable(t *testing.T) {
 	var out, errb bytes.Buffer
 	n := writeVaults(&out, &errb, []helperipc.VaultInfo{
-		{OwnerUID: -1, Error: "Some vault records cannot be read. The host administrator can check them with sudo scuro vault ls"},
-		{Name: "broken", OwnerUID: -1, Error: "The vault record cannot be read; preserve its files and inspect it before taking action"},
+		{OwnerUID: -1, Error: "Some vault records cannot be read. Check them with sudo scuro vault ls"},
+		{Name: "broken", OwnerUID: -1, Error: "The vault record cannot be read. Keep the files of the vault and check them as root"},
 		{Name: "debian", MiB: 6144, OwnerUID: 1000},
 	})
 	if n != 2 {
@@ -37,13 +37,13 @@ func TestWriteVaultsUnreadable(t *testing.T) {
 	}
 }
 
-// A folder above vault storage that others may write gets the command that
+// A directory above vault storage that others may write gets the command that
 // fixes it; other errors get no hint.
 func TestStorageOwnerHint(t *testing.T) {
 	for msg, want := range map[string]string{
-		"helper: vault: /mnt/wd2tbnvme is writable by group or others. Every folder above vault storage must belong to root and be writable only by root": "Run sudo chown root:root /mnt/wd2tbnvme && sudo chmod go-w /mnt/wd2tbnvme, then try again",
-		"vault: /mnt/my drive does not belong to root. Every folder above vault storage must belong to root and be writable only by root":                 "Run sudo chown root:root '/mnt/my drive' && sudo chmod go-w '/mnt/my drive', then try again",
-		"vault: expected a separate filesystem at /mnt/x. Check the drive or specify its mount point with -mount":                                         "",
+		"helper: vault: /mnt/wd2tbnvme is writable by group or others. Every directory above vault storage must belong to root and be writable only by root": "Run sudo chown root:root /mnt/wd2tbnvme && sudo chmod go-w /mnt/wd2tbnvme, then try again",
+		"vault: /mnt/my drive does not belong to root. Every directory above vault storage must belong to root and be writable only by root":                 "Run sudo chown root:root '/mnt/my drive' && sudo chmod go-w '/mnt/my drive', then try again",
+		"vault: expected a separate filesystem at /mnt/x. Check the drive or specify its mount point with -mount":                                            "",
 	} {
 		if got := storageOwnerHint(msg); got != want {
 			t.Errorf("%q: got %q, want %q", msg, got, want)

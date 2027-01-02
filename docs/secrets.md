@@ -30,9 +30,9 @@ General and API key are both a single value. The API key type lets a policy requ
 must be an API key". A Login stores both fields together for HTTP Basic sign-in over HTTPS.
 Website forms, cookies, MFA and SSH keys are not supported.
 
-Setting a name again rotates it. Every replacement raises the saved version (shown by
-`scuro secret ls`). To change a secret only if nobody else changed it meanwhile, add
-`-if-revision N`. To use a different secret type, create a secret with a new name.
+To replace the value of a secret, set it again with the same name. Each replacement gives it a
+higher version, which `scuro secret ls` shows. With `-if-revision N`, Scuro replaces the value only
+if the secret still has version N. To use a different secret type, create a secret with a new name.
 
 Values must be 1 to 4096 bytes of valid text without control characters. To read a value
 from a file, use `-file FILE` (or `-file -` for standard input). Scuro removes one final
@@ -83,10 +83,10 @@ that value as it would send a real token. The server receives the real one.
   the real value may go to (names or `*.suffix`), and `header` where it goes.
 - Without `format`, the placeholder inside the header the program sent is replaced. With
   `format`, the whole header becomes `format` with `{secret}` filled in, so the program may
-  send the bare placeholder.
+  send only the placeholder.
 - `type` (optional) requires an exact secret type: `"general"` or `"api_key"`. Leave
   it out to accept any single-value secret.
-- A secret opens no door by itself: the VM still needs an egress rule for the host. A host
+- A secret does not give access to a host. The VM also needs an egress rule for the host. A host
   with a secret rule is inspected by the policy router, even if its egress rule is `full`.
 - The `secrets` section is fixed when the VM starts, so `scuro policy apply` refuses to change
   it on a running VM. Stop the VM, apply the edited policy while it is stopped, then start it
@@ -117,8 +117,8 @@ It also rejects a destination outside `hosts`. It records the secret name and om
 The program gets one random placeholder. With curl, `curl --user "$SERVICE_LOGIN:"
 https://api.example.com/private` works (the colon stops curl prompting for a password). A
 program that sets headers itself can send `Authorization: Basic $SERVICE_LOGIN`. The policy router
-swaps in the real pair. A Login must use exactly this header and format, and works for HTTPS
-hosts only, not for VM-to-VM swaps, `verify` or `host.scuro`.
+replaces the placeholder with the real user name and password. A Login must use exactly this header and format, and works for HTTPS
+hosts only. It does not work for VM-to-VM swaps, `verify` or `host.scuro`.
 
 ### A service on the host
 
@@ -151,9 +151,8 @@ instead of a placeholder:
 
 Here **the real value is inside the calling VM**: the host sends it to the caller's agent at
 start. The guest agent is a separate, privileged program, so a compromised workload cannot read it,
-but a compromised agent or root inside that guest can. So use VM-to-VM swaps only for VMs you
-would trust with the token anyway. The guest agent keeps the value in locked memory where the
-system allows it, which is best effort. Only plain HTTP requests are swapped. The whole
+but a compromised agent or root inside that guest can. So use VM-to-VM swaps only for VMs that
+you trust with the token. If the system allows it, the guest agent keeps the value in locked memory. Only plain HTTP requests are swapped. The whole
 header value is replaced. The `Host` header of every request must name the VM the
 connection goes to (`model-server.scuro`, with or without the port). On a port from
 `network.local_ports`, `127.0.0.1` and `localhost` are accepted too. The guest agent refuses any other
@@ -209,15 +208,15 @@ plain store, and `-insecure-no-secret-seal` keeps plain files even with a TPM. A
 If a sealed store cannot be opened later, the daemon still starts but the store is **locked**.
 Either the TPM cannot be used, or the Secure Boot state it was sealed to has changed. A firmware
 update that replaces Secure Boot certificates or revocation lists (`db`, `KEK`, `dbx`) does this,
-and so does a change of Secure Boot settings. Secure Boot certificate updates are routine, so
-expect it to happen on some host at some time.
+and so does a change of Secure Boot settings. Updates of Secure Boot certificates are normal, so
+this can occur on each host.
 
 A locked store shows in `scuro secret ls` (protection `Locked`), in `scuro doctor`, in
 `scuro report` and in the dashboard. VMs that name a secret will not start, and nothing falls back
 to plain files.
 
-The store key cannot be had again, and there is no recovery key. If the old Secure Boot settings
-can be put back, do that, and the store opens at the next daemon start. If they cannot, start a
+Nobody can restore the store key, and there is no recovery key. If you can restore the old Secure
+Boot settings, do this. The store then opens at the next start of the daemon. If you cannot, start a
 new store:
 
 ```
@@ -226,13 +225,13 @@ sudo scuro secret reset
 
 Only root can reset the store. Scuro asks first, then prepares an empty store
 and checks its new TPM-sealed key before making it active. If preparation
-fails, the old store stays in place. The replacement becomes active in one
-operation. Scuro deletes the previous store after the change is durable.
-If cleanup fails, Scuro reports the private directory that may still hold
-the previous store. A system interruption can also leave a private
-`.scuro-secret-reset-*` directory beside the store. Inspect any such directory
-before you remove it. A reset without a TPM can create a plain store only if
-the host permits it.
+fails, the old store stays in place. The new store replaces the old one in
+one step. Then Scuro deletes the old store. If this fails, Scuro shows the
+directory that can still have the old store. After a power failure, a
+directory with a name that starts with `.scuro-secret-reset-` can also remain
+beside the store. Look into such a directory before you remove it. On a host
+without a TPM, a reset creates a plain store, but only if the host permits
+plain stores.
 
 ### What the TPM binding covers
 
@@ -240,26 +239,27 @@ The store key is bound to the Secure Boot state (PCR 7), not to the operating sy
 protects a copied disk, a backup and a drive taken out of the machine. It does not protect a
 machine that is started from other media signed by the same vendor, for example an Ubuntu live
 USB on an Ubuntu host: that boot has the same PCR 7, so root in it can unseal the key and read an
-unencrypted disk. Use full-disk encryption on the host where theft of the whole machine matters.
+unencrypted disk. To protect against the theft of the whole computer, use full-disk encryption on the host.
 Binding to more PCRs would lock the store at every kernel update.
 
 ## Vault recovery
 
 A [vault backup](storage.md#back-up-a-vault) has its own recovery
-identity. Store `identity.key` separately from the backup and use the public
-fingerprint to match it to a backup when you have several keys.
+key pair. Store the private key, `identity.key`, separately from the backup. If you have
+several keys, compare the public fingerprint to find the key of a backup.
 
 Scuro protects the TPM recovery data with X-Wing HPKE. This combines
 X25519 with post-quantum ML-KEM-768. Use the matching private recovery key
-to verify or restore the backup. Keep the exact boot software and policy
-so the restored VM can unlock the disk.
+to verify or restore the backup. Keep the exact image build, kernel and policy
+of the VM, because the restored vault opens only with them.
 
 ## Limits
 
-- Headers only. Not URLs, request bodies or signing schemes like AWS SigV4, which need the
-  key itself. Use such services through a `full` egress rule without a secret.
-- A placeholder sent in a request body, or over an opaque `full` rule, cannot be seen. It is
-  a random string, so that leaks nothing.
+- Credential swap works only in headers, not in URLs or request bodies. It does not work with
+  signatures such as AWS SigV4, because the program needs the key for them. Use such services
+  through a `full` egress rule without a secret.
+- The router does not find a placeholder in a request body, or in a connection that it does not
+  inspect. This is not dangerous, because the placeholder is a random string and not the secret.
 - The policy router sees the plain text of inspected hosts. With `scuro daemon -no-inspect`,
   credential swap is off too, and connections to hosts that have a secret are refused.
 - While a request is being prepared, the real value is an ordinary string in the daemon's

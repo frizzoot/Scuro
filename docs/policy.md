@@ -41,7 +41,7 @@ scuro policy new NAME -allow-read packages.example.org:443 -o NAME.json  # the n
 scuro policy new NAME -allow-full api.example.com:443 -o NAME.json       # full access to the named host
 scuro policy new NAME -network debian -o NAME.json       # Debian software sources only, download-only
 scuro policy show NAME.json                              # what it allows, in plain words
-scuro policy save NAME NAME.json                         # the policy in force for an existing VM
+scuro policy save NAME NAME.json                         # the current policy of an existing VM
 ```
 
 `policy new` writes an ordinary file that you can edit, and never overwrites one.
@@ -56,14 +56,14 @@ pin certificates fail. See [read-only egress](#read-only-egress).
 `policy show` lists what the VM can reach, what it can call and serve, its secrets, and any
 protection the file turns off. Anything it does not list is blocked. Each Internet row starts with
 the access level and the ports, then the destination. **Image Rule** is the weakest image the
-policy accepts. **Image Pins** lists the exact images it accepts, or says that any image that
+policy accepts. **Images** lists the exact images that it accepts, or says that any image that
 meets the rule can start. A file says what is required: check the image itself with
 `scuro image ls`. A **Secrets** row says which environment variable gets a placeholder and where the
 real value goes, or which variable gets the real value (`verify`).
 
 Saved policies are found by name (`scuro create -from NAME`) in `$SCURO_POLICY_PATH`
 (colon-separated), then `~/.config/scuro/policies`, then `/etc/scuro/policies`. The current
-folder is never searched.
+directory is never searched.
 
 ## Full Internet
 
@@ -97,8 +97,8 @@ can send data to any site.**
   VM. That includes a login that you make there, a file that you copy in, and a stored secret with
   `verify`. The real value of a secret [for another VM](secrets.md#between-vms) is in the guest agent,
   where root in the VM can read it.
-- **Read-only rules.** A full rule wins, so a read-only rule for one site changes nothing on the
-  ports of the `*` rule.
+- **Read-only rules.** If a full rule and a read-only rule are for the same site, Scuro uses the full
+  rule. So a read-only rule for one site has no effect on the ports of the `*` rule.
 - **Programs.** They use the proxy that the VM sets, as with any rule. A program that ignores it,
   `ping` and everything over UDP do not work.
 
@@ -109,8 +109,8 @@ Scuro v0.1.0-alpha.1 refuses a policy with this rule.
 
 ## How VMs reach each other
 
-A VM reaches another at `NAME.scuro`, through its local proxy, when its `routes` and the
-other's `listen` agree: both sides must say yes. A `listen` rule whose `from` includes `host`
+A VM reaches another at `NAME.scuro`, through its local proxy. Both policies must allow this: the
+`routes` of the first VM and the `listen` of the other VM. A `listen` rule whose `from` includes `host`
 also lets `scuro forward`, `scuro ssh` and `scuro cp` reach that port from this machine
 (`forward` with a key made for that run). `host` is reserved and cannot be a VM's name.
 To reach VMs on other machines, see [peers](peers.md).
@@ -140,8 +140,8 @@ and no storage. Plan the data on a [vault](storage.md#vaults). Use `-allow-read`
 ### Check the routes before a VM starts
 
 The names must match on both sides. `scuro policy check` checks one file at a time, so a VM
-renamed to `web-2`, or a VM that `scuro try` names `web-try-XXXXXX`, passes that check and is
-still refused by `db`. `scuro policy routes` reads several files together and compares both ends
+renamed to `web-2`, or a VM that `scuro try` names `web-try-XXXXXX`, passes that check and
+`db` still refuses it. `scuro policy routes` reads several files together and compares both ends
 of each route. No VM needs to exist, and no connection is made:
 
 ```sh
@@ -169,9 +169,9 @@ Error: 1 of 1 route is blocked
 | Unknown | the other end is not among the files checked |
 | Remote | the route leads to or from another host. That host's policy is not checked |
 
-The change shown is the smallest one, in the file that needs it. It opens a `listen` rule to the
-one caller only, and Scuro never makes the change by itself. Check the edited files again before a
-VM starts. The exit status is 1 when a route is blocked, so a script can run the check. With
+Scuro shows the smallest change that corrects the route, and the file for it. A `listen` rule then
+allows only this one caller. Scuro does not change the file itself. Check the files again after you
+edit them. The exit status is 1 when a route is blocked, so a script can run the check. With
 `-json`, the output has `policies`, `routes` (each with `from`, `to`, `port`, `status`, `note`,
 `fix`, `fix_file` and `local_ports`) and the counts `agreed`, `blocked`, `unknown` and `remote`.
 
@@ -183,7 +183,7 @@ each policy.
 
 Two policies can agree on a connection that your application should never allow.
 A [project](projects.md) lists the routes its VMs may use, and `scuro project check`
-reports any route the policies open that the project does not list. In a folder of
+reports any route the policies open that the project does not list. In a directory of
 policies you trust, run `scuro project init` once to list the current routes. Run
 `scuro help guide projects` to read the guide in your terminal.
 
@@ -193,13 +193,14 @@ policies you trust, run `scuro project init` once to list the current routes. Ru
 than the host has available, or whose scratch disk is more than the disk holding the VM's
 state has free, and says which and by how much. `scuro import` does the same for the disk
 copies it makes, before it converts anything. The check refuses only a need that clearly
-exceeds what is free right now: it reserves nothing, and memory a guest never touches is not
-used. If it cannot read the host, it approves. To switch it off for every VM, run the root helper
+exceeds what is free right now. It does not reserve memory or disk space. If Scuro cannot read the
+free memory or disk space, the VM starts without this check. To switch it off for every VM, run the root helper
 with `-no-fit-check`.
 
 ### Limits for all VMs
 
-An administrator can limit what all running and paused VMs have together, for all users:
+A host can have a limit for the total number of vCPUs and the total amount of memory of its VMs. The limits apply
+to the running and paused VMs of all users, so `scuro limits set` and `scuro limits clear` ask for `sudo`:
 
 ```sh
 scuro limits set -vcpus 12 -memory-mib 16384
@@ -207,17 +208,17 @@ scuro limits show
 scuro limits clear
 ```
 
-`set` changes only the limit that you give, and 0 removes one. There are no limits by default. The
-sums count `vcpus` and `memory_mib` of the policies, not what a guest uses at the moment. A start
-that goes over a limit is refused, and `scuro start -dry-run` says so before. That is also so for a
-restart, because it starts the VM again.
+No limits are set by default. `set` changes only the limits that are named in the command, and the value 0 removes
+a limit. Scuro adds up the values `vcpus` and `memory_mib` in the policies of the VMs, not their current use. It
+refuses to start or restart a VM that would exceed a limit. `scuro start -dry-run` reports this without starting
+the VM.
 
-A change needs no restart and never stops a VM. When the VMs already have more than a new limit
-allows, no other VM starts until enough of them stop.
+A new limit takes effect immediately, but never stops a VM. If the running VMs already exceed the new limit, no
+other VM can start until enough of them are stopped.
 
-The memory limit is for the guests. QEMU uses about 256 MiB more for each VM, and the host needs memory
-too, so eight VMs of 2 GiB fit a limit of 16 GiB but use up to 18 GiB. The limit is no protection
-against a host that runs out of memory.
+The memory limit counts only the memory that the VMs can use. QEMU needs about 256 MiB more for each VM. For
+example, eight VMs with 2 GiB each fit a limit of 16 GiB, but can use up to 18 GiB of the host. Set the limit low
+enough to leave memory for QEMU and for the host itself.
 
 The limits are in `/etc/scuro/limits.json`. Only root may own or change that file. When it is damaged or
 another user can change it, no VM starts until `scuro limits set` with both values or
@@ -236,7 +237,7 @@ tier describes digest-pinned OCI manifests.
 | --- | --- |
 | `version` | Must be `1`. |
 | `name` | 1-63 chars, `a-z0-9-`, starts with a letter. This is the VM's identity for routes. |
-| `image.name` | Optional. The installed image a new VM made from this policy boots. Leave out to boot the image named like the policy. `scuro gpu setup` and `scuro policy new -image IMAGE` write it, and a new VM's own policy names the image it boots. A VM keeps the image it was made with: a policy applied later does not change it, and `image.name` alone never makes an apply wait for a stop. |
+| `image.name` | Optional. The installed image a new VM made from this policy boots. Leave out to boot the image named like the policy. `scuro gpu setup` and `scuro policy new -image IMAGE` write it, and a new VM's own policy names the image it boots. A VM keeps the image it was made with: a policy applied later does not change it, and a different `image.name` does not prevent the change of a running VM. |
 | `image.min_tier` | `native` (signed manifest + dm-verity), `oci` (digest-pinned) or `fullvm` (hash-pinned). |
 | `image.digests` | Exact `sha256:<hex>` pins. For native images, use the hash of the signed manifest bytes. For imported disks, use the hash of the initial raw template. Required unless `min_tier` is `native`. |
 | `image.rollback_protection` | Optional. Leave out for the default (on). `required`: refuse to start if the host has it off, or if the image has no release number. `off_insecure`: this VM may start older builds of its image. See [rollback protection](images.md#rollback-protection). |
@@ -265,12 +266,12 @@ tier describes digest-pinned OCI manifests.
 | `network.host_services[]` | Optional. `{port, address?}`: the VM may reach one TCP port on this machine as `host.scuro:PORT`. The host firewall must list the port too (`scuro firewall allow-host-port PORT`). See [host access](host-access.md#reaching-a-service-on-the-host). |
 | `network.local_ports[]` | Optional. `{local, to, port}`: a port on the VM's `127.0.0.1` that leads to `host` or to another VM's port, for programs that ignore proxy settings. Fixed at start. See [host access](host-access.md#reaching-a-service-on-the-host). |
 | `network.routes[]` | `{to, port}`: may connect to that workload's port. |
-| `network.listen[]` | `{port, from[]}`: accepts connections from those workloads. A VM-to-VM connection needs both sides to agree. An entry `PEER/NAME` names a workload on a paired host (see [peers](peers.md)). |
+| `network.listen[]` | `{port, from[]}`: accepts connections from those workloads. Both VMs must allow a VM-to-VM connection. An entry `PEER/NAME` names a workload on a paired host (see [peers](peers.md)). |
 | `network.host_exec` | `true`: the host may run commands and copy files in this VM through its guest agent (`scuro exec`, `scuro cp`), as the workload's unprivileged user, or as root in a machine whose root is its vault (the [Debian machine](debian.md)). Off when omitted. Can be changed on a running VM with `scuro policy apply`. Disabling it ends open sessions (see [running VMs](running-vms.md#run-commands-and-copy-files)). |
-| `network.remote[]` | `{peer, vm, port}`: may connect to that port of a workload on a paired host, as `VM.PEER.scuro`. Needs the other host's `listen` to agree (see [peers](peers.md)). |
+| `network.remote[]` | `{peer, vm, port}`: may connect to that port of a workload on a paired host, as `VM.PEER.scuro`. The `listen` rule on the other host must also allow it (see [peers](peers.md)). |
 | `network.connect_rate` | `{per_second, burst}`. Default 20/s, burst 40. |
-| `network.secure_channel` | Optional. Leave out for the default (on). `required`: refuse to start if the host has it off. `off_insecure`: this VM opts out. See [channels](channels.md). |
-| `network.end_to_end` | Optional. Leave out for the default (on): VM-to-VM streams are encrypted agent to agent, so the policy router cannot read them. `required`: the same, written down. `off_insecure`: this VM opts out. A route needs both VMs to agree. See [channels](channels.md#end-to-end-encryption-between-vms). |
+| `network.secure_channel` | Optional. Leave out for the default (on). `required`: refuse to start if the host has it off. `off_insecure`: this VM does not use it. See [channels](channels.md). |
+| `network.end_to_end` | Optional. Leave out for the default (on): VM-to-VM streams are encrypted agent to agent, so the policy router cannot read them. `required`: the same as the default. `off_insecure`: this VM does not use it. Both VMs of a route need the same setting. See [channels](channels.md#end-to-end-encryption-between-vms). |
 
 ## Change a running VM's network rules
 
@@ -288,17 +289,17 @@ scuro policy apply VM FILE
 ```
 
 VM chooses the VM: its label, its hostname or `@HOSTNAME`. FILE can be written for any hostname:
-the VM gets a copy that carries its own hostname, and the file stays as it is. Nothing links the
+the VM gets a copy with its own hostname, and the file stays as it is. Nothing links the
 VM to the file afterwards, so a later edit of the file changes no VM until you apply it again. A
 file whose routes or listen entries name the chosen VM would make that VM connect to itself, so it
 is refused and nothing changes. Instead of a file, give the name of a policy in the policy
-directories. The command first asks the daemon for the changes, then swaps in the new `network`
-section and prints what changed (`+` added, `-` removed). Unless the daemon finds that the change
-only takes access away, the command lists the changes and asks before it applies them. A script
+directories. The command first lists the changes (`+` added, `-` removed), then replaces the
+`network` section. If the change gives the VM more access, or if Scuro is not sure, the command asks
+before it applies the changes. A script
 has no terminal to answer on, so it adds `-y`, which skips the question only: the command still
-previews and prints the changes. The apply is bound to what the preview saw: if the VM restarted,
-stopped, was replaced by another VM with the same hostname or got another policy in between, the
-daemon refuses it and nothing changes. Run the command again to see the new changes.
+previews and prints the changes. Scuro applies only the changes that the preview showed. Nothing
+changes if the VM restarted or stopped after the preview, if another VM now has the hostname, or if
+the VM got another policy. Run the command again to see the new changes.
 
 A program that shows the review itself runs two commands. The first reports `base`, which names the
 state of the VM and the exact policy it compared. The second applies only that:
@@ -315,11 +316,11 @@ To read the policy of a VM, use `scuro policy show @HOSTNAME`. It shows the acti
 running VM and the saved policy of a stopped VM. With `-json` it gives the whole policy document.
 
 The daemon closes open connections that the new policy denies. New
-connections follow the new rules. A route between VMs needs both sides to agree, so adding
-one usually means applying both policies.
+connections follow the new rules. Both policies must allow a route between VMs, so to add one, you
+usually apply both policies.
 
 Only `network` can change this way. Inside `network`, `secure_channel`, `end_to_end`, `secrets` and
-`local_ports` are fixed when the VM starts. `host_exec` can change live. On a machine whose root is
+`local_ports` are fixed when the VM starts. `host_exec` can change while the VM runs. On a machine whose root is
 its vault, such as the [Debian machine](debian.md), turning `host_exec` on lets the host run commands
 as root in the VM. If anything else differs (image, resources, boot, GPU, volumes), apply refuses
 and names the field.
@@ -330,8 +331,8 @@ Restarting the VM alone keeps the saved policy.
 If Scuro warns that it could not save the rules, the running VM uses the new rules and the next start
 uses the old rules. The command then exits with status 1 and prints the command to run again, with the
 VM as `@HOSTNAME`. Fix the save problem and run it before you restart the VM: the preview then says
-that the VM already uses these rules and that its saved policy differs, and the apply saves the rules
-in force without changing them.
+that the VM already uses these rules and that its saved policy differs. The command then only saves the
+rules.
 
 Scuro gives the same warning when the saved definition with that hostname belongs to another user. It
 keeps that definition as it is and never shows it to the owner of the running VM. Its owner or root can
@@ -340,7 +341,7 @@ remove it after the VM stops.
 Saving can change what the VM may do after its next restart even when the running VM does not
 change. The preview lists those changes under **At the next start**. Unless Scuro verifies that
 they only remove access, it asks before saving, even when the live part of the change only removes
-access (`-y` answers for a script). A change to the saved policy after the preview refuses the apply.
+access (`-y` answers for a script). If the saved policy changed after the preview, Scuro changes nothing.
 
 ## Add one site
 
@@ -352,7 +353,7 @@ file. HOST is one full name, without `*`. It works like any other apply: it show
 scuro policy apply -allow-read files.example.org:443 VM
 ```
 
-Scuro adds the rule to the policy in force and to the policy for the next start. When these two are different,
+Scuro adds the rule to the current policy and to the saved policy for the next start. When these two are different,
 all other differences stay. When only one of them has the rule, only the other one changes. For a stopped VM,
 Scuro changes the saved policy.
 
@@ -360,7 +361,7 @@ Scuro refuses the rule, and changes nothing, in these cases:
 
 - A policy already gives full access to the site. A read-only rule would change nothing.
 - A stored secret of the VM is for this site. The rule would also send the secret there. Change the policy file.
-- Inspection is off on the host, or host controls block the networking of the VM.
+- Inspection is off on the host, or a network block is active for the VM (`scuro control status` shows it).
 
 Scuro does not look up the name, so check it for mistakes. Read-only access still lets the VM send data in
 web addresses and headers. `git clone` over HTTPS and most APIs need full access.
@@ -392,7 +393,7 @@ scuro start VM
 
 If the new settings change a boot measurement for a sealed vault, Scuro refuses to start and
 keeps the data encrypted. Run `scuro vault upgrade NAME` to review the change and upgrade the vault,
-then run `scuro start NAME`. Keep a stopped backup before approving the change.
+then run `scuro start NAME`. Make a backup of the stopped vault before you approve the change.
 See [vault upgrades and recovery](storage.md#upgrade-a-vault-for-a-new-image-or-settings).
 
 ## What a policy can never grant
@@ -402,7 +403,7 @@ See [vault upgrades and recovery](storage.md#upgrade-a-vault-for-a-new-image-or-
 - Hosts that are IP literals (use `cidr`), single-label names, `*.tld` wildcards, and local
   suffixes (`localhost`, `local`, `internal`, `home.arpa`, `lan`, `intranet`).
 - Addresses in loopback, private, CGNAT, link-local (including the 169.254.169.254 metadata
-  service), multicast, reserved and documentation ranges, and IPv6 prefixes that embed IPv4.
+  service), multicast, reserved and documentation ranges, and IPv6 prefixes that contain an IPv4 address.
   The policy router also checks every resolved address, so a public name pointing at a private
   address is refused at connect time. The only way to open a private range is described in
   [host access](host-access.md#reaching-the-local-network).
@@ -410,8 +411,8 @@ See [vault upgrades and recovery](storage.md#upgrade-a-vault-for-a-new-image-or-
 ## Read-only egress
 
 A full egress rule (`"access": "full"`) lets the VM open a TCP connection
-to a host and port. The policy router cannot read it: it is an opaque splice. A **read-only** rule
-lets the VM reach a host, or any public host, without letting it upload anything.
+to a host and port. The policy router passes the data through and cannot read it. With a **read-only**
+rule, the VM can read from a host, or from any public host, but cannot upload files there.
 
 ```json
 "egress": [
@@ -437,9 +438,9 @@ checks:
   which stops domain fronting.
 - URL at most 4 KiB, request head at most 32 KiB.
 - A request rate per host of `network.inspect_requests_per_minute` (default 600, up to 6000).
-  This is a sustained rate, not a count for each minute: a host that has been quiet can take a
-  burst of a sixth of it (at least 10 requests) at once. The router keeps the rate of 4096
-  hosts for each VM. While all of them have requests still to earn back, a new host is refused.
+  This is an average rate. After a pause, a VM can send up to a sixth of it (at least 10 requests)
+  at once. The router counts the requests for 4096 hosts for each VM. If the VM used all of these
+  hosts in the last seconds, the router refuses a new host until one of the counts is free again.
 
 The policy router rewrites every request it forwards, so what it checked is exactly what the server
 gets. Plain HTTP (port 80) gets the same checks without TLS. Every forwarded or refused
@@ -451,8 +452,8 @@ program in the VM does not accept the certificate of Scuro, it shows "TLS failed
 and Scuro".
 
 **What it does not stop.** A read-only rule stops uploads and POST-style leaks. It does not
-stop small leaks through the URL, query string, headers or cookies of a GET. The size and
-rate caps and the log limit and reveal that, but do not remove it. Use named hosts instead of
+stop small leaks through the URL, query string, headers or cookies of a GET. The limits for size
+and rate make such a leak smaller, and the log shows the requests. But they cannot prevent it. Use named hosts instead of
 `*` if the workload does not need to browse.
 
 **The cost.** For read-only hosts the policy router sees the plain text of requests and responses.
@@ -500,8 +501,8 @@ megabits per second (1 to 100000). A direction left out is unlimited. All the VM
 share the limit. Up to one second at the limit passes at full speed, then traffic is paced.
 
 **Data.** `upload_mib` and `download_mib` cap the bytes in each direction, counted on the
-link to the guest, so TLS overhead counts. When a budget is used up, open streams are cut at
-the limit and new connections are refused until the period turns over.
+link to the guest, so TLS overhead counts. When a budget is used up, Scuro closes the open streams
+and refuses new connections until the next period starts.
 
 | `period` | The counter starts over |
 |---|---|
@@ -509,11 +510,11 @@ the limit and new connections are refused until the period turns over.
 | `hour`, `day` | At the next UTC hour or day |
 
 By default one budget covers the whole VM. With `"per_destination": true` each egress rule
-has its own. A wildcard rule such as `*.example.com` is one destination, so new names under
-it do not get a fresh budget. All sites of a `*` rule count as one destination. Counters live in router memory: after a
+has its own. A wildcard rule such as `*.example.com` is one destination, so all names under
+it share one budget. All sites of a `*` rule count as one destination. Counters live in router memory: after a
 [daemon restart](running-vms.md#if-the-daemon-restarts) the earlier usage is unknown, so
 limited outside traffic stays blocked for the rest of the current hour or day (or until the VM
-is restarted, for a `run` budget). The dashboard shows the unknown state, not a false zero.
+is restarted, for a `run` budget). The dashboard then shows the usage as unknown.
 
 ## DNS: what is checked
 

@@ -20,15 +20,15 @@ cat "$work/result.txt"
 ```
 
 `scuro try` starts a new VM from the `workbench` policy under a name of its own, and removes the
-VM and its vault at the end, even when the command fails. If an `-out` copy fails, the VM stays so
-the files can be copied by hand, and the summary names it. With `-json` it prints the command's
+VM and its vault at the end, even when the command fails. If an `-out` copy fails, Scuro keeps the VM,
+so you can copy the files yourself. The summary shows its name. With `-json` it prints the command's
 status, its output, the copied files and what was removed as one object. For several commands in one VM, use
 `scuro create -start -json`, `scuro exec` and `scuro cp`, as in the
 [coding agent recipe](recipes.md#1-a-vm-for-a-coding-agent-to-work-in).
 
 `try` through the guest agent and `exec` need `network.host_exec` in the policy ([running VMs](running-vms.md#run-commands-and-copy-files)). It runs as the
-workload's unprivileged user, or as root in the Debian machine, so `host_exec` there gives the AI agent the whole guest system. The guest
-only gets generic refusal statuses. The reasons stay on the host: `scuro info NAME` shows what a VM's policy allows and
+workload's unprivileged user, or as root in the Debian machine, so `host_exec` there gives the AI agent the whole guest system. A program in
+the VM does not see the reason of a refusal. The host shows it: `scuro info NAME` shows what a VM's policy allows and
 why the policy router recently refused something.
 
 ## Install the Scuro skill
@@ -71,23 +71,23 @@ Use the following flags to allow additional operations. MCP cannot read secrets 
 |---|---|
 | `-allow-run` | `scuro_start` (a saved policy, by name), `scuro_exec`, `scuro_stop`, `scuro_remove`, for VMs this server started |
 | `-policy a,b` | Limits `scuro_start` to those saved policies. A policy with [full Internet](policy.md#full-internet) lets such a VM send data to any site |
-| `-dir FOLDER` | `scuro_copy_in` and `scuro_copy_out`. Files go in only from inside FOLDER, and results come out under `FOLDER/VMNAME/` |
+| `-dir DIR` | `scuro_copy_in` and `scuro_copy_out`. Files go in only from inside DIR, and results come out under `DIR/VMNAME/` |
 | `-any-vm` | The run tools act on any VM you own, not only ones this server started |
 
-- **`scuro_start`** creates a new VM with the saved policy's name as its hostname
-  and label. It refuses a mismatched policy name or a hostname already in use.
-  It chooses the explicitly requested image, then the policy's `image.name`,
-  then the image named after the policy. `-policy` limits policy selection.
-  The image still has to satisfy `image.min_tier` and resource checks. To pin
-  the image, set `image.digests` and check **Image Pins** in `scuro policy show`.
+- **`scuro_start`** creates a new VM with the name of the saved policy as its hostname
+  and label. It refuses a policy file with another name in it, and a hostname already in use.
+  It uses the image in the call, then the `image.name` of the policy, then the image
+  with the name of the policy. `-policy` limits policy selection.
+  The image must also have the type in `image.min_tier`. To allow only one
+  build of the image, set `image.digests` and check **Images** in `scuro policy show`.
 
-  The tool asks the guest agent about command readiness for up to about 90 seconds
-  without running a program. The `commands` field reports `ready` (the guest agent
+  The tool waits up to about 90 seconds until the guest agent accepts commands. It runs
+  no program. The `commands` field reports `ready` (the guest agent
   accepts commands, though the application may still be starting), `not_allowed`
   (no guest agent or no `host_exec`), `stopped` (stopped or replaced), `unsupported`
   (rebuild the image with a current guest agent) or `not_ready` (timed out).
 - **`scuro_stop`** requests a clean shutdown of the instance this server started.
-  Permission does not carry over to a replacement or restarted VM. With `-any-vm`,
+  It cannot stop a VM that was restarted or replaced since then. With `-any-vm`,
   the ordinary stop command can force power-off after a failed or timed-out
   shutdown. Save work first.
 - **`scuro_remove`** requires a stopped VM. With `-allow-run` alone, it checks
@@ -100,12 +100,12 @@ Use the following flags to allow additional operations. MCP cannot read secrets 
 |---|---|
 | none, or only `-dir` | The read-only tools above. `-dir` alone adds nothing: copies need `-allow-run` |
 | `-allow-run -policy workbench` | The read-only tools, `scuro_start` for `workbench`, `scuro_exec`, `scuro_stop` and `scuro_remove` |
-| `-allow-run -policy workbench -dir FOLDER` | All of the above, `scuro_copy_in` and `scuro_copy_out` |
+| `-allow-run -policy workbench -dir DIR` | All of the above, `scuro_copy_in` and `scuro_copy_out` |
 
 These limits apply to MCP only. An AI agent that also has a shell on the host can run any `scuro`
 command that its user may run.
 
-For file transfers, create the exchange folder on the host for the account running the MCP server.
+For file transfers, create the exchange directory on the host for the account running the MCP server.
 Use its absolute path in client configuration files. For Claude Code, run:
 
 ```sh
@@ -147,13 +147,13 @@ Hermes can also send every command it runs through SSH. After `scuro ssh -setup`
 
 ### MCP limits and host permissions
 
-The tool list, `-policy`, `-dir` and the instance rules apply to calls through the **MCP server**. Give the harness
-only that server, with shell and other host-access tools disabled, when you need those limits to govern its access.
+The tool list, `-policy`, `-dir` and the instance rules apply to calls through the **MCP server**. To limit the
+AI agent to them, turn off its shell and its other tools that can use the host.
 
-A harness with a shell can call Scuro directly with its host user's permissions, even under a dedicated account.
-A separate account without sudo, allowed with `sudo scuro user add NAME`, gives the harness its own VMs and secrets.
-It can still see entries in the shared VM list. Managing another user's VMs or secrets requires their account or
-root. Host firewall and publisher trust changes require administrator access.
+An AI agent with a shell can run `scuro` itself, with all permissions of its user. To separate it from your VMs and
+secrets, run it as another user without `sudo`, and allow this user with `sudo scuro user add NAME`. This user has its
+own VMs and secrets, and sees the names of the other VMs. Only the owner or root can manage a VM or a secret. Only root
+can change the host firewall and the trusted publishers.
 
 ### Keep in mind
 

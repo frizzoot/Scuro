@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Release is an earlier release, as the name of its folder in testdata.
+// Release is an earlier release, as the name of its directory in testdata.
 type Release string
 
 // The releases whose data is kept.
@@ -28,7 +28,7 @@ func Each(t *testing.T, test func(*testing.T, Release)) {
 	}
 }
 
-// Dir copies the folder name of the data and returns the copy. Only this user
+// Dir copies the directory name of the data and returns the copy. Only this user
 // can open the files, as on a host. Git does not keep that.
 func (r Release) Dir(t testing.TB, name string) string {
 	t.Helper()
@@ -105,7 +105,7 @@ func Later(t testing.TB, path, change string, drop ...string) (unchanged func())
 	}
 }
 
-// files finds the data from the folder of the package under test.
+// files finds the data from the directory of the package under test.
 func (r Release) files(t testing.TB) string {
 	t.Helper()
 	dir, err := os.Getwd()

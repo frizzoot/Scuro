@@ -69,7 +69,7 @@ func openVaultBackup(path string) (*os.File, error) {
 	return f, nil
 }
 
-var errBackupCanceled = errors.New("backup canceled. No file was saved, and the vault is unchanged")
+var errBackupCanceled = errors.New("backup cancelled. No file was saved, and the vault is unchanged")
 
 // VaultBackup is a backup to make of the vault Name.
 type VaultBackup struct {

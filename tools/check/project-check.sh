@@ -7,7 +7,7 @@
 #   -no-vms       check only the policy-file projects, and save no VM
 #
 # Run it as the normal user, on a host with Scuro and Python 3. Part one works
-# on policy files in a temporary folder and needs no VM. Part two follows the
+# on policy files in a temporary directory and needs no VM. Part two follows the
 # order a user does: create a project, create VMs in it, connect them. It saves
 # the VMs without starting them, so it needs no internet access, makes no vault
 # and takes about a minute. Every name starts with a random prefix. The cleanup
@@ -187,7 +187,7 @@ cleanup() {
 trap 'cleanup; exit 130' INT TERM
 trap cleanup EXIT
 
-# --- part one: a folder of policy files ------------------------------------
+# --- part one: a directory of policy files ------------------------------------
 #
 # api listens on 8080 for web and calls db on 5432. db listens on 5432 for
 # api. web calls api on 8080. api also calls gpu on the paired host lab.
@@ -299,7 +299,7 @@ t_invalid() {
     status 2 scuro project check "$WORK/bad"
 }
 
-step "A folder of policy files (prefix $P)"
+step "A directory of policy files (prefix $P)"
 run_check "Write three test policies" t_write || { echo "Cannot continue without the policies. Log: $LOG"; exit 1; }
 run_check "Preview a project with project init -dry-run" t_init_dry
 if run_check "List the routes with project init" t_init; then

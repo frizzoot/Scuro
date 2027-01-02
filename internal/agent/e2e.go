@@ -67,7 +67,7 @@ func e2eClient(peer *chansec.Peer, c net.Conn, name string) (net.Conn, error) {
 func e2eClientCross(peer *chansec.Peer, c net.Conn, cross []byte, name string) (net.Conn, error) {
 	tc, err := peer.ClientCross(c, cross, name, handshakeTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("end-to-end handshake with %s failed (its image may be older than end-to-end encryption between hosts, or its host did not vouch for it): %w", name, err)
+		return nil, fmt.Errorf("end-to-end handshake with %s failed (its image may be older than end-to-end encryption between hosts, or its host did not confirm its key): %w", name, err)
 	}
 	return tc, nil
 }

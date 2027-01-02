@@ -32,7 +32,7 @@ func inspect(f *os.File) (buildinfo.Identity, error) {
 		return i, err
 	}
 	if !st.Mode().IsRegular() || st.Size() < 1 || st.Size() > 128<<20 || st.Mode().Perm()&0o111 == 0 {
-		return i, errors.New("not a bounded regular executable")
+		return i, errors.New("not a regular file, or too large")
 	}
 	goInfo, err := debugbuild.Read(f)
 	if err != nil {

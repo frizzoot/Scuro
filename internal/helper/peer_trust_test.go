@@ -11,7 +11,7 @@ import (
 )
 
 // Peer trust changes have no daemon/helper IPC interface, even for callers
-// claiming administrator authority. Only the administrator CLI writes pins.
+// that say they are root. Only the CLI writes the keys of peers, as root.
 func TestPeerTrustCannotBeChangedOverIPC(t *testing.T) {
 	s, _ := crossServer(t)
 	original, err := peer.LoadStore(s.cfg.PeersDir)

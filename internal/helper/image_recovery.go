@@ -22,7 +22,7 @@ import (
 func groupPopulated(root, group string) (bool, error) {
 	rel, err := filepath.Rel(root, group)
 	if err != nil || !filepath.IsAbs(group) || !filepath.IsAbs(root) || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.Clean(group) != group {
-		return false, errors.New("VM cgroup reference is outside the configured cgroup root")
+		return false, errors.New("the recorded cgroup is not one of Scuro")
 	}
 	st, err := os.Lstat(group)
 	if errors.Is(err, os.ErrNotExist) {
@@ -32,7 +32,7 @@ func groupPopulated(root, group string) (bool, error) {
 		return false, err
 	}
 	if !st.IsDir() {
-		return false, errors.New("VM cgroup reference is not a real directory")
+		return false, errors.New("the recorded cgroup is not a directory")
 	}
 	f, err := os.OpenFile(filepath.Join(group, "cgroup.events"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -44,20 +44,20 @@ func groupPopulated(root, group string) (bool, error) {
 		return false, err
 	}
 	if len(data) > 4096 {
-		return false, errors.New("VM cgroup status exceeds bound")
+		return false, errors.New("the cgroup.events file of the VM is too large")
 	}
 	seen, populated := false, false
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) > 0 && fields[0] == "populated" {
 			if seen || len(fields) != 2 || (fields[1] != "0" && fields[1] != "1") {
-				return false, errors.New("VM cgroup status is ambiguous")
+				return false, errors.New("the cgroup.events file of the VM is not valid")
 			}
 			seen, populated = true, fields[1] == "1"
 		}
 	}
 	if !seen {
-		return false, errors.New("VM cgroup status is missing")
+		return false, errors.New("the cgroup.events file of the VM has no populated line")
 	}
 	return populated, nil
 }
@@ -87,50 +87,50 @@ func vaultImageReferences(vaults, skip string, root bool, dirOf func(string) str
 		return refs, ""
 	}
 	if err := checkOwned(vaults, true, root); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, "vault root is unsafe or unreadable"
+		return nil, "the directory of the vaults cannot be read or has the wrong owner"
 	}
 	dir, err := os.Open(vaults)
 	if errors.Is(err, os.ErrNotExist) {
 		return refs, ""
 	}
 	if err != nil {
-		return nil, "cannot inspect vault boot requirements"
+		return nil, "cannot read which images the vaults need"
 	}
 	defer dir.Close()
 	for total := 0; ; {
 		entries, err := dir.ReadDir(64)
 		if err != nil && err != io.EOF {
-			return nil, "cannot inspect vault boot requirements"
+			return nil, "cannot read which images the vaults need"
 		}
 		for _, entry := range entries {
 			total++
 			if total > 4096 {
-				return nil, "vault inventory exceeds recovery bound"
+				return nil, "too many vaults to check which images they need"
 			}
 			if strings.HasPrefix(entry.Name(), ".") || entry.Name() == skip {
 				continue
 			}
 			if !policy.ValidName(entry.Name()) {
-				return nil, "vault inventory contains an unrecognized entry"
+				return nil, "the directory of the vaults holds an unknown entry"
 			}
 			if err := checkOwned(dirOf(entry.Name()), true, root); err != nil {
-				return nil, "vault directory ownership is uncertain"
+				return nil, "the directory of a vault has the wrong owner or mode"
 			}
 			if err := checkOwned(filepath.Join(dirOf(entry.Name()), "vault.json"), false, root); err != nil {
-				return nil, "vault metadata ownership is uncertain"
+				return nil, "the record of a vault has the wrong owner or mode"
 			}
 			m, err := readVaultMeta(dirOf(entry.Name()))
 			if strictjson.IsNewer(err) {
-				return nil, "a vault is probably from a newer version of Scuro; its boot requirements are uncertain"
+				return nil, "a vault is probably from a newer version of Scuro, so the image it needs is unknown"
 			}
 			if err != nil {
-				return nil, "vault metadata is unreadable; boot requirements are uncertain"
+				return nil, "the record of a vault cannot be read, so the image it needs is unknown"
 			}
 			if !m.Sealed {
 				continue
 			}
 			if m.Boot == nil || !knownBootDigest(m.Boot.ManifestDigest) || !helperipc.ValidImageName(m.Boot.Image) {
-				return nil, "an encrypted vault has unknown boot requirements"
+				return nil, "the image that an encrypted vault needs is unknown"
 			}
 			refs[m.Boot.ManifestDigest] = entry.Name()
 			if m.Pending != nil {
@@ -154,10 +154,10 @@ func (s *Server) pinReferences(skip string) func(imagework.Record) string {
 	return func(record imagework.Record) string {
 		populated, err := groupPopulated(s.cfg.CgroupRoot, record.Group)
 		if err != nil {
-			return "cannot confirm VM cgroup is empty: " + err.Error()
+			return "cannot check if processes of the VM are left: " + err.Error()
 		}
 		if populated {
-			return "VM cgroup still contains processes"
+			return "processes of the VM are still running"
 		}
 		if !loaded {
 			loaded = true
@@ -174,7 +174,7 @@ func (s *Server) pinReferences(skip string) func(imagework.Record) string {
 			return why
 		}
 		if name := refs[record.Digest]; name != "" {
-			return "image is required by encrypted vault " + name
+			return "needed by the encrypted vault " + name
 		}
 		return ""
 	}
@@ -192,7 +192,7 @@ func (s *Server) releaseImagePin(pin *imagework.Dir, dropVault string) {
 	defer s.imageWorkMu.Unlock()
 	remove := func() {
 		if err := pin.Remove(); err != nil {
-			s.log.Warn("could not remove image pin", "path", pin.Path, "err", err)
+			s.log.Warn("could not remove the copy of an image build that a VM used", "path", pin.Path, "err", err)
 		}
 	}
 	why := s.pinReferences(dropVault)(pin.Record)
@@ -202,7 +202,7 @@ func (s *Server) releaseImagePin(pin *imagework.Dir, dropVault string) {
 	}
 	defer pin.Close()
 	if left, err := groupPopulated(s.cfg.CgroupRoot, pin.Record.Group); err != nil || left {
-		s.log.Warn("retained image pin", "path", pin.Path, "reason", why)
+		s.log.Warn("kept the copy of an image build that a VM used", "path", pin.Path, "reason", why)
 		return
 	}
 	root := s.cfg.requireRoot()
@@ -214,10 +214,10 @@ func (s *Server) releaseImagePin(pin *imagework.Dir, dropVault string) {
 		return
 	}
 	if err := pin.Keep(); err != nil {
-		s.log.Warn("could not mark image pin as kept", "path", pin.Path, "err", err)
+		s.log.Warn("could not mark the copy of an image build as needed by a vault", "path", pin.Path, "err", err)
 		return
 	}
-	s.log.Info("kept image build", "path", pin.Path, "reason", why)
+	s.log.Info("kept an image build that a vault needs", "path", pin.Path, "reason", why)
 }
 
 // recoverImages never touches installed images, signing trust, vault files or
@@ -245,7 +245,7 @@ func (s *Server) recoverImages(image string) helperipc.Response {
 			out.ImageRecovery = append(out.ImageRecovery, helperipc.ImageRecovery{Path: rel, State: row.State, Reason: row.Reason})
 		}
 		if err != nil {
-			out.Error = fmt.Sprintf("image work recovery stopped. Completed results are included: %v", err)
+			out.Error = fmt.Sprintf("the cleanup stopped early. The results until then are in the list: %v", err)
 			return out
 		}
 	}

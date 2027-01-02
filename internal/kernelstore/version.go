@@ -28,7 +28,7 @@ func knownArchitecture(arch, kind string) bool {
 	return arch == amd64 || arch == arm64 && kind == "cpu"
 }
 
-// BootImage is the kernel file in a finished build folder. The folder has the
+// BootImage is the kernel file in a finished build directory. The directory has the
 // kernel of one architecture. Without one, the result is the path for x86-64.
 func BootImage(build string) string {
 	arm := filepath.Join(build, "arch", "arm64", "boot", "Image.gz")
@@ -145,7 +145,7 @@ func versionWord(b []byte) (string, error) {
 	}
 	word, _, _ := strings.Cut(string(b), " ")
 	if word == "" || len(word) > 80 {
-		return "", errors.New("kernel boot image has no bounded version")
+		return "", errors.New("the kernel boot image has no valid version")
 	}
 	for _, r := range word {
 		if r < 0x21 || r > 0x7e {

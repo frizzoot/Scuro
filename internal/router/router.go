@@ -414,7 +414,7 @@ func (r *Router) Enroll(c net.Conn, vm *VM) {
 		return
 	}
 	if err := vm.EnrollIdentity(key, m.AK); err != nil {
-		r.Log.Warn("attestation identity not retained", "vm", vm.Name, "err", err)
+		r.Log.Warn("could not save the attestation key of a VM", "vm", vm.Name, "err", err)
 	}
 }
 
@@ -885,7 +885,7 @@ func (r *Router) connectRemote(ctx context.Context, vm *VM, req proto.ConnectReq
 	var endorsement []byte
 	if vm.EndToEnd {
 		if r.EndorseVM == nil || r.CrossCert == nil {
-			r.Log.Warn("remote route refused: this VM has end-to-end encryption on and the helper cannot vouch for it to a paired host", "vm", vm.Name, "peer", rpeer)
+			r.Log.Warn("remote route refused: this VM has end-to-end encryption on and the helper cannot sign its key for a paired host", "vm", vm.Name, "peer", rpeer)
 			return nil, proto.CodeDenied, PeerEndorsementMissing
 		}
 		var err error
@@ -906,7 +906,7 @@ func (r *Router) connectRemote(ctx context.Context, vm *VM, req proto.ConnectReq
 		cross, err := r.CrossCert(rpeer, theirs)
 		if err != nil {
 			conn.Close()
-			r.Log.Warn("remote route failed: the helper would not vouch for the other VM's key", "vm", vm.Name, "peer", rpeer, "to", rvm, "err", err)
+			r.Log.Warn("remote route failed: the helper did not accept the key of the other VM", "vm", vm.Name, "peer", rpeer, "to", rvm, "err", err)
 			return nil, proto.CodeConnectFailed, PeerNotVerified
 		}
 		if h, ok := ctx.Value(crossKey{}).(*crossHolder); ok {
@@ -953,7 +953,7 @@ func (r *Router) ServePeerStream(c net.Conn, peerName, fromVM, name string, port
 	var mine, cross []byte
 	if target.EndToEnd {
 		if r.EndorseVM == nil || r.CrossCert == nil || len(endorsement) == 0 {
-			r.Log.Warn("remote route refused: no endorsement to check, or the helper cannot vouch for VMs", "vm", name, "peer", peerName, "from", fromVM)
+			r.Log.Warn("remote route refused: no signature to check, or the helper cannot sign keys of VMs", "vm", name, "peer", peerName, "from", fromVM)
 			deny()
 			return
 		}
@@ -962,7 +962,7 @@ func (r *Router) ServePeerStream(c net.Conn, peerName, fromVM, name string, port
 			cross, err = r.CrossCert(peerName, endorsement)
 		}
 		if err != nil {
-			r.Log.Warn("remote route refused: the helper would not vouch", "vm", name, "peer", peerName, "from", fromVM, "err", err)
+			r.Log.Warn("remote route refused: the helper did not sign the key", "vm", name, "peer", peerName, "from", fromVM, "err", err)
 			deny()
 			return
 		}

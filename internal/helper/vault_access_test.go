@@ -108,9 +108,9 @@ func TestVaultShowAndBackupForOwnerAndRoot(t *testing.T) {
 	for state, want := range map[string]string{
 		"offline at startup": "unavailable at startup",
 		"offline storage":    "storage location",
-		"malformed record":   "missing or unreadable",
-		"missing record":     "missing or unreadable",
-		"absent":             "missing or unreadable",
+		"malformed record":   "missing or cannot be read",
+		"missing record":     "missing or cannot be read",
+		"absent":             "missing or cannot be read",
 	} {
 		s := testServer(t)
 		s.cfg.VaultDir = t.TempDir()

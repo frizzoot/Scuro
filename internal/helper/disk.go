@@ -244,7 +244,7 @@ func checkDiskPolicy(p *policy.Policy, d *DiskImage) error {
 				return nil
 			}
 		}
-		return fmt.Errorf("helper: the policy of %s pins other images than this one (its digest is %s)", p.Name, d.Digest())
+		return fmt.Errorf("helper: the policy of %s does not allow this image (its digest is %s)", p.Name, d.Digest())
 	}
 	return nil
 }
@@ -685,7 +685,7 @@ func (s *Server) disks(owner int) ([]helperipc.DiskInfo, error) {
 
 // diskLookup reports the one disk called name, for a caller that must
 // know whether it is gone, such as a trial confirming its cleanup: no row
-// when its folder is absent, and an Unreadable row when the folder exists
+// when its directory is absent, and an Unreadable row when the directory exists
 // but its record cannot be read. A user other than root gets the same
 // answer, no row, for an absent disk, another user's disk and an unreadable
 // disk whose owner evidence does not name them, so a name tells them
@@ -753,9 +753,9 @@ func (s *Server) removeDisk(name string, owner int, expected string) error {
 			return errNoDiskToRemove
 		}
 		if owner == 0 {
-			return fmt.Errorf("helper: the record of the disk of %s cannot be read, so its files were kept. Inspect them in %s", name, dir)
+			return fmt.Errorf("helper: the record of the disk of %s cannot be read, so its files were kept. They are in %s", name, dir)
 		}
-		return fmt.Errorf("helper: the record of the disk of %s cannot be read, so its files were kept. Ask the host administrator to inspect them", name)
+		return fmt.Errorf("helper: the record of the disk of %s cannot be read, so its files were kept. Check them as root", name)
 	}
 	if !canUseDisk(meta, owner) {
 		return errNoDiskToRemove

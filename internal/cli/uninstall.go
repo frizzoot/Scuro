@@ -49,7 +49,7 @@ func uninstallCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if err := app.CheckToolFiles(root, installed, "packaging/uninstall.sh", "packaging/host-setup.sh", "packaging/ui.sh"); err != nil {
 		term.UIErr(stderr, "Cannot use the uninstaller: "+term.ErrText(err),
-			"Run sh packaging/uninstall.sh from a Scuro source folder or release archive")
+			"Run sh packaging/uninstall.sh from a Scuro source directory or release archive")
 		return 1
 	}
 	script := filepath.Join(root, "packaging", "uninstall.sh")

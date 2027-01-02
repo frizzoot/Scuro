@@ -205,7 +205,7 @@ func (m *dashModel) editProject(key rune) *app.DashAction {
 		m.reviewProjectDeletion(*m.projectDetail)
 	case 'R':
 		if !app.IsPersonalProject(m.projectDetail.Path) {
-			m.say("Only a personal project can be renamed. Rename its folder instead", true)
+			m.say("Only a personal project can be renamed. Rename its directory instead", true)
 			return nil
 		}
 		m.askText("New project name:", modeView, func(name string) *app.DashAction {

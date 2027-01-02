@@ -11,7 +11,7 @@ import (
 	"scuro/internal/imagepublish"
 )
 
-// This is a local administrator operation invoked through sudo, not an IPC
+// This is a local operation that root runs through sudo, not an IPC
 // request. Only stdin carries builder data; the helper chooses staged paths and
 // verifies the signature under the host's installed trust anchors before commit.
 func publishImage(args []string, in io.Reader, out io.Writer) error {

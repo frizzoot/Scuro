@@ -8,7 +8,7 @@ Scuro relies on a trusted host and trusted image publishers. The host's root use
 
 The default Debian policy requires a virtual TPM to record boot measurements and a secure channel between the guest and host. Scuro verifies the bootstrap image, then installs a writable Debian system into an encrypted vault. The [guest profile comparison](architecture.md#guest-profiles) explains what each profile protects.
 
-The trust boundary includes the host kernel, KVM, and QEMU. For native images, it also includes the guest kernel and guest agent.
+The trust boundary includes the host kernel, KVM, and QEMU. For native images, it also includes the guest kernel and guest agent. You must trust all of them.
 
 To report a vulnerability, see the [security policy](../SECURITY.md).
 
@@ -38,7 +38,7 @@ machine and imported disks have different boundaries. See
 |---|---|
 | Reach the network except through the policy router | There is no network card. The only path is vsock to the policy router, which applies the policy ([policy](policy.md)) |
 | Reach the host's own services | The host's addresses are closed unless both the policy and the host firewall allow a port ([host access](host-access.md)) |
-| Replace the enrolled channel key | The policy router pins the first key a VM presents and refuses a different one ([channels](channels.md)) |
+| Replace the key of its secure channel | The policy router saves the first key that a VM presents and refuses a different one ([channels](channels.md)) |
 | Read credentials used for router-side HTTPS swaps | The workload gets a placeholder. The policy router substitutes the value for the configured destination over verified TLS. VM-to-VM swaps can supply the real credential to the caller's agent. Rules with `verify: true` give it to the receiving workload ([secrets](secrets.md)) |
 | Read the TPM, scratch key or vault key | The unprivileged workload has no access to the TPM device or to the disk keys in the guest kernel ([boot trust](boot-trust.md), [storage](storage.md)) |
 | Skip the memory wipe or the hardening | The guest agent applies them before the workload runs ([hardening](hardening.md), [GPUs](gpu.md#memory-wipe)) |
@@ -50,8 +50,8 @@ locks module loading.
 In the [security diagram](https://scuro.io/#security-enforcement), B5 separates an
 unprivileged native workload from `scuro-agent`. In Debian, guest root can use the TPM,
 access the mounted scratch disk and vault, and read channel keys in the guest agent's
-memory. The guest agent clears its copies of the disk keys after it sets up encryption. Pinning the channel key
-prevents replacement but cannot keep the existing key secret from guest root.
+memory. The guest agent clears its copies of the disk keys after it sets up encryption. Guest root cannot replace
+the channel key, but can read it.
 
 ## What the router sees
 
@@ -73,7 +73,7 @@ that key out, but it can request handshakes and change policy while it runs.
 
 Root on the host can read every guest's memory, keys and secrets, and anyone who can run as the `scuro` user can read
 stored secrets. Measured boot shows what a guest booted. It does not show that the host is honest. Only
-confidential-computing hardware (AMD SEV-SNP, Intel TDX) closes this, and Scuro does not support it yet.
+confidential-computing hardware (AMD SEV-SNP, Intel TDX) prevents this, and Scuro does not support it yet.
 
 | Thing | Exposed to host root? |
 |---|---|
@@ -84,11 +84,11 @@ confidential-computing hardware (AMD SEV-SNP, Intel TDX) closes this, and Scuro 
 
 ## Paired hosts
 
-Pairing is trust in a whole host ([peers](peers.md)). It grants no access by itself: a stream also needs the caller's
+To pair a host means that you trust the whole host ([peers](peers.md)). Pairing alone allows no connection: a stream also needs the caller's
 `network.remote` rule and the callee's `listen.from` rule.
 
-- A paired host's helper can vouch for false end-to-end keys for its own VMs, so a VM that calls one of them can be
-  fooled. Pair only hosts you control.
+- A paired host's helper confirms the end-to-end keys of its own VMs. If root there replaces these keys, root can read
+  the connections to these VMs. Pair only hosts you control.
 - A paired host's root reads everything its own VMs get, as on this host.
 - A compromised daemon or router on either host carries only ciphertext for end-to-end streams. It can drop or delay
   streams but cannot make a certificate.
@@ -108,35 +108,35 @@ Pairing is trust in a whole host ([peers](peers.md)). It grants no access by its
 - **DNS.** Answers are not authenticated. The policy router refuses private, loopback, link-local and metadata addresses in
   every answer, and re-reads the host's networks every 30 seconds. For opaque rules the guest's own TLS check still
   applies.
-- **Your own switches.** Every `off_insecure` and `-insecure-...` setting removes a protection on purpose and is logged
+- **Your own settings.** Every `off_insecure` and `-insecure-...` setting removes a protection on purpose and is logged
   as a warning at start.
 
 ## When something fails, it refuses
 
-Checks that cannot be completed deny, rather than allow. A malformed policy is rejected whole, with nothing partly
-applied. A router decision with no matching rule, a bad name, a resolver error, a denied address or a failed dial is
+If Scuro cannot complete a check, it refuses the action. Scuro rejects a policy with an error completely, and applies no
+part of it. A router decision with no matching rule, a bad name, a resolver error, a denied address or a failed dial is
 refused. A missing, unsigned or mismatched image or volume does not start. A failed hardening step stops the workload
-before it runs. An unreadable rollback record, a failed attestation or a vault whose boot changed is refused, not
-guessed. The root helper never reads a malformed reply as success.
+before it runs. Scuro also refuses a rollback record that it cannot read, a failed attestation and a vault whose boot changed. The root
+helper never accepts an invalid reply as success.
 
-Exceptions are listed here so they do not surprise you:
+These are the exceptions:
 
 - `boot.tpm` left unset means "use a TPM if possible". With no `swtpm` the VM starts unmeasured, and the root helper logs why.
   Set `boot.tpm: required` to refuse instead.
-- A first start of an image counts as release 0 for rollback. Failing to write a new rollback record is only a warning
-  unless the policy requires protection.
+- Scuro has no lowest allowed release for an image before its first start. If Scuro cannot save this release, it only
+  prints a warning, unless the policy requires rollback protection.
 - Without a usable host TPM, the daemon may store secrets in plaintext. Set
   `-require-secret-seal` to refuse this fallback. If an already sealed store is
   locked, the daemon still starts so you can [recover the store](secrets.md#when-the-store-is-locked).
   The secrets remain unavailable while it is locked.
-- Memory locking and dump exclusion for keys are best effort.
+- Scuro tries to keep keys out of the swap space and of core dumps, but it continues if the system refuses this.
 
 ### When a service dies
 
 | What dies | What happens |
 |---|---|
-| The daemon (it hosts the policy router) | Open streams drop and VMs keep running. A restarted daemon reconnects to VMs it can prove are alive. Nothing is allowed that was not before ([running VMs](running-vms.md#if-the-daemon-restarts)) |
-| The root helper | QEMU is tied to it and is killed, so its VMs stop. You start them again |
+| The daemon (it hosts the policy router) | Open streams drop and VMs keep running. A restarted daemon reconnects to the VMs that still run. Their permissions do not change ([running VMs](running-vms.md#if-the-daemon-restarts)) |
+| The root helper | All VMs stop, because systemd ends their QEMU processes too. Start them again |
 | One VM's QEMU | Only that VM stops |
 
 `install.sh` refuses to restart services while VMs run unless you pass `--force`.
@@ -152,7 +152,7 @@ At startup, it logs a warning for each enabled setting. A policy can require a p
 | `network.end_to_end: off_insecure` | The policy router can read VM-to-VM streams |
 | `image.rollback_protection: off_insecure`, helper `-insecure-allow-image-rollback` | Older signed builds |
 | `image.disk_verify: off_insecure` | Skip the hash check on an imported disk template |
-| `gpu.vram_wipe: off_insecure`, helper `-insecure-no-vram-wipe` | GPU memory left for the next user |
+| `gpu.vram_wipe: off_insecure`, helper `-insecure-no-vram-wipe` | The next user of the GPU can read the old data in its memory |
 | `resources.scratch_encryption: off_insecure`, helper `-insecure-no-scratch-encryption` | A plain scratch disk |
 | `resources.vault_seal: off_insecure` | An unencrypted vault |
 | `boot.tpm: off_insecure`, helper `-insecure-no-vtpm` | No measured boot |

@@ -14,7 +14,7 @@ import (
 	"scuro/internal/policy"
 )
 
-// specNames are the folders with an image recipe in root.
+// specNames are the directories with an image recipe in root.
 func specNames(root string) []string {
 	var names []string
 	specs, _ := filepath.Glob(filepath.Join(root, "images", "*", "spec.json"))

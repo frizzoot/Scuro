@@ -10,8 +10,8 @@
 #   sh packaging/install.sh --force     restart services even if VMs are running
 #
 # Run it as your normal user; it asks for sudo and uses it for the
-# system changes. Fresh installs allow the installing user. Administrators
-# manage access with sudo scuro user add|rm NAME. Updates keep the list.
+# system changes. A first install lets the user that runs it use Scuro. Root
+# changes the list with sudo scuro user add|rm NAME. An update keeps the list.
 set -eu
 # Many hosts let the user's group write to new files. Scuro refuses keys and
 # programs that anyone but their owner can change.
@@ -330,7 +330,7 @@ if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
   CONTROLLERS=$(missing_controllers)
   case " $CONTROLLERS " in
     "  ") ok "cgroup v2" ;;
-    *" memory "*) bad "The kernel does not offer these cgroup controllers, which limit each VM: $CONTROLLERS. Add cgroup_enable=memory to the kernel command line and restart the host. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt" ;;
+    *" memory "*) bad "The kernel does not offer these cgroup controllers, which limit each VM: $CONTROLLERS. Add cgroup_enable=memory to the kernel command line and reboot the host. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt" ;;
     *) bad "The kernel does not offer these cgroup controllers, which limit each VM: $CONTROLLERS. Use a kernel that has them" ;;
   esac
 elif [ -n "$WSL" ]; then bad "cgroup v2 not mounted alone at /sys/fs/cgroup (this WSL kernel uses the mixed v1/v2 layout): $WSL_UPDATE"
@@ -467,7 +467,7 @@ if [ "$PREBUILT" -eq 1 ]; then
   done
   if [ "$N_BAD" -eq 0 ]; then
     # A fresh host trusts the release keys shipped with this archive (as the
-    # packages do); an existing publisher list is the administrator's.
+    # packages do). An existing list of publishers is not changed.
     TMP=$(mktemp -d)
     set --
     build_keys=0
@@ -517,7 +517,7 @@ check_running() {
 }
 
 printf '\nThis needs sudo for the system changes.\n'
-sudo -v || die "Could not get administrator access. Run sudo -v and fix any reported problem"
+sudo -v || die "Cannot get root access with sudo. Run sudo -v and fix any reported problem"
 
 if [ "$defer_debian" -eq 1 ] && ! sudo test -e "$debian_path" && ! sudo test -L "$debian_path"; then
   NEED_DEBIAN_BUILD=1
@@ -593,12 +593,12 @@ if [ "$NEED_KERNEL_BUILD" -eq 1 ]; then
     tail -n 20 "$KLOG" | sed 's/^/     /'
     die "The CPU kernel build failed (full log: build/kernel.log)"
   fi
-  sudo -v || die "Could not get administrator access. Run sudo -v and fix any reported problem"
+  sudo -v || die "Cannot get root access with sudo. Run sudo -v and fix any reported problem"
   KPUB=${XDG_CONFIG_HOME:-$HOME/.config}/scuro/kernel-signing.pub
   KTRUST="$ETC/kernel-keys/$(id -un).pub"
   if ! sudo cmp -s "$KPUB" "$KTRUST"; then
     sudo test ! -e "$KTRUST" || die "$KTRUST holds a different key. Remove it if it is no longer trusted, then retry"
-    # A fresh host without the release keys has no kernel key folder yet.
+    # A fresh host without the release keys has no kernel key directory yet.
     make_dir "$ETC" && make_dir "$ETC/kernel-keys" || die "Could not create $ETC/kernel-keys"
     write_file "$KTRUST" < "$KPUB" || die "Could not trust the kernel key"
   fi
@@ -638,7 +638,7 @@ if [ -e /usr/lib/systemd/system/scuro.service ] || [ -e /usr/bin/scuro ]; then
 fi
 check_running
 UPGRADE_STARTED=1
-# A restart clears /run. This mark on the disk outlasts a power cut.
+# A reboot clears /run. This mark is on the disk, so it is still there after a power failure.
 sudo sh -c 'umask 022; mkdir -p /var/lib/scuro && : >"$1" && sync -f "$1"' mark "$UNFINISHED" ||
   die "Could not write $UNFINISHED. Check the disk"
 setup_owner source || die "Could not write $ETC/installer"
@@ -746,7 +746,7 @@ else
 fi
 
 # The uninstaller (scuro uninstall) and the GPU driver build (scuro gpu setup),
-# in the same layout as the source folder. Root-owned copies, so neither
+# in the same layout as the source directory. Root-owned copies, so neither
 # depends on this checkout still being here.
 SCRIPTS_CHANGED=0
 for f in packaging/uninstall.sh packaging/host-setup.sh packaging/ui.sh images/build-volume.sh \
@@ -770,7 +770,7 @@ else
   ok "Guides installed in /usr/local/share/doc/scuro (scuro help guide)"
 fi
 
-# The image recipes, for scuro build outside a source folder.
+# The image recipes, for scuro build outside a source directory.
 DEFAULTS=build/image-defaults.json
 [ "$PREBUILT" -eq 0 ] || DEFAULTS=images/defaults.json
 SHARE=/usr/local/share/scuro
@@ -854,7 +854,7 @@ install_debian_policy() {
       if [ -r "$ETC/policies/debian.json" ]; then
         info "Kept the existing $ETC/policies/debian.json"
       else
-        warn "The Debian policy is unreadable to $(id -un). Ask an administrator to review its permissions"
+        warn "The Debian policy is not readable for $(id -un). Check its permissions as root"
       fi ;;
     *) die "Could not install the Debian policy in $ETC/policies" ;;
   esac
@@ -954,7 +954,7 @@ if [ "$PREBUILT" -eq 0 ]; then
       wait "$DOWNLOAD_PID" || true
       DOWNLOAD_PID=
     fi
-    sudo -v || die "Could not get administrator access. Run sudo -v and fix any reported problem"
+    sudo -v || die "Cannot get root access with sudo. Run sudo -v and fix any reported problem"
     if bin/scuro build -y -no-policy debian >"$ILOG" 2>&1; then
       ok "Debian image built and installed"
       IMAGE_READY=1
@@ -1015,7 +1015,7 @@ case "$IPV6_BEFORE" in
     warn "The public IPv6 test endpoint did not answer before the firewall reload. Check host IPv6 if it is in use" ;;
 esac
 
-# From here on, a power cut must not damage the programs and units above.
+# From here on, a power failure must not damage the programs and units above.
 sudo sync -f /usr/local/bin "$ETC" /etc/systemd/system /var/lib/scuro ||
   bad "Could not write the installed files to the disk. Check the disk, then run the installer again"
 

@@ -58,7 +58,7 @@ func (v *VM) runtimeState(p *policy.Policy, key channelkey.PublicKey, ak []byte)
 		Key: key, AK: ak, CACert: ca.cert.Raw, CAKey: private, Placeholders: v.Placeholders()}
 	data, err := json.Marshal(s)
 	if len(data) > helperipc.MaxRuntimeRecord {
-		return nil, errors.New("VM runtime record exceeds its bound")
+		return nil, errors.New("the record of the running VM is too large")
 	}
 	return data, err
 }
@@ -99,13 +99,13 @@ func (v *VM) EnrollIdentity(key channelkey.PublicKey, ak []byte) error {
 		ak = oldAK
 	}
 	if (oldKey != nil && !oldKey.Equal(key)) || (oldAK != nil && !bytes.Equal(oldAK, ak)) {
-		return errors.New("VM already has a different enrolled identity")
+		return errors.New("the VM already has another agent key")
 	}
 	if oldKey != nil && bytes.Equal(oldAK, ak) {
 		return nil
 	}
 	if err := v.saveRuntime(v.Pol(), key, ak); err != nil {
-		return fmt.Errorf("cannot retain enrolled identity: %w", err)
+		return fmt.Errorf("cannot save the key of the guest agent: %w", err)
 	}
 	v.mu.Lock()
 	v.key = append(channelkey.PublicKey(nil), key...)
@@ -133,7 +133,7 @@ func RestoreRuntime(info helperipc.VMInfo, data []byte) (*VM, bool, bool, error)
 		return nil, false, false, errors.New(message)
 	}
 	if info.Instance == "" || info.CID < 3 || info.PID <= 0 || info.OwnerUID == nil || *info.OwnerUID < 0 || len(data) == 0 || len(data) > helperipc.MaxRuntimeRecord {
-		return fail("missing live VM identity or bounded runtime record")
+		return fail("the record of the running VM is missing or too large")
 	}
 	var s runtimeState
 	err := strictjson.StoredVersion(data, &s, "version", 2)
@@ -141,10 +141,10 @@ func RestoreRuntime(info helperipc.VMInfo, data []byte) (*VM, bool, bool, error)
 		return nil, false, false, fmt.Errorf("VM runtime record: %w", err)
 	}
 	if err != nil {
-		return fail("unreadable VM runtime record")
+		return fail("the record of the running VM cannot be read")
 	}
 	if s.Version != 2 {
-		return fail("unsupported VM runtime record")
+		return fail("the record of the running VM has an unknown version")
 	}
 	// Up to v0.1.0-alpha.2, the record of a verify secret had these empty
 	// fields, which are not valid in a policy.
@@ -154,44 +154,44 @@ func RestoreRuntime(info helperipc.VMInfo, data []byte) (*VM, bool, bool, error)
 		return nil, false, false, fmt.Errorf("VM runtime record: %w", err)
 	}
 	if err != nil || p.Name != info.Name {
-		return fail("runtime policy does not match the live VM")
+		return fail("the policy in the record is not the one of the running VM")
 	}
 	if len(s.Key) != 0 && len(s.Key) != channelkey.PublicKeySize {
-		return fail("invalid retained agent public key")
+		return fail("the recorded agent key is not valid")
 	}
 	if len(s.AK) > 0 {
 		if _, err := tpm.ParseAK(s.AK); err != nil {
-			return fail("invalid retained attestation public key")
+			return fail("the recorded attestation key is not valid")
 		}
 	}
 	if len(s.AK) > 0 && len(s.Key) == 0 {
-		return fail("attestation key has no pinned agent identity")
+		return fail("the record has an attestation key, but no agent key")
 	}
 	cert, err := x509.ParseCertificate(s.CACert)
 	if err != nil {
-		return fail("invalid retained inspection certificate")
+		return fail("the recorded inspection certificate is not valid")
 	}
 	private, err := x509.ParsePKCS8PrivateKey(s.CAKey)
 	if err != nil {
-		return fail("invalid retained inspection key")
+		return fail("the recorded inspection key is not valid")
 	}
 	key, ok := private.(*ecdsa.PrivateKey)
 	if !ok || !key.PublicKey.Equal(cert.PublicKey) || cert.CheckSignatureFrom(cert) != nil {
-		return fail("retained inspection key and certificate do not match")
+		return fail("the recorded inspection key does not match its certificate")
 	}
 	if len(s.Placeholders) != len(p.Network.Secrets) {
-		return fail("retained credential placeholders do not match policy")
+		return fail("the recorded credential placeholders do not match the policy")
 	}
 	for _, ph := range s.Placeholders {
 		if len(ph) != 38 || !strings.HasPrefix(ph, "scuro-") || strings.IndexFunc(ph[6:], func(c rune) bool { return !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') }) != -1 {
-			return fail("invalid retained credential placeholder")
+			return fail("a recorded credential placeholder is not valid")
 		}
 	}
 	v := &VM{Name: info.Name, Instance: info.Instance, CID: info.CID, Owner: *info.OwnerUID, Policy: p, Secure: s.Secure,
 		EndToEnd: info.EndToEnd == helperipc.EndToEndOn, NoAgent: info.NoAgent, HasTPM: info.TPM != "", key: append(channelkey.PublicKey(nil), s.Key...), ak: append([]byte(nil), s.AK...),
 		runtimeForget: s.Forget, runtimeNoInspect: s.NoInspect, recoveredAt: time.Now()}
 	if v.HasTPM && len(s.Key) > 0 && len(s.AK) == 0 {
-		return fail("retained enrolled VM is missing its attestation identity")
+		return fail("the recorded attestation key of the VM is missing")
 	}
 	v.caOnce.Do(func() {
 		v.ca = &inspectCA{cert: cert, key: key, pem: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), leaves: map[string]*tls.Certificate{}}

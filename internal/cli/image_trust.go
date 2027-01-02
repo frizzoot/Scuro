@@ -131,11 +131,11 @@ func (s localSigner) status(name string) (state, next, action string, err error)
 	case "missing_private", "invalid_private":
 		return s.problem, "", "Check access to image-signing.key or restore the original private key", nil
 	case "missing_public":
-		return s.problem, "", "Restore the matching image-signing.pub before enrollment", nil
+		return s.problem, "", "Restore the matching image-signing.pub, then run the command again", nil
 	case "invalid_public", "mismatch":
 		return s.problem, "", "Use a public key file that matches your default image-signing.key", nil
 	case "restricted":
-		return s.problem, "", "This public key does not permit the requested image grant", nil
+		return s.problem, "", "This public key has a scope, and this image name is not in it", nil
 	}
 	if s.trusted {
 		return "ready", "", "The host trusts this signing key for " + name, nil
@@ -145,13 +145,13 @@ func (s localSigner) status(name string) (state, next, action string, err error)
 		return "", "", "", err
 	}
 	if occupied {
-		action := "Ask the administrator to review " + s.destination + " before adding a grant"
+		action := "Another file is in the place of this key. Check " + s.destination + " as root first"
 		if key, err := imagesig.ReadPublicFile(s.destination); err == nil && key.ID != s.id {
 			action = s.destination + " holds another key. If it is your old key, run scuro image replace-key -old " + key.ID
 		}
 		return "conflict", "", action, nil
 	}
-	return "untrusted", "scuro image trust-local -scope " + name, "Review a host-wide grant for " + name, nil
+	return "untrusted", "scuro image trust-local -scope " + name, "Check the key, then let this host trust it for " + name, nil
 }
 
 func imageKeyStatus(args []string, stdout, stderr io.Writer) int {
@@ -203,8 +203,8 @@ func imageTrustLocal(args []string, stdout, stderr io.Writer) error {
 	var scopes stringList
 	fs.Var(&scopes, "scope", "exact name or prefix ending in * (repeatable)")
 	pub := fs.String("key", "", "public file matching your local signing key")
-	dry := fs.Bool("dry-run", false, "show the grant without installing it")
-	check := fs.Bool("check", false, "check all grants without installing them")
+	dry := fs.Bool("dry-run", false, "show what would be trusted, and install nothing")
+	check := fs.Bool("check", false, "check if the host already trusts the key for these names, and install nothing")
 	if err := fs.Parse(args); err != nil {
 		return flag.ErrHelp
 	}
@@ -243,12 +243,12 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 	}
 	term.UIRows(out, [2]string{"Signer", s.id}, [2]string{"Destination", s.destination})
 	fmt.Fprintln(out, "  scope "+strings.Join(grant, " "))
-	term.UINote(out, "Host-wide trust includes images and read-only volumes. Existing grants stay in effect.")
+	term.UINote(out, "The host then accepts images and read-only volumes with these names from this key, for all users. Names that were trusted before stay trusted.")
 	covered := make(map[string]bool)
 	for _, key := range s.keys {
 		if key.VolumeOnly {
 			if key.ID == s.id {
-				term.UIWarn(out, "This signer has a volume-only grant. That grant does not cover images.")
+				term.UIWarn(out, "The host trusts this key only for read-only volumes, not for images.")
 			}
 			continue
 		}
@@ -257,12 +257,12 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 			if len(key.Scope) > 0 {
 				names = "scope " + strings.Join(key.Scope, " ")
 			}
-			term.UINote(out, "Existing trust for this signer: %s", names)
+			term.UINote(out, "The host already trusts this key for: %s", names)
 			for _, scope := range scopes {
 				covered[scope] = covered[scope] || key.Allows(scope)
 			}
 		} else if overlaps(key, scopes) {
-			term.UIWarn(out, "Another signer also covers some or all requested names: %s", key.ID)
+			term.UIWarn(out, "The host also trusts another key for some or all of these names: %s", key.ID)
 		}
 	}
 	all := true
@@ -270,11 +270,11 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 		all = all && covered[scope]
 	}
 	if all {
-		term.UIOK(out, "Already trusted for every requested scope. No changes.")
+		term.UIOK(out, "The host already trusts this key for all of these names. Nothing was changed")
 		return nil
 	}
 	if check {
-		return errors.New("the host does not trust this key for every requested scope")
+		return errors.New("the host does not trust this key for all of these names")
 	}
 	if exists, err := s.occupied(); err != nil {
 		return err
@@ -283,10 +283,10 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("%s. No changes", action)
+		return fmt.Errorf("%s. Nothing was changed", action)
 	}
 	if dry {
-		term.UINote(out, "Dry run. No changes.")
+		term.UINote(out, "Nothing was installed.")
 		return nil
 	}
 	if err := confirmLocalKey(os.Stdin, out, canPrompt(out)); err != nil {
@@ -307,10 +307,10 @@ func (s localSigner) enroll(scopes []string, dry, check bool, out, stderr io.Wri
 
 func confirmLocalKey(in io.Reader, out io.Writer, interactive bool) error {
 	if !interactive {
-		return errors.New("enrollment requires confirmation in a terminal. No changes")
+		return errors.New("the confirmation needs a terminal. Nothing was changed")
 	}
-	if !confirmYes(in, out, "Trust this key on this host for the scopes above?") {
-		return errors.New("enrollment canceled. No changes")
+	if !confirmYes(in, out, "Trust this key on this host for the names above?") {
+		return errors.New("cancelled. Nothing was changed")
 	}
 	return nil
 }

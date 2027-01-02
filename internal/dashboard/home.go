@@ -17,7 +17,7 @@ import (
 // the way back to where a jump from Home started.
 //
 // The selection only filters what the report already read. It is a view over
-// data this user may already see: no read is added, no folder is crawled and
+// data this user may already see: no read is added, no directory is crawled and
 // no action takes its target from it. New VM, Clone, project edits and Host
 // › Controls keep their own targets. It lasts for the session; nothing is
 // saved.
@@ -33,7 +33,7 @@ type projectCheck struct {
 }
 
 // scopeProject is the selected project as the index last read has it, or as
-// it read when opened by its folder this session, and whether it is there.
+// it read when opened by its directory this session, and whether it is there.
 // A project that is no longer listed stays selected and says so: other
 // projects are never shown in its place.
 func (m *dashModel) scopeProject() (app.ProjectResult, bool) {
@@ -63,8 +63,8 @@ func (m *dashModel) isHomeSection() bool {
 }
 
 // chooseScope opens the list of projects to select: All first, then each
-// personal project, with its folder to tell two of the same name apart, then
-// the projects opened by folder this session. Until the index is read the
+// personal project, with its directory to tell two of the same name apart, then
+// the projects opened by directory this session. Until the index is read the
 // list says so and asks for it; it is shown again when it arrives.
 func (m *dashModel) chooseScope() *app.DashAction {
 	back := m.mode
@@ -77,7 +77,7 @@ func (m *dashModel) chooseScope() *app.DashAction {
 	for i, p := range choices {
 		note := term.Clean(app.HomeShort(filepath.Dir(p.Path)))
 		if i >= len(m.homeIndex) {
-			note = "Opened by Folder · " + note
+			note = "Opened by Directory · " + note
 		}
 		items = append(items, menuItem{label: term.Clean(p.Name), note: note})
 		if p.Path == m.scope.path {
@@ -92,7 +92,7 @@ func (m *dashModel) chooseScope() *app.DashAction {
 	case len(choices) == 0 && len(m.homeIndexIssues) > 0:
 		items[0].note = "The projects could not be read: " + term.Clean(strings.Join(m.homeIndexIssues, ". "))
 	case len(choices) == 0:
-		items[0].note = "No projects yet. New and Open Folder are on Projects"
+		items[0].note = "No projects yet. New and Open Directory are on Projects"
 	}
 	m.askMenu("Show Project", items, cur, back, func(i int) *app.DashAction {
 		m.scopeWait = false
@@ -277,7 +277,7 @@ func scopedSummary(r *app.ReportData, p app.ProjectResult) []app.ReportLine {
 			l.Detail = tallyParts(open, "open", "open", len(hosts)-open, "closed", "closed")
 		case "Policies":
 			if l.Complete && len(sub.Policies) < len(files) {
-				l.Detail += fmt.Sprintf(", %d outside the policy folders", len(files)-len(sub.Policies))
+				l.Detail += fmt.Sprintf(", %d outside the policy directories", len(files)-len(sub.Policies))
 			}
 		case "Guest Kernels", "Secrets", "GPUs":
 			l.Complete, l.Detail, l.Problem, l.Scope = false, hostWide, hostWide, "Host"

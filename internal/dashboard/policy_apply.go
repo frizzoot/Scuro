@@ -93,7 +93,7 @@ func sameVM(t, cur polTarget) bool {
 }
 
 // fileTag names a policy file in a choice or a review: its file name, with
-// its folder when another listed file has the same name.
+// its directory when another listed file has the same name.
 func (m *dashModel) fileTag(f app.PolFile) string {
 	for _, o := range m.polFiles {
 		if o.Path != f.Path && o.File == f.File {
@@ -411,7 +411,7 @@ func (m *dashModel) policyReview(p *polPrep) {
 	case len(a.Changes) == 0 && a.Live && a.SavedDiffers:
 		addWarn("Its saved policy for the next start differs, so a restart would restore other rules.")
 		info = append(info, savedChangeStyled(a)...)
-		items = append(items, menuItem{label: "Save for Next Start", note: "Save These Rules Without Changing the Live Ones"})
+		items = append(items, menuItem{label: "Save for Next Start", note: "Save These Rules Without a Change to the Active Ones"})
 	case len(a.Changes) == 0 && a.Live:
 		addPlain("Already matches this VM: the running VM uses these rules, and they are saved for its next start.")
 	case len(a.Changes) == 0:
@@ -638,7 +638,7 @@ func applyOutcome(name, tag string, saving bool, r *helperipc.Response) (string,
 		return fmt.Sprintf("Partial: applied %s to %s (%d %s), and the rules were not saved for the next start. A restart would restore the previous rules. Choose Apply to VM again to retry the save",
 			what, name, n, term.Plural(n, "change", "changes")), true
 	case n == 0 && a.Live && saving:
-		return "Saved the rules in force for the next start of " + name, false
+		return "Saved the active rules for the next start of " + name, false
 	case n == 0:
 		return "No changes for " + name, false
 	case !a.Live:
@@ -671,7 +671,7 @@ func safePolicyFile(name string) (string, string) {
 	return name, ""
 }
 
-// fileTaken says whether a listed file has the name file in the folder dir.
+// fileTaken says whether a listed file has the name file in the directory dir.
 func (m *dashModel) fileTaken(file, dir string) bool {
 	return slices.ContainsFunc(m.polFiles, func(f app.PolFile) bool { return f.File == file && (dir == "" || f.Dir == dir) })
 }

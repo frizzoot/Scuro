@@ -98,8 +98,8 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 			return 0
 		}
 		if len(names) == len(list) {
-			term.UIErr(stderr, "every installed image is unusable, which points to a problem with the signing keys rather than old images",
-				"check /etc/scuro/image-keys, or remove images one by one with: scuro image rm NAME")
+			term.UIErr(stderr, "no installed image can start. The cause is probably a problem with the signing keys, and not the age of the images",
+				"check /etc/scuro/image-keys, or remove a single image with: scuro image rm NAME")
 			return 1
 		}
 		if dryRun {
@@ -119,7 +119,7 @@ func imagesManage(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 	}
 	if !yes {
 		fmt.Fprint(stdout, imageRemovalText(names, reasons))
-		if !confirmYes(stdin, stdout, "Remove them for good?") {
+		if !confirmYes(stdin, stdout, "Remove them permanently?") {
 			term.UINote(stdout, "Nothing was removed")
 			return 0
 		}
@@ -247,7 +247,7 @@ func ImagesSign(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	keyPath := fs.String("key", filepath.Join(app.DefaultKeyDir(), keyFile), "private key file")
 	all := fs.Bool("all", false, "sign every image whose release is none")
-	preserve := fs.Bool("preserve-manifest", false, "refresh the signature over the exact existing manifest")
+	preserve := fs.Bool("preserve-manifest", false, "sign the present manifest again without a change")
 	yes := fs.Bool("y", false, "do not ask for confirmation")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -353,7 +353,7 @@ func imagesUpdate(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := imagetransfer.Update(ctx, fs.Args(), *dry, func() bool {
-		return *yes || canPrompt(stdout) && confirmYes(os.Stdin, stdout, "Install this signed release and advance the rollback floor?")
+		return *yes || canPrompt(stdout) && confirmYes(os.Stdin, stdout, "Install this signed release and refuse older ones from now on?")
 	}); err != nil {
 		term.UIErr(stderr, err.Error())
 		return 1

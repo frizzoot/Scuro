@@ -37,7 +37,7 @@ func TestStartInstallLeavesForeignDataAlone(t *testing.T) {
 	other := t.TempDir()
 	os.WriteFile(filepath.Join(other, "notes.txt"), []byte("mine"), 0o644)
 	err := startInstall(other)
-	if err == nil || !strings.Contains(err.Error(), "untouched") {
+	if err == nil || !strings.Contains(err.Error(), "It was not changed") {
 		t.Fatalf("got %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(other, "notes.txt")); string(b) != "mine" {

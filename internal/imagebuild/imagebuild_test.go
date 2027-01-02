@@ -583,8 +583,8 @@ func TestPublishCanLeaveTheMinimumRelease(t *testing.T) {
 	}
 }
 
-// A build in a user's state folder names the installed helper. It, and never a
-// program in the build folder, runs with sudo for the inventory and the
+// A build in a user's state directory names the installed helper. It, and never a
+// program in the build directory, runs with sudo for the inventory and the
 // publication.
 func TestBuildUsesTheNamedHelper(t *testing.T) {
 	root, kernel := newTree(t)
@@ -604,7 +604,7 @@ func TestBuildUsesTheNamedHelper(t *testing.T) {
 		}
 	}
 	if strings.Contains(all, root+"/bin/scuro-helper") {
-		t.Errorf("ran the helper from the build folder:\n%s", all)
+		t.Errorf("ran the helper from the build directory:\n%s", all)
 	}
 
 	b.Helper = "bin/scuro-helper"

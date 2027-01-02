@@ -237,7 +237,7 @@ func Run(e Env) []Result {
 		if missing := helperipc.MissingControllers(string(controllers)); len(missing) > 0 {
 			hint := "Use a kernel that has them"
 			if slices.Contains(missing, "memory") {
-				hint = "Add cgroup_enable=memory to the kernel command line and restart the host. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt"
+				hint = "Add cgroup_enable=memory to the kernel command line and reboot the host. On a Raspberry Pi, it goes at the end of the only line of /boot/firmware/cmdline.txt"
 			}
 			addH(Bad, hint, "The kernel does not offer these cgroup controllers, which limit each VM: %s", strings.Join(missing, " "))
 			break
@@ -253,7 +253,7 @@ func Run(e Env) []Result {
 	vsock := e.exists("/dev/vhost-vsock") || e.exists("/sys/module/vhost_vsock")
 	noModules := e.Kernel != "" && !e.exists("/lib/modules/"+e.Kernel) && !e.exists("/usr/lib/modules/"+e.Kernel)
 	if noModules && !wsl {
-		addH(Bad, "Restart the host, then run scuro doctor again", "The modules of the running kernel %s are missing. This usually occurs after a kernel update", e.Kernel)
+		addH(Bad, "Reboot the host, then run scuro doctor again", "The modules of the running kernel %s are missing. This usually occurs after a kernel update", e.Kernel)
 	}
 	switch {
 	case vsock:

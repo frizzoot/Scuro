@@ -16,7 +16,7 @@ import (
 )
 
 // errStaleApply refuses an apply whose preview no longer matches the VM.
-var errStaleApply = errors.New("the VM or its policy changed after the preview, so nothing was changed. Look at the changes again and apply them again")
+var errStaleApply = errors.New("the VM or its policy changed after the preview, so nothing was changed. Review the changes again, then apply them")
 
 // liveBase and savedBase name the state an apply preview was computed
 // against (helperipc.ApplyResult.Base). A running VM is its instance and the
@@ -101,14 +101,14 @@ func (d *Daemon) apply(uid int, p *policy.Policy, dry bool, expected string) (he
 	}
 	changes := diffNetwork(&old.Network, &p.Network)
 	if len(changes) == 0 {
-		return helperipc.ApplyResult{Live: true, Hash: old.Hash(), Base: base}, "no changes: the network rules are the same as the ones in force\n", nil
+		return helperipc.ApplyResult{Live: true, Hash: old.Hash(), Base: base}, "no changes: the network rules are the same as the active ones\n", nil
 	}
 	only := onlyRemoves(&old.Network, &p.Network)
 	if dry {
 		return helperipc.ApplyResult{Live: true, Changes: changes, Hash: old.Hash(), OnlyRemoves: only, Base: base}, "", nil
 	}
 	if err := v.ApplyPolicy(p); err != nil {
-		return helperipc.ApplyResult{}, "", fmt.Errorf("cannot retain the new live policy: %w", err)
+		return helperipc.ApplyResult{}, "", fmt.Errorf("cannot save the new rules of the running VM: %w", err)
 	}
 	closed := 0
 	if d.Revalidate != nil {

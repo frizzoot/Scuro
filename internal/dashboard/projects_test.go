@@ -41,7 +41,7 @@ func exampleVMs(t *testing.T) app.Backend {
 const exampleRecord = `{"version":1,"members":[{"name":"api","file":"api.json"},{"name":"db","file":"db.json"},{"name":"web","file":"web.json"}],
  "routes":[{"from":"api","to":"db","port":5432},{"from":"web","to":"api","port":8080}],"host_exec":[]}`
 
-// folderProject copies the access example into a folder that is a project.
+// folderProject copies the access example into a directory that is a project.
 func folderProject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -147,7 +147,7 @@ func TestDashboardProjects(t *testing.T) {
 		t.Fatal(plainScreen(m))
 	}
 
-	// A folder project, opened by path, is read again with r.
+	// A directory project, opened by path, is read again with r.
 	path := folderProject(t)
 	run(press(m, "o"+filepath.Dir(path)+"\r"))
 	if m.projectDetail == nil || m.projectDetail.Status != "Pass" {
@@ -279,9 +279,9 @@ func TestDashboardProjectConnect(t *testing.T) {
 	if m.projectDetail.Status != "Pass" || screenRow(m, "db → web 9000") {
 		t.Fatal(plainScreen(m))
 	}
-	// A folder of policy files cannot be renamed from here.
+	// A directory of policy files cannot be renamed from here.
 	if strings.Contains(m.keyHint(200), "R Rename") || press(m, "R") != nil || m.mode != modeView || !m.statusE {
-		t.Fatal("offered to rename a folder project")
+		t.Fatal("offered to rename a directory project")
 	}
 }
 
@@ -492,6 +492,6 @@ func TestProjectScope(t *testing.T) {
 	m.result(dashResult{act: *m.openProject(ex.Path), projects: []app.ProjectResult{ex}})
 	press(m, "p")
 	if msg := m.scopeGone(); msg != "" {
-		t.Errorf("Use Project after Open Folder: %s", msg)
+		t.Errorf("Use Project after Open Directory: %s", msg)
 	}
 }

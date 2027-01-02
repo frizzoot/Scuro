@@ -123,7 +123,7 @@ func ChangeRemoveSecret(name string, usedBy []string) Change {
 // caller's VMs, or every VM with all.
 func ChangeControl(action string, all bool) Change {
 	return Change{Req: helperipc.Request{Op: helperipc.OpControl, ControlAction: action, All: all},
-		Busy: "applying workload control"}
+		Busy: "changing the network block or VM pause"}
 }
 
 // A daemon call the model wants made. The loop runs it off to the side and

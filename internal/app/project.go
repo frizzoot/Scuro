@@ -13,14 +13,14 @@ import (
 
 const ProjectFile = policy.ProjectFile
 
-// IsProject reports a valid project file, so that a policy folder that holds
+// IsProject reports a valid project file, so that a policy directory that holds
 // one does not list it as a policy.
 func IsProject(data []byte) bool {
 	_, err := policy.ParseProject(data)
 	return err == nil
 }
 
-// projectRead reads a regular file in the project folder. A pipe must not
+// projectRead reads a regular file in the project directory. A pipe must not
 // stall the check, even if the file changes during open.
 func projectRead(root *os.Root, path string) ([]byte, error) {
 	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

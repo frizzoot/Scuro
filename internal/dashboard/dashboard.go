@@ -323,7 +323,7 @@ type dashModel struct {
 	homeIndexIssues []string
 	homeIndexRead   bool
 	backStack       []homeOrigin
-	// opened are projects opened by folder this session that the index
+	// opened are projects opened by directory this session that the index
 	// does not list, so they can be selected too; checks are the last
 	// check of each project read this session, by path.
 	// A bracketed paste being read (term.go): the text so far, whether it

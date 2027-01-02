@@ -44,7 +44,7 @@ type SignedItem struct {
 	Kind     string
 	Name     string
 	Release  uint64
-	Dir      string // its folder
+	Dir      string // its directory
 	Manifest []byte
 }
 
@@ -52,7 +52,7 @@ type SignedItem struct {
 type KeyUse struct {
 	Grants []KeyGrant
 	Items  []SignedItem
-	// Unusable are folders that name the key as their signer, but do not pass
+	// Unusable are directories that name the key as their signer, but do not pass
 	// the check now. A new signature must not make them pass.
 	Unusable []string
 }
@@ -75,14 +75,14 @@ type KeyGrant struct {
 	Key  imagesig.PublicKey
 }
 
-// KeyStores are the folders of a host that a signing key matters for. Root is
+// KeyStores are the directories of a host that a signing key matters for. Root is
 // false only in tests.
 type KeyStores struct {
 	Keys, Images, Volumes string
 	Root                  bool
 }
 
-// HostKeyStores are the folders of this host.
+// HostKeyStores are the directories of this host.
 func HostKeyStores() KeyStores {
 	return KeyStores{helperipc.DefaultImageKeysDir, helperipc.DefaultImagesDir, helperipc.DefaultVolumesDir, true}
 }
@@ -194,7 +194,7 @@ func (s KeyStores) Uses(id string) (KeyUse, error) {
 	return use, nil
 }
 
-// folders lists the folders in dir that do not start with a dot.
+// folders lists the directories in dir that do not start with a dot.
 func folders(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {

@@ -24,7 +24,7 @@ func cardView(c helperipc.GPUCard) (state, style, note string) {
 		if c.HoldReason != "" {
 			return "Quarantined", term.AnsiRed, "After " + holder + ". " + app.HoldReason(c.HoldReason)
 		}
-		return "Quarantined", term.AnsiRed, "Kept back after " + holder + ". See the helper journal"
+		return "Quarantined", term.AnsiRed, "Setup or cleanup for " + holder + " did not complete"
 	case helperipc.CardDirty:
 		return "Dirty", term.AnsiYellow, "Wiped before the next VM"
 	case helperipc.CardHost:
@@ -33,7 +33,7 @@ func cardView(c helperipc.GPUCard) (state, style, note string) {
 		return "Unsupported", term.AnsiDim, gpu.Needs
 	case helperipc.CardUnbound:
 		if len(c.Problems) == 0 {
-			return "Unbound", term.AnsiGreen, "Available for binding when a VM starts"
+			return "Unbound", term.AnsiGreen, "No driver uses it. Ready for a VM"
 		}
 	}
 	if len(c.Problems) > 0 {

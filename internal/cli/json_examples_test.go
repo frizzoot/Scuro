@@ -119,7 +119,7 @@ func (x *examples) vms() []helperipc.VMInfo {
 	}, {
 		Name: "model", Label: "Model", Definition: idOf("MODEL"), Instance: idOf("MODELRUN"),
 		OwnerUID: &uid, Owner: "user", CID: 1003, PID: 4444, Image: "cuda", Release: 2, Started: exampleTime - 30,
-		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, ExecState: "pending", Recovery: "Reconnected after daemon restart",
+		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, ExecState: "pending", Recovery: "The network was reconnected after a restart of the daemon",
 		State: helperipc.StateRunning, Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting,
 		Spec: &helperipc.VMSpec{VCPUs: 4, MemoryMiB: 8192, Egress: 1, FullInternet: true},
 	}}
@@ -191,7 +191,7 @@ func (x *examples) run(t *testing.T, name string, status int, args ...string) (b
 
 var (
 	baseField    = regexp.MustCompile(`"base": "[^"]+"`)
-	exampleRoots = map[string]string{} // temporary folder to the one in the example
+	exampleRoots = map[string]string{} // temporary directory to the one in the example
 )
 
 func (x *examples) compare(t *testing.T, name string, status int, args []string, f func(stdout, stderr io.Writer) int) {
@@ -211,7 +211,7 @@ func (x *examples) compare(t *testing.T, name string, status int, args []string,
 	got := jsonExample{Command: []string{"scuro"}, Status: rc, Errors: plain(stderr.String())}
 	for i, a := range args {
 		if i > 0 && args[i-1] == "-base" {
-			a = hexOf("e") // it depends on the temporary folder
+			a = hexOf("e") // it depends on the temporary directory
 		}
 		got.Command = append(got.Command, plain(a))
 	}
@@ -455,7 +455,7 @@ func (x *examples) answers(t *testing.T, replies map[string]helperipc.Response) 
 	}, true)
 }
 
-// home gives the test an empty home folder.
+// home gives the test an empty home directory.
 func home(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -804,7 +804,7 @@ func (x *examples) changes(t *testing.T) {
 	x.run(t, "control-network-block", 0, "control", "network", "block", "-y", "-json")
 	controls(paused, "")
 	x.run(t, "control-vms-pause", 0, "control", "vms", "pause", "-y", "-json")
-	controls(partly, "control change incomplete. Networking stays blocked: web: QMP unavailable")
+	controls(partly, "the change is not complete, so the network stays blocked: web: QMP unavailable")
 	x.run(t, "control-vms-resume-partial", 1, "control", "vms", "resume", "-y", "-json")
 	controls(host, "")
 	x.run(t, "control-status-host", 0, "control", "status", "-all", "-json")

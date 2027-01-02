@@ -19,11 +19,11 @@ import (
 // policyShowHint follows a policy name that no policy directory has. A VM
 // and a policy can share a name and still differ, so the command never falls
 // back to the VM: it names the command for each.
-const policyShowHint = "To inspect a VM, run scuro info VM. To inspect a policy file, run scuro policy show FILE"
+const policyShowHint = "To see the rules of a VM, run scuro info VM. To see those of a policy file, run scuro policy show FILE"
 
 // policyOfVM reports whether the operand of policy show names a VM: only
 // @HOSTNAME does. A policy file whose name starts with @ is given with its
-// folder, such as ./@web.json.
+// directory, such as ./@web.json.
 func policyOfVM(arg string) bool {
 	return strings.HasPrefix(arg, "@") && !strings.ContainsRune(arg, '/')
 }
@@ -188,7 +188,7 @@ func policyNewCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if dir := filepath.Dir(*outFile); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			term.UIErr(stderr, "Cannot make the folder "+dir+": "+term.ErrText(err))
+			term.UIErr(stderr, "Cannot make the directory "+dir+": "+term.ErrText(err))
 			return 1
 		}
 	}

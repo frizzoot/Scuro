@@ -59,7 +59,7 @@ func bootSaved(name, definition string, stderr io.Writer) (*helperipc.Response, 
 		term.UINote(stderr, "The VM stays saved and stopped. Start it with scuro start @%s once the problem is fixed", name)
 	default:
 		reportLog(resp, stderr)
-		term.UIErr(stderr, "The started VM could not be matched to the saved one. Inspect scuro ps -a before any cleanup")
+		term.UIErr(stderr, "Cannot confirm that the started VM is the saved one. Check it with scuro ps -a before you remove anything")
 	}
 	return nil, outcome
 }

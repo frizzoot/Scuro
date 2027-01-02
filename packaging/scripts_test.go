@@ -16,7 +16,7 @@ import (
 	"scuro/internal/vm"
 )
 
-// shellScripts are the files these tests run in a shell, from this folder.
+// shellScripts are the files these tests run in a shell, from this directory.
 // Go caches a test result and checks only the files the test itself reads,
 // not those a shell reads. TestShellScriptsExist reads them, so a changed or
 // moved script makes the tests run again.
@@ -473,7 +473,7 @@ func TestStartOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := find(); got != "" {
-		t.Fatalf("an empty folder: %q", got)
+		t.Fatalf("an empty directory: %q", got)
 	}
 	write(filepath.Join(dropins, "80-scuro-peers.conf"), "# Managed by scuro peer\n[Service]\nExecStart=\nExecStart=/usr/local/bin/scuro daemon -peers\n")
 	write(filepath.Join(dropins, "limits.conf"), "[Service]\nMemoryMax=1G\n")
@@ -582,7 +582,7 @@ func TestPurgeDeletesData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// var/log/scuro is a link to a folder the purge must not touch.
+	// var/log/scuro is a link to a directory the purge must not touch.
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -838,7 +838,7 @@ func TestInstalledDriverVolumeStays(t *testing.T) {
 	}
 	const folder = "DEST=/var/lib/scuro/volumes/"
 	if strings.Count(string(script), folder) != 1 {
-		t.Fatal("build-volume.sh has another install folder")
+		t.Fatal("build-volume.sh has another install directory")
 	}
 	stub := "#!/bin/sh\n"
 	for name, data := range map[string]string{

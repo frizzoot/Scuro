@@ -293,7 +293,7 @@ func askSpec(p *prompter, s *imagebuild.Spec, env askEnv, review bool) error {
 
 	// Packages.
 	if len(s.Packages) == 0 || review {
-		help := "Programs to install in the image, from the pinned Debian snapshot, e.g. openssh-server git."
+		help := "Programs to install in the image, from the Debian snapshot of this build, e.g. openssh-server git."
 		if bp := basePackages(env.root); len(bp) > 0 {
 			help += "\nAlready included: " + strings.Join(bp, ", ") + "."
 		}
@@ -436,7 +436,7 @@ func askSpec(p *prompter, s *imagebuild.Spec, env askEnv, review bool) error {
 	// SSH login.
 	if s.LoginHome == "" || review {
 		p.heading("Will you log into the VM with ssh?",
-			"If yes, the workload user gets a home directory and a login shell instead of a locked-down one.")
+			"If yes, the workload user gets a home directory and a login shell instead of no home directory and no login shell.")
 		if p.yesNo("Allow login?", s.LoginHome != "") {
 			if s.LoginHome == "" {
 				s.LoginHome = "/scratch"

@@ -690,11 +690,11 @@ func TestMCPDoesNotAcquireAnUnidentifiedStartOrCopyThroughAnOutsideFolder(t *tes
 	s = newTestServer(true, "", false, dir, &fakeRun{})
 	s.started["job"] = "original"
 	s.copyOut = func(context.Context, string, string, string, string) error {
-		t.Fatal("copied through an outside result folder")
+		t.Fatal("copied through an outside result directory")
 		return nil
 	}
 	if _, bad := call(t, s, "scuro_copy_out", `{"name":"job","source":"/scratch/out"}`); !bad {
-		t.Fatal("outside result folder accepted")
+		t.Fatal("outside result directory accepted")
 	}
 }
 
@@ -711,7 +711,7 @@ func TestMCPToolsAreDocumented(t *testing.T) {
 			t.Errorf("docs/agents.md does not list the MCP tool %s", tool.name)
 		}
 	}
-	for _, want := range []string{"apply to calls through the **MCP server**", "even under a dedicated account", "shared VM list", "sudo scuro user add NAME"} {
+	for _, want := range []string{"apply to calls through the **MCP server**", "An AI agent with a shell can run `scuro` itself", "sees the names of the other VMs", "sudo scuro user add NAME"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("docs/agents.md must state the shell boundary: missing %q", want)
 		}

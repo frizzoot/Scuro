@@ -158,7 +158,7 @@ func rootOnly(f *os.File, path string) error {
 func ParseUserID(text string) (int, error) {
 	n, err := strconv.ParseUint(text, 10, 32)
 	if err != nil || n == 1<<32-1 || uint64(int(^uint(0)>>1)) < n {
-		return 0, fmt.Errorf("%q is not a user id", text)
+		return 0, fmt.Errorf("%q is not a UID", text)
 	}
 	return int(n), nil
 }

@@ -277,5 +277,5 @@ func (s *Server) verifyPublisher(name string) (*helperipc.VerifiedImage, error) 
 			return &helperipc.VerifiedImage{Name: name, Release: img.Release, Signer: img.Signer, Manifest: img.ManifestDigest, PublicKey: string(imagesig.MarshalPublic(k)) + "scope " + name + "\n"}, nil
 		}
 	}
-	return nil, errors.New("verified publisher is no longer available")
+	return nil, errors.New("the key that verified this image is no longer installed")
 }

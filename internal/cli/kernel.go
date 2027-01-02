@@ -181,7 +181,7 @@ type kernelBuildOptions struct {
 	// reuse takes a finished build that an earlier, interrupted run left, if a
 	// new build would be the same.
 	reuse bool
-	// prepare runs before the new kernel is selected, with the output folder of
+	// prepare runs before the new kernel is selected, with the output directory of
 	// its build. What depends on the kernel is then ready when VMs start to use
 	// it. Without success, the selected kernel stays.
 	prepare func(out string) int
@@ -244,7 +244,7 @@ func buildKernel(o kernelBuildOptions, stdout, stderr io.Writer) int {
 	store := kernelstore.New(app.KernelStoreDir, app.KernelKeysDir)
 	release, err := store.NextRelease(kind)
 	if err != nil {
-		term.UIErr(stderr, "Cannot read the kernel releases on this host: "+term.ErrText(err), "Inspect them with: scuro kernel ls -details")
+		term.UIErr(stderr, "Cannot read the kernel releases on this host: "+term.ErrText(err), "Show them with: scuro kernel ls -details")
 		return 1
 	}
 	if o.install {
@@ -303,7 +303,7 @@ func buildKernel(o kernelBuildOptions, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// finishedKernel is the output folder of the last finished build of kind, if it
+// finishedKernel is the output directory of the last finished build of kind, if it
 // was never selected and a new build would be the same. "" means that a build is
 // needed.
 func finishedKernel(script, kind string, store *kernelstore.Store) string {
@@ -483,7 +483,7 @@ func checkKernelKeyTrust(pub []byte) (path string, trusted bool, err error) {
 }
 
 func reportKernelKeyTrustError(stderr io.Writer, err error) {
-	term.UIErr(stderr, term.ErrText(err), "Restore the matching signing key or ask the administrator to review the host's trusted kernel key")
+	term.UIErr(stderr, term.ErrText(err), "Restore the matching signing key or review the trusted kernel key of the host as root")
 }
 
 // trustKernelKey installs the checked public key without replacing an entry.
@@ -509,7 +509,7 @@ func trustKernelKey(pub []byte, stdout, stderr io.Writer) int {
 }
 
 // publishTrustedKey creates a complete root-owned trust entry without
-// replacing an entry that an administrator or another command installed.
+// replacing an entry that root or another command installed.
 func publishTrustedKey(path string, data []byte, stdout, stderr io.Writer) error {
 	const install = `set -eu
 dir=${1%/*}
@@ -620,11 +620,11 @@ func writeKernelStatusView(w io.Writer, kernels []app.KernelInfo, images []app.I
 		status := "Trusted publisher"
 		release := fmt.Sprint(k.Release)
 		if k.Label != "managed" {
-			status = "Custom, publisher not authenticated"
+			status = "Custom kernel, no publisher"
 			release = "-"
 		}
 		if k.Error != "" {
-			status = "Verification failed. Review before use"
+			status = "Verification failed. Do not use it"
 			if k.Error == "not found" {
 				status = "Required kernel is missing"
 				if k.Kind == "gpu" {

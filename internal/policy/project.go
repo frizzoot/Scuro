@@ -23,7 +23,7 @@ type Project struct {
 }
 
 // ProjectMember is a VM on this host, or, with File, a policy file in the
-// project folder.
+// project directory.
 type ProjectMember struct {
 	Name string `json:"name"`
 	File string `json:"file,omitempty"`
@@ -43,7 +43,7 @@ const (
 	MaxProjectRoutes  = 1024
 )
 
-// ProjectFile is the name of a project's file in its folder.
+// ProjectFile is the name of a project's file in its directory.
 const ProjectFile = "scuro.json"
 
 func ParseProject(data []byte) (*Project, error) {
@@ -70,7 +70,7 @@ func ParseProject(data []byte) (*Project, error) {
 		}
 		if m.File != "" {
 			if !ValidProjectPath(m.File) || m.File == ProjectFile || files[m.File] {
-				return nil, fmt.Errorf("invalid or repeated policy file %q. Use a path in the project folder", m.File)
+				return nil, fmt.Errorf("invalid or repeated policy file %q. Use a path in the project directory", m.File)
 			}
 			files[m.File] = true
 		}

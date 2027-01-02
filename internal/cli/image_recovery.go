@@ -40,11 +40,11 @@ func imagesWork(action string, args []string, in io.Reader, out, errout io.Write
 		return 2
 	}
 	if os.Geteuid() != 0 {
-		operation := "image work recovery"
+		operation := "scuro image recover"
 		if action == "reconcile" {
-			operation = "image update reconciliation"
+			operation = "scuro image reconcile"
 		}
-		term.UIErr(errout, operation+" requires sudo", "Run: sudo scuro image "+action+" "+strings.Join(args, " "))
+		term.UIErr(errout, operation+" requires root", "Run: sudo scuro image "+action+" "+strings.Join(args, " "))
 		return 1
 	}
 	if !yes {
@@ -56,9 +56,9 @@ func imagesWork(action string, args []string, in io.Reader, out, errout io.Write
 		if image != "" {
 			scope = "image " + image
 		}
-		prompt := "Remove abandoned work for " + scope + "? Active operations, vault boot images and uncertain records are kept."
+		prompt := "Remove the files that interrupted image operations left for " + scope + "? Files that a running operation or an encrypted vault needs stay."
 		if action == "reconcile" {
-			prompt = "Check interrupted updates for " + scope + " and record a proven installed release? All retained bundles are kept."
+			prompt = "Check the interrupted updates of " + scope + " and record the release that is installed? No files are removed."
 		}
 		if !confirmYes(in, out, prompt) {
 			term.UINote(out, "Nothing was changed")
@@ -95,9 +95,9 @@ func imagesWork(action string, args []string, in io.Reader, out, errout io.Write
 				fmt.Fprintf(out, "Kept %s: %s\n", r.Path, r.Reason)
 			}
 		}
-		summary := fmt.Sprintf("Removed %d abandoned image work directories. Kept %d active and %d protected or uncertain directories", removed, active, retained)
+		summary := fmt.Sprintf("Removed %d directories of interrupted image operations. Kept %d in use and %d that are needed or that could not be checked", removed, active, retained)
 		if action == "reconcile" {
-			summary = fmt.Sprintf("Reconciled %d publications. Kept %d active and %d uncertain publications. All bundles stay", reconciled, active, retained)
+			summary = fmt.Sprintf("Finished %d interrupted updates. %d are still in progress, and %d could not be finished. No files were removed", reconciled, active, retained)
 		}
 		if resp.Error != "" {
 			term.UIWarn(out, "%s", summary)

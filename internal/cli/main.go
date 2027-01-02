@@ -39,7 +39,7 @@ func Main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// withSystemDirs adds the folders for system programs that path lacks to its end.
+// withSystemDirs adds the directories for system programs that path lacks to its end.
 // Debian leaves them out for normal users, but veritysetup, debootstrap and
 // modinfo are there. The installers do the same.
 func withSystemDirs(path string) string {
@@ -579,7 +579,7 @@ func sendPolicyChange(c policyChange, reviewed string, dry, yes, asJSON bool, st
 		if c.req.Op == helperipc.OpAllowRead {
 			term.UIOK(stdout, "Saved the rule for the next start of %s", vm)
 		} else {
-			term.UIOK(stdout, "Saved the rules in force for the next start of %s", vm)
+			term.UIOK(stdout, "Saved the active rules for the next start of %s", vm)
 		}
 		term.UIRows(stdout, from...)
 		writeSavedChanges(stdout, a)
@@ -645,7 +645,7 @@ func writePolicyApplyJSON(stdout, stderr io.Writer, name string, result *helperi
 	}
 	rc := writeJSONObject(stdout, stderr, out)
 	if result.SaveFailed {
-		term.UIWarn(stderr, "The rules are live but could not be saved for the next start")
+		term.UIWarn(stderr, "The rules are active but could not be saved for the next start")
 		return 1
 	}
 	return rc

@@ -232,7 +232,7 @@ func TestRemoveForgetsThePinnedKey(t *testing.T) {
 	if rc := nameCmd(helperipc.OpRemove, "Usage: scuro rm [-y] NAME\n", []string{"-y", "demo"}, &out, &errs); rc != 0 {
 		t.Fatalf("rc=%d %s", rc, &errs)
 	}
-	if !strings.Contains(out.String(), "Removed the pinned SSH host key for demo") {
+	if !strings.Contains(out.String(), "Removed the saved SSH host key of demo") {
 		t.Errorf("no note:\n%s", &out)
 	}
 	left, _ := os.ReadFile(known)

@@ -118,7 +118,7 @@ check_gpu_idle() (
 make_dir() { $SU install -d -m 0755 "$1" && $SU sync "$(dirname -- "$1")"; }
 
 # write_file FILE: replace FILE with standard input, readable by all users. A
-# power cut or a full disk leaves the old file or the complete new one, never
+# power failure or a full disk leaves the old file or the complete new one, never
 # an empty one. The new file has a name of its own until it is complete, so two
 # installers never write into the same one.
 write_file() {
@@ -204,10 +204,10 @@ used_with_keys() {
 }
 
 # check_release_keys KERNEL_PUB IMAGE_PUB: look for a Scuro release key that is
-# empty or damaged, and for a key folder that is gone. No kernel or image can
+# empty or damaged, and for a key directory that is gone. No kernel or image can
 # start then. The key is written again only if the first install did not finish:
-# an empty key without /etc/scuro/installer, or a missing folder on a host that
-# never used the keys. In any other case the administrator may have removed the
+# an empty key without /etc/scuro/installer, or a missing directory on a host that
+# never used the keys. In any other case root may have removed the
 # trust on purpose, so this fails and prints the commands for both ways. Call it
 # before setup_owner.
 check_release_keys() {
@@ -245,7 +245,7 @@ END
 
 # setup_release_keys KERNEL_PUB IMAGE_PUB: on a fresh host, trust Scuro's
 # release keys for kernels and images. An existing publisher directory, even
-# an empty one after a key was revoked, is the administrator's list and is
+# an empty one after a key was revoked, is the list of this host and is
 # kept, apart from what check_release_keys repairs. Prints each kind it trusted.
 setup_release_keys() {
   check_release_keys "$1" "$2" || return 1
@@ -255,7 +255,7 @@ setup_release_keys() {
       continue
     fi
     case "$_kind" in kernel) _src=$1 ;; image) _src=$2 ;; esac
-    # The folder gets its name only when the key in it is on the disk.
+    # The directory gets its name only when the key in it is on the disk.
     make_dir /etc/scuro && _folder=$($SU mktemp -d -- "$_dest.XXXXXX") || return 1
     $SU chmod 0755 "$_folder" && $SU sync /etc/scuro &&
       write_file "$_folder/scuro-release.pub" < "$_src" &&
@@ -329,9 +329,9 @@ setup_debian_policy() {
 }
 
 # copy_recipes ROOT DEFAULTS DEST: copy the image recipes that scuro build can use
-# without a source folder, their policies and their pinned versions (DEFAULTS) to the
-# new folder DEST. Every kind of installation has the same ones. Each folder is named,
-# because the install of Ubuntu 26.04 gives -m only to the folders that it is given.
+# without a source directory, their policies and their pinned versions (DEFAULTS) to the
+# new directory DEST. Every kind of installation has the same ones. Each directory is named,
+# because the install of Ubuntu 26.04 gives -m only to the directories that it is given.
 copy_recipes() {
   for _recipe in base workbench; do
     install -d -m 0755 "$3" "$3/images" "$3/images/$_recipe" &&

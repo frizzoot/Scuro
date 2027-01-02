@@ -130,8 +130,8 @@ func daemonCmd(args []string, stderr io.Writer) int {
 	helperSock := fs.String("helper", helperipc.DefaultSocket, "helper socket")
 	usersFile := fs.String("users-file", daemon.DefaultUsersFile, "root-owned file listing the uids allowed to use the CLI, one per line; read again when it changes (manage it with scuro user ls, add and rm)")
 	insecure := fs.Bool("insecure-no-secure-channel", false, "INSECURE: run every VM without the authenticated, encrypted link to the router (see docs/channels.md)")
-	stateDir := fs.String("state-dir", daemon.DefaultStateDir, "where saved VMs, secrets and control holds are kept; required, so scuro start NAME and reconnection work after a daemon restart")
-	noOwners := fs.Bool("insecure-no-vm-owners", false, "INSECURE: let every allowed user stop, read the log of, forward to and re-rule every VM, not just their own (see docs/running-vms.md)")
+	stateDir := fs.String("state-dir", daemon.DefaultStateDir, "directory of the saved VMs, secrets, network blocks and VM pauses; required, because scuro start NAME and running VMs need it after a restart of the daemon")
+	noOwners := fs.Bool("insecure-no-vm-owners", false, "INSECURE: let every allowed user stop, read the log of, forward to and change the rules of every VM, not just their own (see docs/running-vms.md)")
 	noInspect := fs.Bool("no-inspect", false, "disable inspection for all VMs: issue no inspection CA and refuse read_only egress and destinations requiring credential swaps, even under full rules (see docs/policy.md)")
 	requireSeal := fs.Bool("require-secret-seal", false, "refuse plaintext secret storage, but allow startup with a locked TPM-sealed store (see docs/secrets.md)")
 	noSeal := fs.Bool("insecure-no-secret-seal", false, "INSECURE: keep secrets as plain 0600 files even when the host has a TPM that could seal them")
@@ -147,7 +147,7 @@ func daemonCmd(args []string, stderr io.Writer) int {
 		return 2
 	}
 	if *stateDir == "" {
-		log.Error("the daemon needs a persistent state directory (-state-dir) for saved VMs, secrets and durable control holds")
+		log.Error("the daemon needs a persistent state directory (-state-dir) for saved VMs, secrets, network blocks and VM pauses")
 		return 2
 	}
 	if os.Geteuid() == 0 {
@@ -245,7 +245,7 @@ func daemonCmd(args []string, stderr io.Writer) int {
 	// accepts a guest until durable holds and helper-bound runtime records load.
 	d.ReconcileControls()
 	if err := d.RestoreRunning(); err != nil {
-		log.Error("cannot establish live VM recovery inventory", "err", err)
+		log.Error("cannot read which VMs are running", "err", err)
 		return 1
 	}
 	go func() { err := rt.Serve(l, peer); log.Error("router stopped", "err", err); os.Exit(1) }()

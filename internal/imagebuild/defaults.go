@@ -14,7 +14,7 @@ import (
 )
 
 // DefaultsFile has the pinned defaults of the image builds, relative to the
-// folder that Scuro installs. A source checkout has them in mkosi.conf.
+// directory that Scuro installs. A source checkout has them in mkosi.conf.
 const DefaultsFile = "images/defaults.json"
 
 // Defaults are the values that a spec does not have to give.

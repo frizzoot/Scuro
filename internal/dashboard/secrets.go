@@ -355,7 +355,7 @@ func (m *dashModel) inputKey(k dashKey) *app.DashAction {
 			return fail("A secret with that name now exists. Open it to change its value")
 		}
 		if !in.isNew && !m.secretEntryCurrent() {
-			return fail("The secret changed during the edit. Examine it and enter the new value again")
+			return fail("The secret changed during the edit. Check it and enter the new value again")
 		}
 		val := string(in.buf)
 		username := string(in.username)

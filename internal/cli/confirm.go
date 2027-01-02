@@ -51,7 +51,7 @@ func signDisk(priv *imagesig.PrivateKey, name string, prevRelease, size uint64, 
 // refuses, so a script or an AI agent cannot remove something by accident. It
 // returns whether to go on, and the exit code when not.
 func confirmChange(stdin io.Reader, stdout, stderr io.Writer, yes bool, what, question string) (bool, int) {
-	return confirmAction(stdin, stdout, stderr, yes, "This removes "+what+" for good. Run it in a terminal to confirm, or add -y", "Nothing was removed", question)
+	return confirmAction(stdin, stdout, stderr, yes, "This removes "+what+" permanently. Run it in a terminal to confirm, or add -y", "Nothing was removed", question)
 }
 
 // confirmAction is the question behind confirmChange for any change. refusal is the

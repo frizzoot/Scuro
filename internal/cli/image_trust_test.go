@@ -74,7 +74,7 @@ func TestLocalKeyStatus(t *testing.T) {
 	if err := s.enroll(scopes, true, false, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{s.id, "local-alex.pub", "scope base local-*", "Another signer"} {
+	for _, want := range []string{s.id, "local-alex.pub", "scope base local-*", "trusts another key"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("review missing %q: %s", want, out.String())
 		}
@@ -101,7 +101,7 @@ func TestLocalKeyStatus(t *testing.T) {
 		t.Fatalf("more names: %v, %s", err, out.String())
 	}
 	out.Reset()
-	if err := s.enroll([]string{"tools"}, false, false, &out, io.Discard); err != nil || !strings.Contains(out.String(), "No changes") {
+	if err := s.enroll([]string{"tools"}, false, false, &out, io.Discard); err != nil || !strings.Contains(out.String(), "Nothing was changed") {
 		t.Fatalf("the same names: %v, %s", err, out.String())
 	}
 	write(store, "local-alex.pub", string(other)+"scope other\n")
@@ -128,7 +128,7 @@ func TestLocalKeyStatus(t *testing.T) {
 func TestLocalKeyConfirmation(t *testing.T) {
 	for _, reply := range []string{"n\n", "\n", ""} {
 		err := confirmLocalKey(strings.NewReader(reply), io.Discard, true)
-		if err == nil || !strings.Contains(err.Error(), "canceled") {
+		if err == nil || !strings.Contains(err.Error(), "cancelled") {
 			t.Errorf("reply %q: expected cancellation, got %v", reply, err)
 		}
 	}

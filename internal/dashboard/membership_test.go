@@ -219,7 +219,7 @@ func TestDashboardMemberRemovalReview(t *testing.T) {
 
 // d on the Projects list and D on an open project ask about deleting the
 // project with what goes and what stays. A review that is no longer true
-// deletes nothing, and a project folder elsewhere is never deleted.
+// deletes nothing, and a project directory elsewhere is never deleted.
 func TestDashboardProjectDelete(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	path, err := app.CreateEmptyProject("lab")
@@ -244,7 +244,7 @@ func TestDashboardProjectDelete(t *testing.T) {
 	}
 	ask("d")
 	info := strings.Join(m.menu.info, "\n")
-	for _, want := range []string{"Deleted: The project file ~/.config/scuro/projects/lab/scuro.json", "Folder: ~/.config/scuro/projects/lab. Kept, with 1 other file: notes.txt",
+	for _, want := range []string{"Deleted: The project file ~/.config/scuro/projects/lab/scuro.json", "Directory: ~/.config/scuro/projects/lab. Kept, with 1 other file: notes.txt",
 		"Kept: Every VM, with its saved policy, vault and disk", "Access: Unchanged. Deleting a project changes no policy"} {
 		if !strings.Contains(info, want) {
 			t.Fatalf("review lacks %q:\n%s", want, plainScreen(m))
@@ -273,7 +273,7 @@ func TestDashboardProjectDelete(t *testing.T) {
 	ask("d")
 	m.menu.sel = 1
 	run(press(m, "\r"))
-	if m.statusE || !strings.Contains(m.status, "Deleted the project lab") || !strings.Contains(m.status, "Its folder stays with the other files") || len(m.projects) != 0 {
+	if m.statusE || !strings.Contains(m.status, "Deleted the project lab") || !strings.Contains(m.status, "Its directory stays with the other files") || len(m.projects) != 0 {
 		t.Fatalf("deletion: %q\n%s", m.status, plainScreen(m))
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -295,12 +295,12 @@ func TestDashboardProjectDelete(t *testing.T) {
 	}
 	press(m, "\x1b")
 
-	// A folder elsewhere is only opened, never deleted.
+	// A directory elsewhere is only opened, never deleted.
 	folder := folderProject(t)
 	run(m.openProject(folder))
 	press(m, "D")
 	if m.mode == modeMenu || !strings.Contains(m.status, "Only a personal project can be deleted") {
-		t.Fatalf("folder project: %q\n%s", m.status, plainScreen(m))
+		t.Fatalf("directory project: %q\n%s", m.status, plainScreen(m))
 	}
 	if _, err := os.Stat(folder); err != nil {
 		t.Fatal(err)

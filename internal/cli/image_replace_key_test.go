@@ -14,7 +14,7 @@ import (
 	"scuro/internal/imagesig"
 )
 
-// signerHost is the key folder of a user and the stores of a host that trusts
+// signerHost is the key directory of a user and the stores of a host that trusts
 // the key for debian and has that image.
 func signerHost(t *testing.T) (k keyReplacer, old string, imageOK func() bool) {
 	t.Helper()
@@ -199,8 +199,8 @@ func TestReplaceALostKey(t *testing.T) {
 	}
 }
 
-// The whole key folder is gone. The command shows which keys the host trusts, and
-// makes the folder only after the yes.
+// The whole key directory is gone. The command shows which keys the host trusts, and
+// makes the directory only after the yes.
 func TestReplaceKeyWithoutTheKeyFolder(t *testing.T) {
 	k, old, imageOK := signerHost(t)
 	home := k.dir
@@ -228,7 +228,7 @@ func TestReplaceKeyWithoutTheKeyFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Dir(k.dir)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("made the folder before the yes:", err)
+		t.Fatal("made the directory before the yes:", err)
 	}
 	k.confirm = func() error { return nil }
 	if err := k.run(old, false, &out); err != nil {
@@ -236,7 +236,7 @@ func TestReplaceKeyWithoutTheKeyFolder(t *testing.T) {
 	}
 	checkReplaced(t, k, old, imageOK)
 	if fi, err := os.Stat(k.dir); err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatal("the key folder is open to others:", fi.Mode(), err)
+		t.Fatal("the key directory is open to others:", fi.Mode(), err)
 	}
 }
 

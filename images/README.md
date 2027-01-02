@@ -1,12 +1,12 @@
 # Images
 
-One folder per image: `spec.json` (how to build it), `policy.json` (the policy
+One directory per image: `spec.json` (how to build it), `policy.json` (the policy
 that comes with it), `workload.json` (what the VM runs) and `tree/` (files
 copied in). `debian` is the default image. `base` and `workbench` are optional.
 
 The parts that all images share:
 
-| Folder | What it is |
+| Directory | What it is |
 |---|---|
 | `mkosi/` | The package build for images without a `system` |
 | `kernel/` | The guest kernel configurations and their build script |

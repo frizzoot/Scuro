@@ -49,7 +49,7 @@ func KernelBuildScript() string {
 	return filepath.Join(root, dir, "build-kernel.sh")
 }
 
-// RetainedKernelBuild finds the build folder that the selected kernel came
+// RetainedKernelBuild finds the build directory that the selected kernel came
 // from. It uses both the kernel and module certificate recorded in the trusted
 // selection. A newer build on disk may never have been selected.
 func RetainedKernelBuild(work string, selected *kernelstore.Info) (string, error) {
@@ -72,16 +72,16 @@ func RetainedKernelBuild(work string, selected *kernelstore.Info) (string, error
 		if fileMatches(filepath.Join(build, "certs", "signing_key.x509"), selected.ModuleCertSHA256) {
 			for _, path := range []string{"Module.symvers", "certs/signing_key.pem", "scripts/sign-file"} {
 				if _, err := os.Stat(filepath.Join(build, path)); err != nil {
-					return "", fmt.Errorf("the retained GPU build is incomplete: %w", err)
+					return "", fmt.Errorf("the build directory of the GPU kernel is not complete: %w", err)
 				}
 			}
 			if st, err := os.Stat(filepath.Join(generation, "source")); err != nil || !st.IsDir() {
-				return "", errors.New("the retained GPU build has no source directory")
+				return "", errors.New("the build directory of the GPU kernel has no source directory")
 			}
 			return build, nil
 		}
 	}
-	return "", errors.New("no retained build matches the selected " + strings.ToUpper(selected.Kind) + " kernel")
+	return "", errors.New("no build directory matches the selected " + strings.ToUpper(selected.Kind) + " kernel")
 }
 
 // KernelIsCurrent asks the kernel build script whether a new build of kind

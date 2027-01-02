@@ -1,4 +1,4 @@
-# Runs scuro-firewall-refresh.service when an administrator changes the list of
+# Runs scuro-firewall-refresh.service when root changes the list of
 # paired hosts (scuro peer add, rm, via), so the firewall opens exactly the
 # address and port the daemon dials for each, with no firewall command to run.
 [Unit]

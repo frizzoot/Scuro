@@ -137,7 +137,7 @@ func TestVaultCLIBackupVerifyRestore(t *testing.T) {
 	if code := vaultCmd([]string{"verify", "-identity", key, dest}, &out, &errb); code != 0 {
 		t.Fatal(errb.String())
 	}
-	if !strings.Contains(out.String(), "Unlocking was not checked") {
+	if !strings.Contains(out.String(), "Not checked: if the vault opens") {
 		t.Fatal("verification overstated its guarantee")
 	}
 	if code := vaultCmd([]string{"restore", "-identity", key, "project", dest}, &out, &errb); code != 0 {
@@ -278,7 +278,7 @@ func TestVaultBackupCanceledLeavesNoFile(t *testing.T) {
 	})
 	dir := t.TempDir()
 	_, err := app.BackupVaultFile(ctx, app.VaultBackup{Name: "project", RecipientFile: pub, File: filepath.Join(dir, "x")})
-	if err == nil || !strings.Contains(err.Error(), "canceled") {
+	if err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {

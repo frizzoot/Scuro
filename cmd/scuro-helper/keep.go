@@ -13,7 +13,7 @@ import (
 
 // keepImage stores the exact image build an encrypted vault is sealed to,
 // brought back from a backup, as a retained build beside the installed
-// images. Like publish-image it is a local administrator operation run
+// images. Like publish-image it is a local operation of root, run
 // through sudo: only stdin carries data, and the bundle is verified under the
 // host's installed trust anchors. Nothing can be started from it by name; it
 // serves `scuro vault upgrade`, which moves the vault to the installed build.

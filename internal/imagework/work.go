@@ -183,7 +183,7 @@ func (d *Dir) write() error {
 		return err
 	}
 	if len(data) > maxRecord {
-		return errors.New("image work record exceeds bound")
+		return errors.New("the record of an image operation is too large")
 	}
 	// Keep the same inode: replacing the lease file would break flock's
 	// identity. A torn write is invalid metadata and is never swept.
@@ -318,7 +318,7 @@ func Recover(base, kind, image string, root bool, keep func(Record) string) ([]R
 // take the image publication lock before checking or changing release history.
 func Reconcile(base, image string, root bool, resolve func(string, Record) (string, error)) ([]Result, error) {
 	if !helperipc.ValidImageName(image) || resolve == nil {
-		return nil, errors.New("reconciliation requires one image and a resolver")
+		return nil, errors.New("an interrupted update needs the name of one image")
 	}
 	return walk(base, Stage, image, root, nil, resolve)
 }
@@ -346,13 +346,13 @@ func walk(base, kind, image string, root bool, keep func(Record) string, resolve
 		for _, entry := range entries {
 			total++
 			if total > 4096 {
-				return results, errors.New("image work inventory exceeds bound. Remaining entries retained")
+				return results, errors.New("too many directories of image operations. The others were not checked")
 			}
 			if !strings.HasPrefix(entry.Name(), kind) {
 				continue
 			}
 			if len(results) >= 32 {
-				return results, errors.New("recovery result limit reached. Remaining work retained. Resolve reported items or run again")
+				return results, errors.New("too many results for one run. The other directories were not checked. Run the command again")
 			}
 			path := filepath.Join(base, entry.Name())
 			r := recoverOne(path, kind, image, root, keep, resolve)
@@ -415,7 +415,7 @@ func safeContents(path string, record Record, root bool) error {
 	}
 	for _, entry := range entries {
 		if !allowed[entry.Name()] {
-			return errors.New("unrecognized files in image work. Retained for inspection")
+			return errors.New("the directory holds unknown files, so it was not removed")
 		}
 		directory := record.Kind == Stage && entry.Name() == record.Image
 		child := filepath.Join(path, entry.Name())
@@ -526,12 +526,12 @@ func recoverOne(path, kind, image string, root bool, keep func(Record) string, r
 		return Result{Path: path, State: "other"}
 	}
 	if resolve == nil && record.Kind == Stage && record.Phase == "committing" {
-		return retained(errors.New("publication may have committed. Inspect installed image and release history"))
+		return retained(errors.New("the interrupted update has possibly installed this image. Run sudo scuro image reconcile for it"))
 	}
 	if record.Kind == Pin && record.Group != KeptGroup {
 		scope, err := kernelScope()
 		if err != nil || scope != record.Scope {
-			return retained(errors.New("pin belongs to another kernel boot or cgroup namespace. Process references are uncertain"))
+			return retained(errors.New("a VM from before the last reboot used it, and Scuro cannot check if processes of that VM are left"))
 		}
 	}
 	if err := safeContents(path, record, root); err != nil {
@@ -542,17 +542,17 @@ func recoverOne(path, kind, image string, root bool, keep func(Record) string, r
 			return Result{Path: path, State: "retained", Reason: why}
 		}
 	} else if kind == Pin {
-		return retained(errors.New("pin references have not been checked"))
+		return retained(errors.New("Scuro did not check if a VM or a vault still needs it"))
 	}
 	// Another recovery could have opened the same lease before it was removed.
 	// Never remove a replacement directory or a different lease inode.
 	now, err := os.Lstat(path)
 	if err != nil || !os.SameFile(dirInfo, now) {
-		return retained(errors.New("work directory changed during recovery"))
+		return retained(errors.New("the directory changed during the check"))
 	}
 	now, err = os.Lstat(lease)
 	if err != nil || !os.SameFile(info, now) {
-		return retained(errors.New("work lease changed during recovery"))
+		return retained(errors.New("the lock of the directory changed during the check"))
 	}
 	if resolve != nil {
 		reason, err := resolve(path, record)

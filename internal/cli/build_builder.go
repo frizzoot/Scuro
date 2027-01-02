@@ -322,7 +322,7 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 	wasInterrupted := func() bool { mu.Lock(); defer mu.Unlock(); return interrupted }
 
 	builderStep(b.Log, "[host] Starting isolated builder VM %s", name)
-	builderNote(b.Log, "Base image: debian · mirror-only egress · disposable vault")
+	builderNote(b.Log, "Base image: debian · network: package mirrors only · vault: deleted after the build")
 	req := ChangeRun("", string(policyText), "debian", nil).Req
 	// A build starts the newest debian image, but it does not count as its first
 	// use: VMs whose vaults open only for the older build must still start.
@@ -335,7 +335,7 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 		return fmt.Errorf("cannot start builder VM %s: %s", name, term.WithoutComponent(resp.Error))
 	}
 	if len(resp.VMs) != 1 || resp.VMs[0].Name != name || resp.VMs[0].Instance == "" {
-		return errors.New("started builder VM identity is uncertain. Inspect scuro ps before cleanup")
+		return errors.New("cannot confirm which builder VM was started. Check it with scuro ps before you remove anything")
 	}
 	job := &tryJob{
 		name:     name,

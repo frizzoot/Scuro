@@ -67,7 +67,7 @@ func (s *Server) crossCert(peerName string, e *helperipc.Endorsement) ([]byte, e
 		return nil, errors.New("helper: no peer identity key")
 	}
 	if e == nil || len(e.Host) != channelkey.PublicKeySize {
-		return nil, errors.New("helper: no endorsement to check")
+		return nil, errors.New("helper: the signature of the other host is missing")
 	}
 	p, err := s.pairedHost(peerName)
 	if err != nil {

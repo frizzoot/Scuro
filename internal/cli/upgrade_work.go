@@ -167,7 +167,7 @@ func (h *hostWork) prepare(u *upgrader, steps []upgrade.Item) error {
 	// An image with another agent would be out of date again at once.
 	want := buildinfo.Current().Agent
 	if id, err := buildinspect.Inspect(filepath.Join(u.root, "bin", "scuro-agent")); err != nil || want != "" && id.Agent != want {
-		remedy := "Install this folder with sh packaging/install.sh, or use the folder that Scuro was installed from (-root FOLDER)"
+		remedy := "Install this directory with sh packaging/install.sh, or use the directory that Scuro was installed from (-root DIR)"
 		return hint(errors.New("the guest agent in "+u.root+" is not the one of the installed Scuro"), remedy)
 	}
 	if !kernel {

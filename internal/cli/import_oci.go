@@ -60,15 +60,15 @@ type ociImportOps struct {
 }
 
 // ociWorkspace is where import-oci unpacks and builds. In a Scuro source or
-// release folder it is that folder. Anywhere else it is the user's state
-// folder, and the guest agent is the installed one: a package ships no
+// release directory it is that directory. Anywhere else it is the user's state
+// directory, and the guest agent is the installed one: a package ships no
 // images/mkosi, and nothing in this command needs it.
 type ociWorkspace struct {
 	Root  string
-	Agent string // empty in a source or release folder
+	Agent string // empty in a source or release directory
 	// Helper publishes the image with sudo. Empty in a source or release
-	// folder, which builds its own. Otherwise the installed, root-owned one:
-	// the state folder belongs to the user.
+	// directory, which builds its own. Otherwise the installed, root-owned one:
+	// the state directory belongs to the user.
 	Helper string
 }
 
@@ -86,7 +86,7 @@ func ociWorkspaceFor(rootFlag string, ops ociImportOps) (ociWorkspace, error) {
 	}
 	agent, aerr := find()
 	if aerr != nil {
-		return ociWorkspace{}, fmt.Errorf("the installed guest agent cannot be used: %w. Go to a Scuro source or release folder or pass -root DIR", aerr)
+		return ociWorkspace{}, fmt.Errorf("the installed guest agent cannot be used: %w. Go to a Scuro source or release directory or pass -root DIR", aerr)
 	}
 	findHelper := ops.installedHelper
 	if findHelper == nil {
@@ -94,7 +94,7 @@ func ociWorkspaceFor(rootFlag string, ops ociImportOps) (ociWorkspace, error) {
 	}
 	helper, herr := findHelper()
 	if herr != nil {
-		return ociWorkspace{}, fmt.Errorf("the installed scuro-helper cannot be used: %w. Go to a Scuro source or release folder or pass -root DIR", herr)
+		return ociWorkspace{}, fmt.Errorf("the installed scuro-helper cannot be used: %w. Go to a Scuro source or release directory or pass -root DIR", herr)
 	}
 	if !filepath.IsAbs(helper) {
 		return ociWorkspace{}, fmt.Errorf("the installed scuro-helper path %s is not absolute", helper)
@@ -114,7 +114,7 @@ func installedGuestAgent() (string, error) { return installedProgram("scuro-agen
 // to publish the image, so only root may own it or write to it.
 func installedHelper() (string, error) { return installedProgram("scuro-helper") }
 
-// installedProgram is the program called name in the folder of this program,
+// installedProgram is the program called name in the directory of this program,
 // after links are followed. It must be owned and writable by root only.
 func installedProgram(name string) (string, error) {
 	exe, err := os.Executable()
@@ -131,7 +131,7 @@ func installedProgram(name string) (string, error) {
 	return path, nil
 }
 
-// userStateDir is the folder for what Scuro builds for one user.
+// userStateDir is the directory for what Scuro builds for one user.
 func userStateDir() (string, error) {
 	if d := os.Getenv("XDG_STATE_HOME"); d != "" && filepath.IsAbs(d) {
 		return filepath.Join(d, "scuro"), nil
@@ -161,7 +161,7 @@ func runImportOCIWith(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		noPolicy      = fs.Bool("no-policy", false, "do not write a starting policy")
 		replacePolicy = fs.Bool("replace-policy", false, "replace the existing starting policy (default: keep it)")
 		yes           = fs.Bool("y", false, "do not ask for confirmation")
-		rootDir       = fs.String("root", "", "Scuro source or release folder to build in (default: the one in use, else the installed programs)")
+		rootDir       = fs.String("root", "", "Scuro source or release directory to build in (default: the one in use, else the installed programs)")
 		keyPath       = fs.String("key", filepath.Join(app.DefaultKeyDir(), keyFile), "signing key")
 	)
 	var writable listFlag
@@ -326,7 +326,7 @@ func runImportOCIWith(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		[2]string{"User", fmt.Sprintf("%d:%d", w.UID, w.GID)},
 		[2]string{"Directory", w.Dir})
 	for _, p := range w.WritablePaths {
-		rows = append(rows, [2]string{"Writable", p + " (seeded, ephemeral scratch, noexec)"})
+		rows = append(rows, [2]string{"Writable", p + " (copied to the scratch disk at each start, noexec)"})
 	}
 	fmt.Fprintln(stdout)
 	uiProgress(stdout, "This import")
@@ -341,7 +341,7 @@ func runImportOCIWith(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		term.UIWarn(stdout, "%s", n)
 	}
 	// These hold for every import, so they are notes and not warnings.
-	term.UINote(stdout, "Numeric image owners are preserved. The root filesystem stays read-only. Explicit writable paths are seeded onto scratch and reset at each boot")
+	term.UINote(stdout, "The files keep their UIDs and GIDs. The root filesystem is read-only. Each start copies the writable paths to the scratch disk again")
 	term.UINote(stdout, "The image is not reproducible. Signing it states that the local key owner trusts this file")
 	fmt.Fprintln(stdout)
 	if !*yes {
@@ -402,7 +402,7 @@ func checkOCIImportSigner(path, image string) error {
 	if trustedForImage(priv, keys, image) {
 		return nil
 	}
-	return fmt.Errorf("signing key %s is not trusted for image %s. Check the default key with scuro image key-status -name %s or ask the administrator to review this signer. See scuro help guide import", id, image, image)
+	return fmt.Errorf("signing key %s is not trusted for image %s. Check the default key with scuro image key-status -name %s or review this signer as root. See scuro help guide import", id, image, image)
 }
 
 func trustedForImage(priv *imagesig.PrivateKey, keys []imagesig.PublicKey, name string) bool {

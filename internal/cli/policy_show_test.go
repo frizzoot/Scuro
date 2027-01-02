@@ -82,7 +82,7 @@ func TestPolicyNewWritesFile(t *testing.T) {
 	}
 }
 
-// policy new -o makes the folder the file goes in, as the docs' first
+// policy new -o makes the directory the file goes in, as the docs' first
 // policy example (~/.config/scuro/policies/NAME.json) needs on a new account.
 func TestPolicyNewMakesTheFolder(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "config", "scuro", "policies", "web.json")
@@ -109,7 +109,7 @@ func TestShowPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := ShowPolicy(p)
-	for _, want := range []string{"demo", "Image Rule  Signed image required", "Image Pins  None (any image that meets the rule)",
+	for _, want := range []string{"demo", "Image Rule  Signed image required", "Images      Any image that meets the rule",
 		"vCPUs       2", "Memory      512 MiB", "Scratch     64 MiB",
 		"Internet    Read only, ports 80, 443: any public site", "Full access, port 443: api.example.com",
 		"db, port 5432", "Turned Off", "Scratch"} {
@@ -243,7 +243,7 @@ func TestShowPolicyPinsAndSecretReceivers(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := ShowPolicy(open), ShowPolicy(pinned)
-	if !strings.Contains(a, "Image Pins  None (any image that meets the rule)") || !strings.Contains(b, "Image Pins  sha256:0f0f0f0f0f0f0f0f...") {
+	if !strings.Contains(a, "Images      Any image that meets the rule") || !strings.Contains(b, "Images      sha256:0f0f0f0f0f0f0f0f...") {
 		t.Errorf("pins not shown:\n%s\n%s", a, b)
 	}
 	for _, want := range []string{"api-key: placeholder in API_KEY, real value sent only to api.example.com", "llm-token: real value in LLAMA_API_KEY"} {

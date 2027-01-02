@@ -291,7 +291,7 @@ func (m *dashModel) imagesPrune() *app.DashAction {
 		return nil
 	}
 	if len(names) == len(m.stor.Images) {
-		m.say("No image can start. This points to a problem with the signing keys. Remove images one by one instead", true)
+		m.say("No image can start. The cause is probably a problem with the signing keys. Remove single images instead", true)
 		return nil
 	}
 	// Every image that goes is listed, and the review must be seen to its

@@ -429,7 +429,7 @@ func TestNextReleaseFollowsTheSelectionPerKind(t *testing.T) {
 	}
 }
 
-// A key file in an old format names itself, so the administrator can move it.
+// A key file in an old format names itself, so root can move it.
 func TestOldFormatKeyNamesItsFile(t *testing.T) {
 	s, _ := testStore(t)
 	bad := filepath.Join(s.KeysDir, "old.pub")

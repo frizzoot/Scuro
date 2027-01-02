@@ -38,21 +38,21 @@ func cardNote(c helperipc.GPUCard) string {
 		return "in use by " + app.Dash(c.Holder)
 	case helperipc.CardQuarantined:
 		if c.HoldReason != "" {
-			return "kept back after " + app.Dash(c.Holder) + ". " + app.HoldReason(c.HoldReason)
+			return "locked after " + app.Dash(c.Holder) + ". " + app.HoldReason(c.HoldReason)
 		}
-		return "kept back after " + app.Dash(c.Holder) + ". Inspect the helper journal for incomplete setup or cleanup"
+		return "locked, because the setup or cleanup for " + app.Dash(c.Holder) + " did not complete. Read the journal: sudo journalctl -u scuro-helper"
 	case helperipc.CardDirty:
 		return "will be wiped before the next VM"
 	case helperipc.CardHost:
 		if len(c.Displays) > 0 {
-			return "in use by the host, with a monitor on " + strings.Join(c.Displays, ", ") + ". Hand it to VMs with: scuro gpu take"
+			return "in use by the host, with a monitor on " + strings.Join(c.Displays, ", ") + ". Take it for VMs with: scuro gpu take"
 		}
 		return "in use by the host; hand it to VMs with: scuro gpu take"
 	case helperipc.CardUnsupported:
 		return "not supported. " + gpu.Needs
 	case helperipc.CardUnbound:
 		if len(c.Problems) == 0 {
-			return "available for binding when a VM starts"
+			return "no driver uses it. Ready for a VM"
 		}
 	}
 	if len(c.Problems) > 0 {

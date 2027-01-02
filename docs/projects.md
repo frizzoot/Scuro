@@ -28,7 +28,7 @@ check does not pass.
    To add an existing VM, run `scuro project add NAME VM`.
    `scuro clone -project NAME` also makes a VM that joins.
 
-3. Connect the VMs that must talk. This lets `FROM` reach `TO` on `PORT`.
+3. Connect the VMs that must communicate. This lets `FROM` reach `TO` on `PORT`.
 
    ```sh
    scuro project connect NAME FROM TO PORT
@@ -82,7 +82,7 @@ Error: 1 of 6 rules failed in NAME
 
 If the change was a mistake, correct the policy, or run
 `scuro project disconnect NAME web db 5432` to take the route out of both policies.
-If you meant it, accept it as below.
+If the change is correct, accept it. The next section shows how.
 
 ## Accept a change made outside the project
 
@@ -98,7 +98,7 @@ scuro project accept -dry-run NAME
 
 The preview lists each route the project will add or remove, and each member whose
 host commands change. Check every line. If a change is unexpected, correct the policy
-and check again. When every change is one you meant, save it:
+and check again. When every change is correct, save it:
 
 ```sh
 scuro project accept NAME
@@ -129,9 +129,9 @@ policy gets or loses, and whether they take effect now or at the next start of t
 `remove` changes no policy, so every connection the policies open stays open after it. When
 any access stays (a route both policies allow, a route to a VM outside the project, host
 commands), or a policy cannot be read, it lists that access and asks first; `-y` answers yes for
-a script, and `-dry-run` lists it and changes nothing. A member with nothing open leaves without
-a question. To close a route first, use `disconnect`. The removal goes ahead only when the
-access read again after the question is the same as the access listed.
+a script, and `-dry-run` lists it and changes nothing. If no access stays, Scuro removes the member
+without a question. To close a route first, use `disconnect`. After the answer, Scuro reads the
+access again. It removes the member only if the access is still the same.
 
 `connect` and `disconnect` read and check both policies and the new project file before
 they change any of them, and change nothing when a policy cannot be read, the daemon
@@ -154,9 +154,9 @@ afterwards.
 does. `remove`, `connect` and `disconnect` look among the project's members, so
 `scuro project connect app "Fast Cache" @db 5432` names the member labelled Fast Cache. A name
 that is one member's label and another's hostname changes nothing, and the error lists both
-hostnames. `disconnect` also takes an end outside the project: `NAME.PEER` or `PEER/NAME` on a
-paired host, or a VM of this host, even one that was removed or that this account cannot see.
-Only the member's policy changes. The other endpoint stays as it is. Projects that contain only
+hostnames. With `disconnect`, one of the two VMs can be outside the project. Use `NAME.PEER` or
+`PEER/NAME` for a VM on a paired host. For a VM of this host, use its hostname. This also works if
+the VM was removed or if this account cannot see it. Only the policy of the member changes. Projects that contain only
 policy files have no labels and need no daemon.
 
 ### Review a change from a script
@@ -169,45 +169,43 @@ scuro project connect -dry-run -json NAME web db 5432
 scuro project connect -base BASE -json NAME web db 5432
 ```
 
-Scuro finds the change again with the project locked. If the project file, a policy that the
-change starts from, or the change itself is different, it refuses with exit status 1 and changes
-nothing. `remove` and `delete` still need `-y` with `-base`, since a script cannot answer the
+Before the change, Scuro makes the same preview again. If the project file, one of the policies or the
+preview is different, Scuro changes nothing and exits with status 1. `remove` and `delete` still need `-y` with `-base`, since a script cannot answer the
 question. [The fields](cli.md#using-scuro-in-scripts)
 
 ## Delete a project
 
-`scuro project delete NAME` deletes a personal project. Before it asks, it shows what goes and
-what stays:
+`scuro project delete NAME` deletes a personal project. Before it asks, it shows what it deletes and
+what it keeps:
 
 ```text
 Deletion of the project NAME
     Deleted        The project file ~/.config/scuro/projects/NAME/scuro.json
-    Folder         ~/.config/scuro/projects/NAME. Kept, with 1 other file: notes.txt
+    Directory      ~/.config/scuro/projects/NAME. Kept, with 1 other file: notes.txt
     Kept           The VMs api, db, web, with their saved policies, vaults and disks
     Access         Unchanged. Deleting a project changes no policy
     Still Allowed  web to api on port 8080
 ```
 
-Only the project file goes, and the folder when nothing else is in it. Any other file in the
-folder stays, policy files included: they are files, not the saved policies of VMs. A project
-grants nothing: each VM's own saved policy is what the router enforces. So every member VM
-stays, with its policy, vault and disk, and every route and host command that the policies
-allow stays allowed. To close a route, disconnect it before the project is deleted. A project
-file that cannot be read can also be deleted. Its members appear as unknown. VMs stay unchanged either way. A later `project create` with the
-same name uses the folder again, with the files that stayed.
+Scuro deletes only the project file, and the directory if it is then empty. Other files in the directory
+stay, also policy files. A project gives no access by itself, because the router uses only the saved
+policy of each VM. So every member VM stays, with its policy, vault and disk. Every route and host
+command that the policies allow is still allowed. To close a route, disconnect it before the project is deleted. A project
+file that cannot be read can also be deleted. Its members then appear as unknown. No VM changes. A later `project create` with the
+same name uses the directory again, with the files that stayed.
 
 `-dry-run` shows the review and deletes nothing, `-y` deletes without the question, and
 `-json` (with `-dry-run` or `-y`) gives the review as JSON. The top-level `folder` holds
 the path. `deleted.file` names the project file and `deleted.folder` is a boolean.
 Other fields include `kept_files`, `more_files`, `policy_files`, `kept_vms`,
-`still_allowed`, `host_exec`, `problem` and `unknown`, and with `-dry-run` the `base`. The deletion goes ahead only when the
-review read again after the question is the same, the project file byte for byte included.
-Only a personal project with a project file can be deleted. To stop using another folder as a
+`still_allowed`, `host_exec`, `problem` and `unknown`, and with `-dry-run` the `base`. After the answer, Scuro reads
+all of this again. It deletes the project only if nothing changed.
+Only a personal project with a project file can be deleted. To stop using another directory as a
 project, delete its `scuro.json` file: its policy files stay.
 
 ## The project file
 
-Each project is a folder under `~/.config/scuro/projects/` that holds one file,
+Each project is a directory under `~/.config/scuro/projects/` that holds one file,
 `scuro.json`.
 
 ```json
@@ -229,15 +227,16 @@ Each project is a folder under `~/.config/scuro/projects/` that holds one file,
 
 | Field | Meaning |
 | --- | --- |
-| `members` | Up to 64 members. A member with only a `name` is the saved VM of that name on this host. A member with a `file` is a policy file in the project folder (see below) |
+| `members` | Up to 64 members. A member with only a `name` is the saved VM of that name on this host. A member with a `file` is a policy file in the project directory (see below) |
 | `routes` | Every route the members' policies open, including routes to VMs outside the project (`backup` above). An end on a paired host is `NAME.PEER` for a route out and `PEER/NAME` for a caller |
 | `host_exec` | The members whose policies allow host commands |
 
-Scuro writes this file for you. The project grants nothing: removing it changes no VM.
+Scuro writes this file for you. A project gives no access by itself, so no VM changes when you
+remove it.
 
-## A project in a folder of policy files
+## A project in a directory of policy files
 
-Policy files kept in a repository can be a project too. Run this once in the folder,
+Policy files kept in a repository can be a project too. Run this once in the directory,
 when the policies give the access you want. First preview the project:
 
 ```sh
@@ -251,12 +250,12 @@ the project:
 scuro project init
 ```
 
-Scuro uses the `policies` subfolder if there is one, or the JSON files in the folder.
+Scuro uses the `policies` subfolder if there is one, or the JSON files in the directory.
 List files to choose some. It saves `scuro.json` there, with each file as a member and
 the routes the policies open. A route that only one policy allows is not listed, and
 `init` warns about it. Keep `scuro.json` with the policies in version control, and run
-`scuro project check` after a change. Other commands take the folder path in place of
-`NAME`, such as `scuro project check path/to/folder`. Use `./NAME` for a folder in the
+`scuro project check` after a change. Other commands take the directory path in place of
+`NAME`, such as `scuro project check path/to/directory`. Use `./NAME` for a directory in the
 current directory, so that it is not read as a project name.
 
 ## Use the result in a script
@@ -264,9 +263,8 @@ current directory, so that it is not read as a project name.
 `scuro project check -json NAME` gives `project` with `status`, `members` (each with
 `kind` `vm` or `file`, and `problem` when its policy cannot be read) and `checks`. Both
 lists are `[]` when they are empty. An `Incomplete` status has a `reason`: `no_members`
-for a project with no members, `policy_unreadable`, or `policies_changing` when the VM
-policies changed while they were read, each time it read them (a check is made only from
-policies read in one state). Each
+for a project with no members, `policy_unreadable`, or `policies_changing` when the
+policies of the VMs changed each time while Scuro read them. Each
 check has `check` (`route` or `host_exec`), `from`, `to`, `port`, `listed`, `found` and
 `result`. The exit status is 0 for `Pass`, 1 for `Fail` and 2 for `Incomplete` or
 invalid input. A failed rule gives `Fail` even when another rule cannot be checked.
@@ -278,5 +276,5 @@ policy changes.
 
 Copy `~/.config/scuro/projects/NAME/` to the same place on the other host. The VMs,
 images, vaults and secrets stay on the host where they are. Move them separately, see
-[vault backup](storage.md#back-up-a-vault). Keep backups outside the folders that
+[vault backup](storage.md#back-up-a-vault). Keep backups outside the directories that
 `scuro uninstall -purge` removes.

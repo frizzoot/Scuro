@@ -196,7 +196,7 @@ func TestFindingsSurviveUnreadParts(t *testing.T) {
 	}
 	// Retained vaults are named so, not as unused.
 	next(func(r *app.ReportData) { r.Vaults = []helperipc.VaultInfo{{Name: "gone", MiB: 1024}} })
-	if i := findingIndex(m, "Vault", "gone"); i < 0 || m.attnList()[i].Problem != "Retained without a matching VM" {
+	if i := findingIndex(m, "Vault", "gone"); i < 0 || m.attnList()[i].Problem != "Kept, but its VM no longer exists" {
 		t.Errorf("retained vault: %+v", m.attnList())
 	}
 }
