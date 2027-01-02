@@ -547,19 +547,22 @@ func (m *dashModel) accessPage(pg *detailPage, v helperipc.VMInfo, d *helperipc.
 
 // reasonCause is the cause that each text of a recent refusal stands for.
 // Several causes share a text: explainSite tells them apart by the policy.
+// When a text changes, its earlier form stays here too, because the daemon can
+// still run an older version than the dashboard.
 var reasonCause = map[string]router.Cause{
-	"Not allowed by the policy":                router.NoRule,
-	"Port is always blocked":                   router.PortBlocked,
-	"Name resolves to a denied address":        router.ResolvesToBlockedAddress,
-	"Inspection is off on this host":           router.InspectionOff,
-	"A network block is active for this VM":    router.NetworkingBlocked,
-	"Connect rate exceeded":                    router.RateLimited,
-	"Byte budget used up":                      router.BudgetUsed,
-	"Byte budget unknown after daemon restart": router.BudgetUnknown,
-	"Too many open streams":                    router.TooManyStreams,
-	"Malformed request":                        router.Malformed,
-	"Policy no longer allows this destination": router.PolicyChanged,
-	"Request cap per host reached":             router.RequestLimit,
+	"Not allowed by the policy":                       router.NoRule,
+	"Port is always blocked":                          router.PortBlocked,
+	"Name resolves to a denied address":               router.ResolvesToBlockedAddress,
+	"Inspection is off on this host":                  router.InspectionOff,
+	"A network block is active for this VM":           router.NetworkingBlocked,
+	"Workload networking is blocked by host controls": router.NetworkingBlocked, // v0.1.0-alpha.4
+	"Connect rate exceeded":                           router.RateLimited,
+	"Byte budget used up":                             router.BudgetUsed,
+	"Byte budget unknown after daemon restart":        router.BudgetUnknown,
+	"Too many open streams":                           router.TooManyStreams,
+	"Malformed request":                               router.Malformed,
+	"Policy no longer allows this destination":        router.PolicyChanged,
+	"Request cap per host reached":                    router.RequestLimit,
 }
 
 // explainDenial says what a recent refusal means for this VM. It reads the

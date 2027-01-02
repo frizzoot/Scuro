@@ -43,8 +43,8 @@ Turning it off is always labeled insecure:
 | One VM | `"scratch_encryption": "required"` | Encrypted even if the host has it off |
 | Whole host | `scuro-helper -insecure-no-scratch-encryption` | Every scratch disk is plain unless a VM requires encryption. The root helper warns at start |
 
-Images and kernels from before this feature need a rebuild. With an old kernel, a VM with a scratch
-disk does not start, and the message names the missing kernel options.
+A VM with a scratch disk does not start if its kernel does not support this encryption. The error
+message names the missing kernel options. In this case, build the image again with a current kernel.
 
 Guests that have no `mkfs.ext4` (such as imported container images) get a plain ext4 file
 system written by the guest agent itself. The vault is formatted the same way.

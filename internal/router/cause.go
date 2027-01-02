@@ -88,7 +88,7 @@ var causes = map[Cause]struct {
 	AddressNotAllowed:        {KindRefused, "Not allowed by the policy", "Address not allowed"},
 	NameNotAllowed:           {KindRefused, "Not allowed by the policy", "Name not allowed"},
 	PortBlocked:              {KindRefused, "Port is always blocked", "Port always blocked"},
-	ResolvesToBlockedAddress: {KindRefused, "Name resolves to a denied address", "Name leads to a blocked address"},
+	ResolvesToBlockedAddress: {KindRefused, "Name resolves to a denied address", "Name resolves to a blocked address"},
 	InspectionOff:            {KindRefused, "Inspection is off on this host", "Inspection is off"},
 	NetworkingBlocked:        {KindRefused, "A network block is active for this VM", "Network block is active"},
 	RateLimited:              {KindRefused, "Connect rate exceeded", "Too many new connections"},

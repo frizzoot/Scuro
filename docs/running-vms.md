@@ -333,7 +333,7 @@ In a script, use `-json`, and `-instance ID` to read one boot only. Each event a
 | `refused` | `port_blocked` | Port always blocked | Port 53 (DNS) or 853 (DNS over TLS). No rule can open them |
 | `refused` | `port_not_in_rule` | Port not in the rule | A rule has this name with other ports |
 | `refused` | `rate_limited` | Too many new connections | Only in `vm_events`. See `network.connect_rate` |
-| `refused` | `resolves_to_blocked_address` | Name leads to a blocked address | A public name with a private address |
+| `refused` | `resolves_to_blocked_address` | Name resolves to a blocked address | A public name with a private address |
 | `refused` | `too_many_streams` | Too many open streams | Only in `vm_events` |
 | `failed` | `connect_failed` | Could not connect | The site did not answer |
 | `failed` | `guest_tls_failed` | TLS failed between the VM and Scuro | The program does not accept the certificate of Scuro, or brings its own list of certificates. See [read-only egress](policy.md#read-only-egress) |
@@ -661,7 +661,7 @@ not delete the file, because this would end every block and pause.
 With the default setup, restarting **only the daemon** (`scuro.service`) reconnects the policy router
 to the VMs still running under the root helper. VM memory, scratch, vault mounts and processes stay
 in place. Open network streams drop, so applications must reconnect. A paused VM stays paused
-and a network block stays in force.
+and a network block stays active.
 
 Before accepting traffic, the new daemon takes over its listeners, applies the saved network block and VM pause again,
 asks the root helper for the live VMs and checks each one's owner, policy and keys. The saved VM

@@ -323,8 +323,12 @@ func SecurityChecks(v helperipc.VMInfo) []psCheck {
 	return out
 }
 
+// RecoveryStyle is the color of the recovery text of a VM: dim if the VM works
+// normally again, yellow if the user should read it. The daemon can still run an
+// older version than this program, so the text of v0.1.0-alpha.4 counts too.
 func RecoveryStyle(message string) string {
-	if message == "The network was reconnected after a restart of the daemon" {
+	switch message {
+	case "The network was reconnected after a restart of the daemon", "Reconnected after daemon restart":
 		return term.AnsiDim
 	}
 	return term.AnsiYellow
