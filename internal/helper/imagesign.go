@@ -126,7 +126,7 @@ func (s *Server) checkInstalledImage(name, dir string, manifest []byte, next *Ma
 	if err := strictjson.StoredVersion(oldData, &old, "version", ManifestVersion); err != nil {
 		return fmt.Errorf("helper: image %s: installed manifest: %w", name, err)
 	}
-	if old.Tier != next.Tier || old.Kernel != next.Kernel || old.Root != next.Root || old.Verity != next.Verity || old.InventorySHA256 != next.InventorySHA256 || old.AgentSHA256 != next.AgentSHA256 || old.Boot != next.Boot || !sameDisk(old.Disk, next.Disk) {
+	if old.Tier != next.Tier || old.Kernel != next.Kernel || old.Root != next.Root || old.Verity != next.Verity || old.InventorySHA256 != next.InventorySHA256 || old.AgentSHA256 != next.AgentSHA256 || old.Programs != next.Programs || old.Boot != next.Boot || !sameDisk(old.Disk, next.Disk) {
 		return fmt.Errorf("helper: image %s: the new manifest does not describe the installed image", name)
 	}
 	min, err := ReadMinRelease(s.cfg.MinReleaseDir, name, s.cfg.requireRoot())

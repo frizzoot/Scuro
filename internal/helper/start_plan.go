@@ -81,7 +81,7 @@ func (s *Server) startPlan(req helperipc.Request) (helperipc.StartPlan, error) {
 	}
 	plan = helperipc.StartPlan{
 		Name: p.Name, Image: req.Image, Release: img.Release,
-		Kernel: s.kernelVersion(img.Kernel), KernelSHA256: img.KernelSHA256,
+		Kernel: s.kernelVersion(img.Kernel), KernelSHA256: img.KernelSHA256, Programs: img.Programs,
 		VaultMiB: p.Resources.VaultMiB, ExistingVaultMiB: existingVault,
 	}
 	if img.Disk != nil {

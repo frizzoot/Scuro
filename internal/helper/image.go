@@ -17,6 +17,7 @@ import (
 	"scuro/internal/imagesig"
 	"scuro/internal/policy"
 	"scuro/internal/strictjson"
+	"scuro/internal/translation"
 	"scuro/internal/vm"
 )
 
@@ -67,6 +68,10 @@ type Manifest struct {
 	Needs *ImageNeeds `json:"needs,omitempty"`
 	// Architecture says which computers run the image: see package arch.
 	Architecture string `json:"architecture,omitempty"`
+	// Programs is the processor of the image's programs when they need a
+	// translator in the VM: see package translation. A Scuro that does not know
+	// the field refuses the image.
+	Programs string `json:"programs,omitempty"`
 }
 
 // ImageNeeds are the resources an image's workload cannot run without.
@@ -99,6 +104,8 @@ type Image struct {
 	Disk *DiskImage
 	// Needs is from the signed manifest (zero: nothing declared).
 	Needs ImageNeeds
+	// Programs is the processor of the programs, "" when it is that of the VM.
+	Programs string
 }
 
 // LoadImage resolves an image by name. The name is never used as a path
@@ -181,6 +188,9 @@ func loadImageDirWith(dir, name string, requireRoot bool, keys []imagesig.Public
 			return nil, fmt.Errorf("image %s: invalid guest agent identity", name)
 		}
 	}
+	if m.Programs != "" && (!translation.Supports(arch.Host(), m.Programs) || m.Tier != policy.TierNative || m.Boot != "" || m.Disk != nil) {
+		return nil, fmt.Errorf("image %s: this host cannot run programs for %q", name, m.Programs)
+	}
 	if m.Boot != "" || m.Disk != nil {
 		img, err := loadDiskImage(name, dir, &m, requireRoot)
 		if err == nil {
@@ -201,6 +211,7 @@ func loadImageDirWith(dir, name string, requireRoot bool, keys []imagesig.Public
 		InventorySHA256: m.InventorySHA256,
 		AgentSHA256:     m.AgentSHA256,
 		Needs:           needsOf(m.Needs),
+		Programs:        m.Programs,
 		Verity:          vm.Verity{DataBlocks: m.Verity.DataBlocks, RootHash: m.Verity.RootHash, Salt: m.Verity.Salt},
 	}
 	for _, x := range []struct {

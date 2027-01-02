@@ -112,6 +112,7 @@ func specFlags(s *imagebuild.Spec) []string {
 		}
 	}
 	add("name", s.Name)
+	add("arch", s.Programs())
 	add("kernel", s.Kernel)
 	add("release", s.Release)
 	add("snapshot", s.Snapshot)

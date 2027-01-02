@@ -100,6 +100,57 @@ Before installing, enroll your local signing key for the image name with
 `scuro image key-status -name NAME` and `scuro image trust-local -scope NAME`
 (or add `-no-install` to build the image without installing it).
 
+### Programs for ARM on an x86-64 computer
+
+An image can have Debian packages for 64-bit ARM (arm64) and still run on an x86-64 host. Use it to build or test
+software for an ARM computer, such as a Raspberry Pi. This is experimental.
+
+```sh
+scuro image trust-local -scope workbench-arm64
+scuro build -y -arch arm64 workbench
+scuro create -start -from workbench-arm64 "ARM Lab"
+scuro exec arm-lab uname -m      # prints aarch64
+```
+
+To test a program of your own, copy it into the VM and start it there:
+
+```sh
+scuro cp my-program arm-lab:/scratch/
+scuro exec arm-lab /scratch/my-program
+```
+
+The name of the image ends with `-arm64`, so it does not replace the usual Workbench. `-name` gives it another name. In a
+spec, the field is `"architecture": "arm64"`. The saved recipe also has this field, so `scuro upgrade` builds the image
+again with ARM programs.
+
+The VM works like every other VM: its kernel and guest agent are for x86-64, and it uses KVM. Only the programs in the image
+are for ARM. The kernel of the VM runs each of them with a translator, `qemu-aarch64` from the Debian package `qemu-user`. The
+builder VM downloads this package from the same archive as the other packages. The image contains only this one program from
+it. The host needs no other package, and it never runs a program of the image.
+
+Scuro checks the translator as it does the rest of the image:
+
+- The signed manifest has `"programs": "arm64"`. An older version of Scuro refuses the image, and so does an ARM host.
+- The host checks that the translator is a static x86-64 program, and writes its SHA-256 into the image.
+- At each start, the guest agent compares the translator with this SHA-256 before the first program runs. If they are
+  different, or if the kernel cannot use the translator, the VM stops and its log gives the reason.
+- `scuro image ls`, `scuro ps -json` and the dashboard show the processor of the programs, and the package list of the
+  image has `qemu-user` with its version.
+
+Both the signed CPU kernel of the host and the kernel of the installed `debian` image must be from v0.1.0-alpha.5 or
+later. `scuro kernel verify -installed cpu` then has the line **Translation**.
+
+**Limits**
+
+- It is slow. In a test, calculations in C took about 2 times as long as programs for x86-64, and Python 5 to 12 times.
+  The build takes longer too. For more speed, use [an ARM computer](getting-started.md#arm-computers) as the host.
+- It is not an ARM computer. `uname -r` shows the x86-64 kernel of the VM. To test an ARM kernel, its
+  modules or how a computer starts, [emulate a complete ARM computer](recipes.md#5-test-an-arm-kernel-in-an-emulated-computer).
+- Debuggers such as `gdb` and `strace` do not work with these programs. Programs cannot use `io_uring`.
+- Programs see a processor of the type Neoverse N1, because newer functions of ARM processors are slow to translate. To
+  test them, set `QEMU_CPU=max` for your program.
+- Only images from the isolated builder can have ARM programs. The Debian machine, GPU images and imported images cannot.
+
 ### The saved recipe of an image
 
 When the isolated builder installs an image, Scuro saves its recipe: the Debian release and
@@ -178,6 +229,7 @@ The table maps each build field to its command-line option.
 |---|---|---|
 | `name` | `-name` | Image name |
 | `kernel` | `-kernel` | `cpu` or `gpu` for the selected signed kernel, or the path of your own `vmlinuz` ([kernels](kernel.md)) |
+| `architecture` | `-arch` | Processor of the programs: `arm64` or `amd64`. The default is the processor of the host. See [Programs for ARM](#programs-for-arm-on-an-x86-64-computer) |
 | `release` | `-release` | Debian release, such as `trixie` |
 | `snapshot` | `-snapshot` | Package archive date (`YYYYMMDDTHHMMSSZ`), replacing the pinned one in `images/mkosi/mkosi.conf` |
 | `packages` | `-package` (repeat) | Extra packages |

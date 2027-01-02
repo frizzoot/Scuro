@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"scuro/internal/arch"
 )
 
 func TestPortableBuilderSpec(t *testing.T) {
@@ -130,6 +132,25 @@ func TestResolveBuilderRequiresVerifiedKernel(t *testing.T) {
 	if r, err := b.ResolveBuilderPreview(sid); err != nil || r.BuilderSecuritySource != "" {
 		t.Fatalf("sid has no archive for security updates: %+v, %v", r, err)
 	}
+	// The recipe names the other processor, so that a later build has it too.
+	t.Cleanup(arch.SetHost("amd64"))
+	arm := spec
+	arm.Architecture = "arm64"
+	if r, err := b.ResolveBuilderPreview(arm); err != nil || r.Spec.Architecture != "arm64" || r.Spec.Programs() != "arm64" {
+		t.Fatalf("programs for ARM: %+v, %v", r, err)
+	}
+	if _, err := b.Resolve(&arm); err == nil || !strings.Contains(err.Error(), "isolated builder") {
+		t.Fatalf("mkosi cannot build programs for ARM: %v", err)
+	}
+	arch.SetHost("arm64")
+	if r, err := b.ResolveBuilderPreview(arm); err != nil || r.Spec.Programs() != "" {
+		t.Fatalf("an ARM computer builds its own programs: %+v, %v", r, err)
+	}
+	arm.Architecture = "amd64"
+	if _, err := b.ResolveBuilderPreview(arm); err == nil || !strings.Contains(err.Error(), `programs for "amd64"`) {
+		t.Fatalf("x86 programs on an ARM computer: %v", err)
+	}
+	arch.SetHost("amd64")
 	// When no verified managed CPU kernel is installed on the host, the live
 	// resolver must fail even though the preview succeeded.
 	if prev.KernelProblem != "" {

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"scuro/internal/packageinventory"
+	"scuro/internal/translation"
 )
 
 const (
@@ -87,7 +88,7 @@ func (t *tree) add(h *tar.Header, r io.Reader) error {
 		return errors.New("root name or link budget exceeded")
 	}
 	t.lim.MaxMetadataBytes -= len(name) + len(h.Linkname)
-	if name == agentPath || name == workloadPath || name == packageinventory.Path {
+	if name == agentPath || name == workloadPath || name == packageinventory.Path || name == translation.Path {
 		return fmt.Errorf("reserved file %q", name)
 	}
 	if _, ok := t.files[name]; ok {
@@ -186,8 +187,32 @@ func (t *tree) finish(c Controls) error {
 		t.inject(packageinventory.Path, t.inventory, 0o644)
 		t.prunePackageMetadata()
 	}
+	if c.Programs != "" {
+		if err := t.injectTranslation(c.Programs); err != nil {
+			return err
+		}
+	}
 	t.inject(agentPath, c.Agent, 0o755)
 	t.inject(workloadPath, c.Workload, 0o644)
+	return nil
+}
+
+// injectTranslation checks the translator of the export and writes its hash for
+// the guest agent.
+func (t *tree) injectTranslation(programs string) error {
+	name := strings.TrimPrefix(translation.Interpreter, "/")
+	e := t.files[name]
+	if e == nil || e.data == nil {
+		return fmt.Errorf("the export has no translator %s", translation.Interpreter)
+	}
+	if e.uid != 0 || e.mode&0o022 != 0 || e.mode&0o005 != 0o005 {
+		return fmt.Errorf("unsafe owner or mode on the translator %s", translation.Interpreter)
+	}
+	data, err := translation.Marker(programs, e.data)
+	if err != nil {
+		return err
+	}
+	t.inject(translation.Path, data, 0o644)
 	return nil
 }
 

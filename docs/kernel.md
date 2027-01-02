@@ -146,6 +146,9 @@ The signature of a kernel bundle also protects the kernel configuration.
 `scuro kernel verify -installed -json cpu` reports `kernel.erofs_zip` when the verified
 configuration includes built-in EROFS decompressors. With older bundles that
 lack compression support the field is absent. See [EROFS compression](images.md#erofs-compression).
+In the same way, `kernel.programs` has `arm64` when the x86-64 CPU kernel can run programs for ARM with a translator.
+This needs `CONFIG_BINFMT_MISC`. The kernel itself has no translator, and it uses one only in an image
+[for ARM programs](images.md#programs-for-arm-on-an-x86-64-computer).
 
 After you select a new kernel, new image builds use it. New VMs use it too if their policy
 has `kernel` in `boot`. An installed image keeps its kernel until you build the image again.

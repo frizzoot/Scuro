@@ -266,12 +266,15 @@ func showRecipe(store recipe.Store, name string, im *helperipc.ImageInfo, keys [
 	if asJSON {
 		return writeJSONObject(stdout, stderr, map[string]any{"name": name, "state": state, "recipe": f.Record})
 	}
-	in := f.Inputs
+	in, debian := f.Inputs, f.Inputs.Spec.Release
+	if programs := in.Spec.Programs(); programs != "" {
+		debian += " for " + programs
+	}
 	from := map[string]string{recipe.FromScuro: "default of Scuro", recipe.FromSpec: "from the build file", recipe.FromOption: "chosen with -snapshot"}[in.SnapshotFrom]
 	term.UIRows(stdout,
 		[2]string{"Image", fmt.Sprintf("%s release %d", name, f.Release)},
 		[2]string{"Recipe", originText(f.Origin)},
-		[2]string{"Debian", in.Spec.Release + ", archive date " + snapshotDate(in.Spec.Snapshot) + " (" + from + ")"},
+		[2]string{"Debian", debian + ", archive date " + snapshotDate(in.Spec.Snapshot) + " (" + from + ")"},
 		[2]string{"Packages", strings.Join(in.Spec.Packages, " ")},
 		[2]string{"Workload", filepath.Base(filepath.Dir(in.Spec.Workload))},
 		[2]string{"Kernel", f.Result.KernelVersion},

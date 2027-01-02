@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"scuro/internal/roottar"
+	"scuro/internal/translation"
 	"scuro/internal/workload"
 )
 
@@ -295,6 +296,10 @@ func PrepareTree(root string, agentBin io.Reader, w *workload.File) error {
 		}
 	}
 	if err := writeNew(filepath.Join(root, "usr/lib/scuro/agent"), agentBin, 0o755); err != nil {
+		return err
+	}
+	// Only a build for another processor has this file, and only the host writes it.
+	if err := os.RemoveAll(filepath.Join(root, translation.Path)); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(w, "", "  ")

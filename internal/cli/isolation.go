@@ -83,6 +83,9 @@ func startRows(v helperipc.VMInfo) []isoRow {
 	if v.Kernel != "" {
 		add("Kernel", v.Kernel)
 	}
+	if v.Programs != "" {
+		add("Programs", app.ProgramsText(v.Programs))
+	}
 	if sp := v.Spec; sp != nil {
 		add("vCPUs", fmt.Sprint(sp.VCPUs))
 		add("Memory", sizeText(sp.MemoryMiB))

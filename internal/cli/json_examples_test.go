@@ -134,7 +134,7 @@ func (x *examples) vms() []helperipc.VMInfo {
 	}, {
 		Name: "model", Label: "Model", Definition: idOf("MODEL"), Instance: idOf("MODELRUN"),
 		OwnerUID: &uid, Owner: "user", CID: 1003, PID: 4444, Image: "cuda", Release: 2, Started: exampleTime - 30,
-		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", PreviousBoot: true, NetworkBlocks: []string{helperipc.NetworkBlockUser, helperipc.NetworkBlockVM}, ExecState: "pending", Recovery: "The network was reconnected after a restart of the daemon",
+		GPUs: []string{"0000:01:00.0"}, Driver: "nvidia-595.71.05", Kernel: "6.18.15-scuro-gpu", Programs: "arm64", PreviousBoot: true, NetworkBlocks: []string{helperipc.NetworkBlockUser, helperipc.NetworkBlockVM}, ExecState: "pending", Recovery: "The network was reconnected after a restart of the daemon",
 		State: helperipc.StateRunning, Health: helperipc.HealthStarting, Channel: "waiting", TPM: helperipc.TPMWaiting,
 		Spec: &helperipc.VMSpec{VCPUs: 4, MemoryMiB: 8192, Egress: 1, FullInternet: true},
 	}}
@@ -182,7 +182,8 @@ func exampleImages() []helperipc.ImageInfo {
 		NeedsVault: true, NeedsScratch: true, NeedsSources: []string{"deb.debian.org"}, NeedsLogin: true,
 	},
 		{Name: "imported", Tier: "fullvm", Boot: "disk", Bytes: 8 << 30, StoredBytes: 2 << 30, Manifest: "sha256:" + hexOf("9")},
-		{Name: "broken", Error: "the signature is not valid"}}
+		{Name: "broken", Error: "the signature is not valid"},
+		{Name: "workbench-arm64", Tier: "native", Release: 1, Manifest: "sha256:" + hexOf("8"), Kernel: "6.18.15-scuro-cpu", KernelSHA256: hexOf("b"), Programs: "arm64"}}
 }
 
 // run runs a command against the backend in place and compares it with its
@@ -775,12 +776,12 @@ func (x *examples) host(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := buildPreview{
-			Name: "workbench", Backend: "builder", BackendAvailable: true, Architecture: "amd64", Release: "trixie", Snapshot: "20261227T000000Z",
+			Name: "workbench", Backend: "builder", BackendAvailable: true, Architecture: "amd64", Programs: "amd64", Release: "trixie", Snapshot: "20261227T000000Z",
 			SourceDateEpoch: 1798329600, Install: true, Packages: []string{"bash", "git", "python3"},
 			BuilderSource:         "https://snapshot.debian.org/archive/debian/20261227T000000Z/",
 			BuilderSecuritySource: "https://snapshot.debian.org/archive/debian-security/20261227T000000Z/",
 			BuilderPolicy:         builderPolicy,
-			Kernel:                previewKernel{Kind: "cpu", Version: "6.18.71-scuro-cpu", Release: 3, Architecture: "amd64", SHA256: hexOf("a"), EROFSZip: []string{}},
+			Kernel:                previewKernel{Kind: "cpu", Version: "6.18.71-scuro-cpu", Release: 3, Architecture: "amd64", SHA256: hexOf("a"), EROFSZip: []string{}, Programs: []string{"arm64"}},
 			Compression:           "none", Requested: "lz4",
 			Signing:  previewSigning{EnrollHint: "scuro image key-status -name workbench"},
 			Workload: previewWorkload{Argv: []string{"/usr/bin/sleep", "infinity"}, UID: 1000, GID: 1000, LoginHome: "/scratch"},
@@ -844,7 +845,7 @@ func (x *examples) host(t *testing.T) {
 			Command: "scuro upgrade -image workbench", Note: "No recipe is saved for this image. After a review, the isolated builder can build it again",
 			Rebuild: &upgrade.ImageRebuild{State: upgrade.NeedsReview, Recipe: "workbench of Scuro", Problems: []string{"No recipe is saved for this image"}, Review: "sha256:" + hexOf("a"),
 				Snapshot: "20261227T000000Z", NewerSnapshot: "20270101T000000Z", NewPackages: true, KernelSHA256: hexOf("b"), AgentSHA256: hexOf("c"), Signer: hexOf("d"),
-				Changes: &upgrade.RebuildChanges{AgentChanges: true, Debian: "trixie", Packages: []string{"git", "python3"}, Known: true, Added: []string{"git"}, Removed: []string{"vim"},
+				Changes: &upgrade.RebuildChanges{AgentChanges: true, Debian: "trixie", Programs: "arm64", Packages: []string{"git", "python3"}, Known: true, Added: []string{"git"}, Removed: []string{"vim"},
 					Builder: upgrade.RebuildBuilder{VCPUs: 2, MemoryMiB: 2048, VaultMiB: 6144, Reads: []string{"deb.debian.org", "snapshot.debian.org"}}},
 				UsedBy: []string{"lab"}}},
 	}
@@ -942,7 +943,7 @@ func (x *examples) changes(t *testing.T) {
 		return helperipc.Response{VMs: []helperipc.VMInfo{vm}}
 	}
 	const web, db = 0, 1
-	plan := &helperipc.StartPlan{Name: "db", Image: "debian", Release: 3, Kernel: "6.18.15-scuro-cpu", KernelSHA256: hexOf("b"), DriverVolume: "nvidia-595.71.05",
+	plan := &helperipc.StartPlan{Name: "db", Image: "debian", Release: 3, Kernel: "6.18.15-scuro-cpu", KernelSHA256: hexOf("b"), Programs: "arm64", DriverVolume: "nvidia-595.71.05",
 		ImportedDiskSize: 8 << 30, VaultMiB: 2048, ExistingVaultMiB: 2048, Capacity: exampleCapacity()}
 	replies := map[string]helperipc.Response{
 		helperipc.OpStartPlan:  {StartPlan: plan},

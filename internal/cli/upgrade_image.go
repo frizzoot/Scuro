@@ -84,9 +84,9 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 	var blocked []string
 	b := &imagebuild.Builder{Root: h.root}
 
-	// shipped takes the recipe of this Scuro with the same name.
-	shipped := func() (err error) {
-		path := filepath.Join(h.root, "images", im.Name, "spec.json")
+	// shipped takes a recipe of this Scuro, for programs of this architecture.
+	shipped := func(name, architecture string) (err error) {
+		path := filepath.Join(h.root, "images", name, "spec.json")
 		spec, err := imagebuild.LoadSpec(path)
 		if err != nil {
 			p.isolated = true // that is not known, so a review is needed
@@ -97,11 +97,12 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 		if p.origin, err = buildOrigin(h.root, path, nil); err != nil {
 			return err
 		}
+		spec.Name, spec.Architecture = im.Name, architecture
 		p.from, p.Recipe = snapshotFrom(spec, nil), originText(p.origin)
 		p.resolved, err = b.ResolveBuilderPreview(*spec)
 		return err
 	}
-	isShipped := slices.Contains(specNames(h.root), im.Name)
+	isShipped := func(name string) bool { return slices.Contains(specNames(h.root), name) }
 
 	found, err := h.store.Find(im.Name, im.Manifest, h.keys)
 	p.isolated = err != nil || found != nil // also if the recipe cannot be used
@@ -128,14 +129,14 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 			p.resolved, err = b.ResolveSaved(spec, true)
 			break
 		}
-		if spec.Snapshot, p.NewerSnapshot = p.NewerSnapshot, ""; isShipped && !found.Origin.Custom() {
-			err = shipped() // its packages can be different ones now
+		if spec.Snapshot, p.NewerSnapshot = p.NewerSnapshot, ""; isShipped(found.Origin.Recipe) && !found.Origin.Custom() {
+			err = shipped(found.Origin.Recipe, spec.Architecture) // its packages can be different ones now
 		} else {
 			p.from = recipe.FromScuro
 			p.resolved, err = b.ResolveSaved(spec, true)
 		}
-	case isShipped:
-		err = shipped()
+	case isShipped(im.Name):
+		err = shipped(im.Name, "")
 	default:
 		p.State, p.Problems = upgrade.Blocked, append(p.Problems, otherWays)
 		return p
@@ -156,6 +157,9 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 	}
 	if k := h.kernel(p.resolved); k != nil {
 		p.kernel, p.KernelSHA256, in.KernelSHA256 = k, k.KernelSHA256, k.KernelSHA256
+		if programs := p.resolved.Spec.Programs(); !k.Runs(programs) {
+			blocked = append(blocked, "The signed CPU kernel cannot run programs for "+programs+". Update the kernel first")
+		}
 	} else {
 		blocked = append(blocked, "The builder needs the signed CPU kernel: "+p.resolved.KernelProblem)
 	}
@@ -177,7 +181,7 @@ func (h *imageRebuilds) plan(im helperipc.ImageInfo, newPackages bool) rebuildPl
 // changes compares the build of p with the installed one, without the packages.
 func (p *rebuildPlan) changes() *upgrade.RebuildChanges {
 	spec := p.resolved.Spec
-	c := &upgrade.RebuildChanges{AgentChanges: p.image.AgentSHA256 != p.AgentSHA256, Debian: spec.Release, Packages: append([]string{}, spec.Packages...)}
+	c := &upgrade.RebuildChanges{AgentChanges: p.image.AgentSHA256 != p.AgentSHA256, Debian: spec.Release, Programs: spec.Programs(), Packages: append([]string{}, spec.Packages...)}
 	c.Kernel.Installed = p.image.Kernel
 	if p.kernel != nil {
 		c.Kernel.New, c.Kernel.Changes = p.kernel.Version, p.image.KernelSHA256 != p.kernel.KernelSHA256
@@ -320,7 +324,11 @@ func (u *upgrader) showRebuild(i upgrade.Item) {
 			agent += " (no change)"
 		}
 		rows = append(rows, [2]string{"Guest Agent", agent})
-		archive := "Debian " + c.Debian + ", archive date " + snapshotDate(p.Snapshot)
+		debian := "Debian " + c.Debian
+		if c.Programs != "" {
+			debian += " for " + c.Programs
+		}
+		archive := debian + ", archive date " + snapshotDate(p.Snapshot)
 		if c.Known && !p.NewPackages {
 			archive += " (no change)"
 		}

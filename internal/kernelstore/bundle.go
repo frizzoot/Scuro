@@ -15,11 +15,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
 	"scuro/internal/imagesig"
 	"scuro/internal/strictjson"
+	"scuro/internal/translation"
 )
 
 const DefaultDir = "/var/lib/scuro/kernels"
@@ -49,6 +51,15 @@ type Info struct {
 	Path   string `json:"path"`
 	// EROFSZip comes from the configuration covered by ConfigSHA256.
 	EROFSZip []string `json:"erofs_zip,omitempty"`
+	// Programs are the other processors whose programs the kernel can give to a
+	// translator, from the same configuration.
+	Programs []string `json:"programs,omitempty"`
+}
+
+// Runs reports whether the kernel can run programs for another processor, named as
+// in an image. "" means programs for the kernel's own.
+func (i *Info) Runs(programs string) bool {
+	return programs == "" || slices.Contains(i.Programs, programs)
 }
 
 type File struct {
@@ -173,6 +184,15 @@ func erofsZip(data []byte) []string {
 		codecs = append(codecs, "zstd")
 	}
 	return codecs
+}
+
+// programs are the processors whose programs this kernel can give to a translator.
+func programs(arch string, config []byte) []string {
+	opts, err := configOptions(config)
+	if err != nil || opts["CONFIG_BINFMT_MISC"] != "y" || !translation.Supports(arch, translation.Arch) {
+		return nil
+	}
+	return []string{translation.Arch}
 }
 
 func checkConfig(kind string, data []byte) error {
@@ -303,7 +323,7 @@ func verifyBundle(dir, kind string, keys []imagesig.PublicKey, sig []byte) (*Inf
 			return nil, errors.New("kernel: module signing certificate differs")
 		}
 	}
-	return &Info{Manifest: m, Digest: sum(data), KeyID: id, Path: filepath.Join(dir, "vmlinuz"), EROFSZip: erofsZip(config)}, nil
+	return &Info{Manifest: m, Digest: sum(data), KeyID: id, Path: filepath.Join(dir, "vmlinuz"), EROFSZip: erofsZip(config), Programs: programs(m.Architecture, config)}, nil
 }
 
 // Unpack extracts only bounded, flat regular payloads to a newly owned private
@@ -492,7 +512,7 @@ func verifyStream(input io.Reader, kind string, keys []imagesig.PublicKey) (*Inf
 			return nil, errors.New("kernel: module signing certificate differs")
 		}
 	}
-	return &Info{Manifest: m, Digest: sum(data), KeyID: id, EROFSZip: erofsZip(config)}, nil
+	return &Info{Manifest: m, Digest: sum(data), KeyID: id, EROFSZip: erofsZip(config), Programs: programs(m.Architecture, config)}, nil
 }
 
 // Pack snapshots a local build before signing. It neither creates a signing key

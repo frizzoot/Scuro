@@ -34,6 +34,10 @@ var ProxyEnv = []string{
 	"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1",
 }
 
+// translationEnv is added too if the VM translates its programs. The values that the
+// image or the person gives come after it.
+var translationEnv []string
+
 const handshakeTimeout = 10 * time.Second
 
 // maxConnectHead bounds the head of a CONNECT request.

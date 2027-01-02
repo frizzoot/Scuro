@@ -3,9 +3,15 @@ package cli
 import (
 	"encoding/json"
 	"io"
+	"slices"
 
+	"scuro/internal/arch"
 	"scuro/internal/buildinfo"
+	"scuro/internal/translation"
 )
+
+// imageUserspaceARM is the one capability that depends on the computer.
+const imageUserspaceARM = "image.userspace.arm"
 
 // capabilities names the optional features of this Scuro, sorted, for a
 // program that must work with several versions, such as Scuro Desktop. Add a
@@ -24,6 +30,7 @@ var capabilities = []string{
 	"image.key.replace",   // scuro image replace-key
 	"image.recipe",        // scuro image recipe, and scuro build -remember
 	"image.trust.local",   // scuro image key-status and image trust-local
+	imageUserspaceARM,     // scuro build -arch arm64, on an x86-64 computer
 	"internet.full",       // a policy may give full access to any public site
 	"logs.follow",         // scuro logs -f
 	"net.activity",        // scuro net activity
@@ -51,7 +58,10 @@ func offered() []string {
 	if !onLinux {
 		return []string{}
 	}
-	return capabilities
+	if translation.Supports(arch.Host(), translation.Arch) {
+		return capabilities
+	}
+	return slices.DeleteFunc(slices.Clone(capabilities), func(name string) bool { return name == imageUserspaceARM })
 }
 
 func writeVersionJSON(stdout io.Writer, build buildinfo.Identity) error {

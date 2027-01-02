@@ -743,7 +743,7 @@ func (m *dashModel) nvValue(row int) (value, note, style string) {
 		if f.image == "" {
 			return "Not Chosen", "", term.AnsiYellow
 		}
-		note := app.Dash(im.Tier)
+		note := app.ImageTier(im)
 		if im.Release != 0 {
 			note += fmt.Sprintf(", release %d", im.Release)
 		}

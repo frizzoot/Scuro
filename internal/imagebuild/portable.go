@@ -65,12 +65,19 @@ func (b *Builder) resolveBuilder(s Spec, kernelPreview, complete bool) (*Resolve
 	// Keep the validated workload in memory and never forward a pathname to
 	// the general source-build resolver or the assembler.
 	s.Workload = ""
-	r, err := b.resolve(&s, kernelPreview)
+	r, err := b.resolve(&s, true, kernelPreview)
 	if err != nil {
 		return nil, err
 	}
 	if !kernelPreview && r.kernelInfo == nil {
 		return nil, errors.New("the isolated builder requires a verified signed CPU kernel")
+	}
+	if r.kernelInfo != nil && !r.kernelInfo.Runs(s.Programs()) {
+		err := fmt.Errorf("the signed CPU kernel %s cannot run programs for %s. Update it with scuro kernel update", r.kernelInfo.Version, s.Architecture)
+		if !kernelPreview {
+			return nil, err
+		}
+		r.KernelProblem = err.Error()
 	}
 	r.Spec.Workload = workloadPath
 	r.BuilderWorkload = w

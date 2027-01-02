@@ -76,5 +76,6 @@ version. A part becomes supported only when it passes the tests on the release i
 | CPU VMs in [WSL2](getting-started.md#windows-with-wsl2) | Supported when it passes the same tests as Linux. Experimental until then |
 | CPU VMs on [64-bit ARM Linux](getting-started.md#arm-computers) | Supported when it passes the same tests as x86-64. Experimental until then |
 | [GPUs](gpu.md) | Experimental |
+| [Programs for ARM](images.md#programs-for-arm-on-an-x86-64-computer) in a VM on x86-64 | Experimental |
 | [Paired hosts](peers.md) | Experimental |
 | [Imported](import.md) VM disks and containers | Experimental |

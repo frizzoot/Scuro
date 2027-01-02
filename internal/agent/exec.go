@@ -22,9 +22,9 @@ import (
 // the request is from the host over the same authenticated channel as a clean
 // stop, and that the VM has a workload identity to run as. The command runs as
 // the workload's unprivileged user with the workload's restrictions (no new
-// privileges, no capabilities, noexec scratch), so it can do no more than the
-// workload itself. A root-in-vault machine instead uses its ordinary root
-// identity; the host-exec policy and authenticated channel still authorize it.
+// privileges, no capabilities), so it can do no more than the workload itself.
+// A root-in-vault machine instead uses its ordinary root identity; the
+// host-exec policy and authenticated channel still authorize it.
 
 // execContext is the identity and environment commands run with.
 type execContext struct {
@@ -228,6 +228,7 @@ func buildExecSpec(ec *execContext, req *proto.ExecRequest) (execSpec, error) {
 	env = append(env, ProxyEnv...)
 	env = append(env, TrustEnv...)
 	env = append(env, SecretEnv...)
+	env = append(env, translationEnv...)
 	env = append(env, ec.env...)
 	env = append(env, req.Env...)
 	spec := execSpec{dir: dir, env: env, uid: ec.uid, gid: ec.gid, machine: ec.machine}

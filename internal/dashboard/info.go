@@ -291,6 +291,9 @@ func (m *dashModel) overviewLines(w, room int) []string {
 	}
 	if stopped {
 		st.kv("Image", app.Dash(v.Image), term.AnsiCyan)
+		if v.Programs != "" {
+			st.kv("Programs", app.ProgramsText(v.Programs), "")
+		}
 		st.kv("Owner", app.Dash(v.Owner), "")
 	} else {
 		st.kv("Health", app.Shown(app.Health(v)), app.HealthStyle(v))
@@ -306,6 +309,9 @@ func (m *dashModel) overviewLines(w, room int) []string {
 		st.kv("Memory", mb, ms)
 		st.kv("Disk", app.DiskUse(v), app.DiskStyle(v))
 		st.kv("Image", app.Dash(v.Image), term.AnsiCyan)
+		if v.Programs != "" {
+			st.kv("Programs", app.ProgramsText(v.Programs), "")
+		}
 		st.kv("Owner", app.Dash(v.Owner), "")
 		st.kv("IDs", fmt.Sprintf("cid %d   pid %d", v.CID, v.PID), "")
 	}

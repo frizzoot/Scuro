@@ -86,6 +86,9 @@ func describeSpec(root string, s *imagebuild.Spec) string {
 	}
 	var b strings.Builder
 	b.WriteString(row("name", s.Name))
+	if p := s.Programs(); p != "" {
+		b.WriteString(row("programs", app.ProgramsText(p)))
+	}
 	b.WriteString(row("kernel", s.Kernel))
 	d, _ := imagebuild.LoadDefaults(root)
 	if s.Snapshot != "" {

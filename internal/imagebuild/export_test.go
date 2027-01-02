@@ -35,6 +35,19 @@ func exportFixture(t *testing.T) []byte {
 			t.Fatal(err)
 		}
 	}
+	// The start of a static x86-64 program, as the translator of an image is.
+	elf := make([]byte, 120)
+	copy(elf, "\x7fELF\x02\x01\x01")
+	elf[16], elf[18], elf[32], elf[54], elf[56], elf[64] = 3, 62, 64, 56, 1, 1
+	for _, h := range []tar.Header{{Name: "usr", Typeflag: tar.TypeDir, Mode: 0o755}, {Name: "usr/bin", Typeflag: tar.TypeDir, Mode: 0o755},
+		{Name: "usr/bin/qemu-aarch64", Size: int64(len(elf)), Mode: 0o755}} {
+		if err := tw.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tw.Write(elf); err != nil {
+		t.Fatal(err)
+	}
 	const record = "Package: test\nStatus: install ok installed\nVersion: 1.0\nArchitecture: all\n"
 	if err := tw.WriteHeader(&tar.Header{Name: "var/lib/dpkg/status", Size: int64(len(record)), Mode: 0o644}); err != nil {
 		t.Fatal(err)
@@ -53,7 +66,7 @@ func exportFixture(t *testing.T) []byte {
 
 func TestAssembleExport(t *testing.T) {
 	raw := exportFixture(t)
-	for _, stage := range []string{"producer", "compressor", "checksum", "no inventory", "mkfs", "sign", "success"} {
+	for _, stage := range []string{"producer", "compressor", "checksum", "no inventory", "mkfs", "sign", "success", "programs"} {
 		t.Run(stage, func(t *testing.T) {
 			root, kernel := newTree(t)
 			parent := filepath.Join(root, "build", "images")
@@ -133,16 +146,19 @@ func TestAssembleExport(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			r := &Resolved{Spec: Spec{Name: "demo"}, Kernel: kernel, Needs: Needs{Scratch: true}}
-			id := strings.Repeat("a", 64)
-			dir, err := b.assembleExport(ctx, r, send, roottar.Controls{Agent: []byte("host agent"), Workload: []byte("workload")}, id)
-			if b.RootTar != nil || b.needs.Scratch {
+			id, programs := strings.Repeat("a", 64), ""
+			if stage == "programs" {
+				programs = "arm64"
+			}
+			dir, err := b.assembleExport(ctx, r, send, roottar.Controls{Agent: []byte("host agent"), Workload: []byte("workload"), Programs: programs}, id)
+			if b.RootTar != nil || b.needs.Scratch || b.programs != "" {
 				t.Fatal("builder state changed")
 			}
 			previous, e := os.ReadFile(sentinel)
 			if e != nil || string(previous) != "previous" {
 				t.Fatal("previous image was replaced")
 			}
-			if stage != "success" {
+			if stage != "success" && stage != "programs" {
 				if err == nil || dir != "" {
 					t.Fatal("expected failure without a candidate")
 				}
@@ -169,11 +185,13 @@ func TestAssembleExport(t *testing.T) {
 				Agent     string `json:"agent_sha256"`
 				Inventory string `json:"inventory_sha256"`
 				Needs     Needs  `json:"needs"`
+				Programs  string `json:"programs"`
 			}
 			if err := json.Unmarshal(m, &result); err != nil {
 				t.Fatal(err)
 			}
-			if result.Agent != id || result.Inventory != fmt.Sprintf("%x", sha256.Sum256(inventory)) || !result.Needs.Scratch {
+			if result.Agent != id || result.Inventory != fmt.Sprintf("%x", sha256.Sum256(inventory)) || !result.Needs.Scratch ||
+				result.Programs != programs || strings.Contains(string(m), "programs") != (programs != "") {
 				t.Fatalf("wrong signed fields: %s", m)
 			}
 		})

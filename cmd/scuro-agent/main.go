@@ -53,6 +53,10 @@ func run() error {
 		return err
 	}
 	agent.Logf("booted; mounts ready")
+	// Before any program of the image starts.
+	if err := agent.SetupTranslation(); err != nil {
+		return err
+	}
 	go agent.KeepClock(agent.ClockInterval)
 	cmdline, err := os.ReadFile("/proc/cmdline")
 	if err != nil {

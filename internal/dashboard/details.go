@@ -892,6 +892,9 @@ func (m *dashModel) resourcesPage(pg *detailPage, v helperipc.VMInfo, d *helperi
 	host.kv("Name", v.Name, "")
 	host.kv("Hostname", v.Name+".scuro", "")
 	host.kv("Image", app.Dash(v.Image), term.AnsiCyan)
+	if v.Programs != "" {
+		host.kv("Programs", app.ProgramsText(v.Programs), "")
+	}
 	host.kv("Owner", app.Dash(v.Owner), "")
 	if !stopped {
 		if v.Started != 0 {

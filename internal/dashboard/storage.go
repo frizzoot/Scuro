@@ -449,7 +449,7 @@ func (m *dashModel) storageScreen(w, room int) []string {
 				owner = "-"
 			}
 			kern, kstyle := imageKernelCell(d.ImageKernels, im.Name)
-			rows = append(rows, []tcell{{im.Name, term.AnsiBold}, {app.Dash(im.Tier), ""}, {rel, ""}, {kern, kstyle}, {owner, ""}, {users, ""}, {status, style}})
+			rows = append(rows, []tcell{{im.Name, term.AnsiBold}, {app.ImageTier(im), ""}, {rel, ""}, {kern, kstyle}, {owner, ""}, {users, ""}, {status, style}})
 		}
 		text := ""
 		if sel := m.stSel[stImages]; sel >= 0 && sel < len(d.Images) {

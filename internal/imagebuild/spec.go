@@ -11,7 +11,9 @@ import (
 	"regexp"
 	"strings"
 
+	"scuro/internal/arch"
 	"scuro/internal/strictjson"
+	"scuro/internal/translation"
 )
 
 // SpecVersion is the only spec schema version.
@@ -33,6 +35,10 @@ type Spec struct {
 	Version int    `json:"version"`
 	Name    string `json:"name"`
 	Kernel  string `json:"kernel"` // vmlinuz to boot with
+	// Architecture is the processor of the programs in the image, as Debian names
+	// it. Empty means that of this computer. The isolated builder can also make an
+	// image with programs for arm64 on an amd64 computer. The VM translates them.
+	Architecture string `json:"architecture,omitempty"`
 	// Images are built from Debian. Release and Snapshot override the defaults
 	// in images/mkosi/mkosi.conf.
 	Release   string   `json:"release,omitempty"`    // e.g. trixie
@@ -141,6 +147,9 @@ func (s *Spec) Validate() error {
 	if s.Release != "" && !releaseRE.MatchString(s.Release) {
 		return fmt.Errorf("bad release %q", s.Release)
 	}
+	if s.Architecture != "" && s.Architecture != arch.Host() && !translation.Supports(arch.Host(), s.Architecture) {
+		return fmt.Errorf("this computer cannot build or run an image with programs for %q", s.Architecture)
+	}
 	if s.Snapshot != "" && !snapshotRE.MatchString(s.Snapshot) {
 		return fmt.Errorf("bad snapshot %q (want a date like 20261103T182726Z)", s.Snapshot)
 	}
@@ -209,6 +218,14 @@ func (s *Spec) validateSystem() error {
 		return fmt.Errorf("system: tree %q: no spaces, please", s.System.Tree)
 	}
 	return nil
+}
+
+// Programs is the processor of the programs when the VM must translate them, or "".
+func (s *Spec) Programs() string {
+	if s.Architecture == arch.Host() {
+		return ""
+	}
+	return s.Architecture
 }
 
 // MarshalIndent renders the spec the way it is saved to disk.

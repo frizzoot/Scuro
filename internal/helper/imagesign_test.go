@@ -39,6 +39,9 @@ func TestSignImage(t *testing.T) {
 		t.Error("signature for another name accepted")
 	}
 	// Describes a different image.
+	if err := sign("base", []byte(strings.Replace(string(m), `"version":3,`, `"version":3,"programs":"arm64",`, 1))); err == nil || !strings.Contains(err.Error(), "does not describe") {
+		t.Errorf("other programs: %v", err)
+	}
 	if err := sign("base", []byte(strings.Replace(string(m), `"version":3,`, `"version":3,"inventory_sha256":"`+strings.Repeat("ab", 32)+`",`, 1))); err == nil || !strings.Contains(err.Error(), "does not describe") {
 		t.Fatalf("re-sign changed inventory claim: %v", err)
 	}

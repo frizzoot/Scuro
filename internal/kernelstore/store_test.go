@@ -452,7 +452,10 @@ func TestEROFSCompressionFromSignedConfig(t *testing.T) {
 	if got := erofsZip(cfg); len(got) != 0 {
 		t.Fatalf("old config: %v", got)
 	}
-	cfg = append(cfg, "CONFIG_EROFS_FS_ZIP=y\nCONFIG_LZ4_DECOMPRESS=y\nCONFIG_EROFS_FS_ZIP_ZSTD=y\nCONFIG_ZSTD_DECOMPRESS=y\n"...)
+	if got := programs("amd64", cfg); len(got) != 0 {
+		t.Fatalf("old config: %v", got)
+	}
+	cfg = append(cfg, "CONFIG_EROFS_FS_ZIP=y\nCONFIG_LZ4_DECOMPRESS=y\nCONFIG_EROFS_FS_ZIP_ZSTD=y\nCONFIG_ZSTD_DECOMPRESS=y\nCONFIG_BINFMT_MISC=y\n"...)
 	if err := os.WriteFile(config, cfg, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -466,6 +469,12 @@ func TestEROFSCompressionFromSignedConfig(t *testing.T) {
 	}
 	if got := strings.Join(info.EROFSZip, ","); got != "lz4,zstd" {
 		t.Fatalf("signed capabilities: %s", got)
+	}
+	if !info.Runs("arm64") || !info.Runs("") || info.Runs("riscv64") {
+		t.Fatalf("programs of other processors: %v", info.Programs)
+	}
+	if got := programs("arm64", cfg); len(got) != 0 {
+		t.Fatalf("an ARM kernel: %v", got)
 	}
 	config = filepath.Join(filepath.Dir(info.Path), "config")
 	if err := os.Chmod(config, 0o644); err != nil {

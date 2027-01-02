@@ -126,7 +126,7 @@ func TestImagePruneDryRun(t *testing.T) {
 		t.Errorf("nothing to remove: status %d:\n%s", rc, out)
 	}
 	// No image can start: the keys are the problem, not the images.
-	images = exampleImages()[2:]
+	images = exampleImages()[2:3]
 	for _, args := range [][]string{{"-dry-run"}, {"-dry-run", "-json"}} {
 		if rc, out := prune(args...); rc != 1 || !strings.Contains(out, "signing keys") {
 			t.Errorf("%v with no usable image: status %d:\n%s", args, rc, out)

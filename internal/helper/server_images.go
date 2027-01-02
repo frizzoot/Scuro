@@ -134,6 +134,7 @@ func (s *Server) images() []helperipc.ImageInfo {
 			}
 			info.Release, info.Publisher = img.Release, img.Signer
 			info.Kernel, info.KernelSHA256, info.AgentSHA256 = s.kernelVersion(img.Kernel), img.KernelSHA256, img.AgentSHA256
+			info.Programs = img.Programs
 			info.NeedsVault, info.NeedsScratch = img.Needs.Vault, img.Needs.Scratch
 			info.NeedsSources, info.NeedsLogin = img.Needs.Sources, img.Needs.Login
 			min, err := ReadMinRelease(s.cfg.MinReleaseDir, e.Name(), s.cfg.requireRoot())

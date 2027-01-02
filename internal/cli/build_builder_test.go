@@ -25,6 +25,7 @@ import (
 	"scuro/internal/policy"
 	"scuro/internal/proto"
 	"scuro/internal/roottar"
+	"scuro/internal/translation"
 	"scuro/internal/workload"
 )
 
@@ -299,6 +300,89 @@ func TestBuilderPrepareUsesSecurityUpdates(t *testing.T) {
 				t.Fatalf("mmdebstrap ran with %q, want it to end with %q", got, want)
 			}
 		})
+	}
+}
+
+// For programs of another processor, the builder gets the translator from the same
+// archive, and the image gets only the program that it needs.
+func TestBuilderPrepareTranslates(t *testing.T) {
+	bin, work, kernel := t.TempDir(), filepath.Join(t.TempDir(), "work"), t.TempDir()
+	log, register := filepath.Join(bin, "log"), filepath.Join(kernel, "register")
+	pack := filepath.Join(bin, "pack")
+	for name, text := range map[string]string{
+		"mount":      `exit 1`,
+		"mmdebstrap": `printf '%s\n' "$@" > '` + log + `.mm'`,
+		"apt-get":    `echo "$@" >> '` + log + `.apt'; case "$*" in *download*) touch qemu-user_1_amd64.deb ;; esac`,
+		"dpkg-deb":   `cd '` + pack + `' && tar -cf - ./usr`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+text+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.MkdirAll(filepath.Join(pack, "usr/bin"), 0o755)
+	for _, name := range []string{"qemu-aarch64", "qemu-arm"} {
+		os.WriteFile(filepath.Join(pack, "usr/bin", name), []byte(name), 0o755)
+	}
+	r := testBuilderResolved(t)
+	r.Spec.Architecture = "arm64"
+	r.BuilderSource, r.BuilderSecuritySource = "https://a.example/debian/", "https://a.example/debian-security/"
+	req, err := builderPrepareRequest(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(req.Env, translation.Env) {
+		t.Errorf("environment of the builder: %q", req.Env)
+	}
+	argv := slices.Clone(req.Argv)
+	argv[3] = strings.NewReplacer("/var/tmp/scuro-build", work, "/proc/sys/fs/binfmt_misc", kernel).Replace(argv[3])
+	run := func() (int, string) {
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		return cmd.ProcessState.ExitCode(), string(out)
+	}
+	if code, out := run(); code != builderExitTranslator {
+		t.Fatalf("a kernel without the option: %d %s", code, out)
+	}
+	os.WriteFile(register, nil, 0o600)
+	// It stops after mmdebstrap, which makes no root here.
+	if code, out := run(); code == 0 || code == builderExitTranslator || !strings.Contains(out, "etc/passwd") {
+		t.Fatalf("prepare script: %d %s", code, out)
+	}
+	read := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	translator := filepath.Join(work, "translator/usr/bin/qemu-aarch64")
+	if got, want := read(register), translation.Registration+translator+translation.Flags; got != want {
+		t.Errorf("registered %q, want %q", got, want)
+	}
+	if read(translator) != "qemu-aarch64" {
+		t.Error("another translator")
+	}
+	if _, err := os.Stat(filepath.Join(work, "translator/usr/bin/qemu-arm")); err == nil {
+		t.Error("the builder unpacked more than the translator")
+	}
+	if got := read(filepath.Join(work, "translator/sources.list")); got != "deb [arch=amd64] https://a.example/debian/ trixie main\n"+
+		"deb [arch=amd64] https://a.example/debian/ trixie-updates main\ndeb [arch=amd64] https://a.example/debian-security/ trixie-security main\n" {
+		t.Errorf("archives of the translator:\n%s", got)
+	}
+	if apt := read(log + ".apt"); strings.Contains(apt, "install") || !strings.Contains(apt, "download qemu-user") {
+		t.Errorf("apt-get ran with\n%s", apt)
+	}
+	lines := strings.Split(read(log+".mm"), "\n")
+	for _, want := range []string{"--architectures=arm64,amd64", "--include=qemu-user:amd64", "--dpkgopt=path-exclude=/usr/bin/qemu-*", "--dpkgopt=path-include=/usr/bin/qemu-aarch64"} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("mmdebstrap ran without %s: %q", want, lines)
+		}
 	}
 }
 

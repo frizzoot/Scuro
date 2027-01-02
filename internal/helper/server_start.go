@@ -254,7 +254,7 @@ func (s *Server) start(req helperipc.Request) (info helperipc.VMInfo, err error)
 	record(func() {
 		r.info.Image = image
 		r.info.Release = img.Release
-		r.info.Kernel = kernel
+		r.info.Kernel, r.info.Programs = kernel, img.Programs
 		if img.Disk == nil {
 			r.info.Manifest, r.info.KernelSHA256, r.info.Driver = img.ManifestDigest, img.KernelSHA256, autoDriver
 		}

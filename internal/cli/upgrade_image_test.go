@@ -239,6 +239,19 @@ func TestRebuildChanges(t *testing.T) {
 	if c = h.plan(im, true).Changes; c.Known || len(c.Added) > 0 || len(c.Removed) > 0 {
 		t.Errorf("the recipe of another build does not describe the installed one: %+v", c)
 	}
+	h, im = rebuildHost(t, func(r *recipe.Record) { r.Inputs.Spec.Architecture = "arm64" })
+	p := h.plan(im, false)
+	if p.State != upgrade.Blocked || p.Changes.Programs != "arm64" || !strings.Contains(strings.Join(p.Problems, " "), "kernel cannot run programs for arm64") {
+		t.Errorf("programs for ARM and an old kernel: %+v", p.ImageRebuild)
+	}
+	h.kernel = func(*imagebuild.Resolved) *kernelstore.Info {
+		return &kernelstore.Info{Manifest: kernelstore.Manifest{Version: "6.18.71-scuro-cpu", KernelSHA256: "k2"}, Programs: []string{"arm64"}}
+	}
+	for _, packages := range []bool{false, true} {
+		if p := h.plan(im, packages); p.State != upgrade.Rebuildable || p.resolved.Spec.Architecture != "arm64" || p.resolved.Spec.Name != im.Name {
+			t.Errorf("programs for ARM, new packages %v: %+v", packages, p.ImageRebuild)
+		}
+	}
 	im.Name = "mine"
 	if p := h.plan(im, false); p.Changes != nil || p.Review != "" {
 		t.Errorf("no recipe at all: %+v", p.ImageRebuild)

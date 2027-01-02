@@ -169,6 +169,13 @@
   such as an imported disk or an image with an unreadable manifest. It now reports how many
   components were not compared, and `-json` has the number in the new field `unknown`.
 
+- A VM on an x86-64 computer can now run programs for 64-bit ARM.
+  `scuro build -arch arm64 workbench` builds an image with these programs, and the VM translates
+  them while they run. No other software is required on the host. This function is experimental, and
+  the programs run slower than on an ARM computer. The CPU kernel and the `debian` image on the host
+  must be from this version or later. [Programs for ARM on an x86-64
+  computer](docs/images.md#programs-for-arm-on-an-x86-64-computer) describes the requirements.
+
 - `scuro image replace-key` replaces a signing key, for example after the private key was lost or
   may have been copied by someone else. Previously, a key could not be replaced without losing
   access to encrypted vaults, because each vault needs an image with a valid signature. The command

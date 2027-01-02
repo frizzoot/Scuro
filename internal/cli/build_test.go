@@ -505,6 +505,42 @@ func TestBuildPortableBackendPreview(t *testing.T) {
 			t.Errorf("%v: %d %s %s", tc.args, rc, out, errs)
 		}
 	}
+	for _, tc := range []struct{ args, name, programs string }{
+		{"base", "base", "amd64"},
+		{"base -arch amd64", "base", "amd64"},
+		{"base -arch arm64", "base-arm64", "arm64"},
+		{"base -arch arm64 -name arm", "arm", "arm64"},
+		{"-name arm -arch arm64", "arm", "arm64"},
+	} {
+		rc, raw, errs := call(append(strings.Fields(tc.args), "-dry-run", "-json", "-y")...)
+		var plan struct {
+			Name, Architecture, Programs string
+			Saves                        bool          `json:"saves_recipe"`
+			Policy                       previewPolicy `json:"policy_preview"`
+		}
+		if rc != 0 || json.Unmarshal([]byte(raw), &plan) != nil || plan.Name != tc.name || plan.Programs != tc.programs || plan.Architecture != "amd64" ||
+			plan.Policy.Policy == nil || plan.Policy.Policy.Name != tc.name || plan.Saves == strings.Contains(tc.args, "-name") {
+			t.Errorf("%s: %d %s %s", tc.args, rc, raw, errs)
+		}
+	}
+	if rc, out, errs := call("base", "-arch", "arm64", "-dry-run", "-y"); rc != 0 || !strings.Contains(out, "programs     arm64, translated in the VM") ||
+		!strings.Contains(out, "scuro build -y -root "+root+" -backend builder base -arch arm64\n") {
+		t.Errorf("text: %d %s %s", rc, out, errs)
+	}
+	if rc, _, errs := call("base", "-arch", "aarch64", "-dry-run"); rc != 1 || !strings.Contains(errs, "-arch must be amd64 or arm64") {
+		t.Errorf("another name: %d %s", rc, errs)
+	}
+	// It is the only backend that can do this, so nobody has to name it.
+	var armOut, armErr bytes.Buffer
+	if rc := buildCmd([]string{"-root", root, "base", "-arch", "arm64", "-dry-run", "-json"}, strings.NewReader(""), &armOut, &armErr); rc != 0 || !strings.Contains(armOut.String(), `"backend": "builder"`) {
+		t.Errorf("without -backend: %d %s %s", rc, armOut.String(), armErr.String())
+	}
+	for _, args := range []string{"-backend mkosi", "-save", "-download-only", "-i"} {
+		armErr.Reset()
+		if rc := buildCmd(append([]string{"-root", root, "base", "-arch", "arm64"}, strings.Fields(args)...), strings.NewReader(""), &armOut, &armErr); rc != 1 || !strings.Contains(armErr.String(), "Only the isolated builder makes") {
+			t.Errorf("%s: %d %s", args, rc, armErr.String())
+		}
+	}
 	if _, err := os.Stat(filepath.Join(root, "empty-config")); !os.IsNotExist(err) {
 		t.Fatalf("portable preview wrote config: %v", err)
 	}

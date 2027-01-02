@@ -42,6 +42,8 @@ type RebuildChanges struct {
 	} `json:"kernel"`
 	AgentChanges bool   `json:"agent_changes"`
 	Debian       string `json:"debian"` // the release that the packages are from
+	// Programs is the processor of the programs when it is not that of the VM.
+	Programs string `json:"programs,omitempty"`
 	// Packages are the ones that the recipe asks for, without what they need.
 	// With Known, the saved recipe says what the installed build asked for, so
 	// Added and Removed are the difference.

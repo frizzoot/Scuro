@@ -21,6 +21,9 @@ type Export func(context.Context, io.Writer) (producer, compressor error)
 // Controls come from the host. The builder cannot supply these files.
 type Controls struct {
 	Agent, Workload []byte
+	// Programs is the processor of the programs when the VM must translate them.
+	// The export has the translator, and the host tells the agent about it.
+	Programs string
 }
 
 // Limits apply independently. Plain tar uses the expanded budget. For

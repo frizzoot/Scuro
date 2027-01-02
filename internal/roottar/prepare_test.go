@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"scuro/internal/packageinventory"
+	"scuro/internal/translation"
 )
 
 func pack(t testing.TB, headers ...tar.Header) []byte {
@@ -60,7 +63,7 @@ func prepare(t *testing.T, export Export, limits Limits) (*Archive, error) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	dir := t.TempDir()
-	a, err := Prepare(ctx, dir, export, Controls{[]byte("host agent"), []byte("host workload")}, limits)
+	a, err := Prepare(ctx, dir, export, Controls{Agent: []byte("host agent"), Workload: []byte("host workload")}, limits)
 	if a != nil {
 		t.Cleanup(func() { a.Close() })
 	}
@@ -93,6 +96,7 @@ func TestRejectInvalidTree(t *testing.T) {
 		"agent":                {reg(agentPath)},
 		"workload":             {reg("./" + workloadPath)},
 		"inventory":            {reg(packageinventory.Path)},
+		"translation":          {reg(translation.Path)},
 		"hardlink to agent":    {{Name: "a", Typeflag: tar.TypeLink, Linkname: agentPath}},
 		"hardlink to symlink":  {sym("link", "tmp"), {Name: "a", Typeflag: tar.TypeLink, Linkname: "link"}},
 		"hardlink cycle":       {{Name: "a", Typeflag: tar.TypeLink, Linkname: "b"}, {Name: "b", Typeflag: tar.TypeLink, Linkname: "a"}},
@@ -109,6 +113,73 @@ func TestRejectInvalidTree(t *testing.T) {
 				t.Fatal("accepted invalid tree")
 			}
 		})
+	}
+}
+
+func TestTranslator(t *testing.T) {
+	elf := make([]byte, 120)
+	copy(elf, "\x7fELF\x02\x01\x01")
+	elf[16], elf[18], elf[32], elf[54], elf[56], elf[64] = 3, 62, 64, 56, 1, 1
+	tree := func(mode int64, uid int, data []byte) []byte {
+		var b bytes.Buffer
+		w := tar.NewWriter(&b)
+		for _, h := range []tar.Header{{Name: "usr/", Typeflag: tar.TypeDir, Mode: 0o755}, {Name: "usr/bin/", Typeflag: tar.TypeDir, Mode: 0o755},
+			{Name: "usr/bin/qemu-aarch64", Typeflag: tar.TypeReg, Mode: mode, Uid: uid, Size: int64(len(data))}} {
+			if err := w.WriteHeader(&h); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.Write(data)
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	prepare := func(programs string, raw []byte) (map[string][]byte, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		a, err := Prepare(ctx, t.TempDir(), send(raw), Controls{Agent: []byte("agent"), Workload: []byte("workload"), Programs: programs}, DefaultLimits())
+		if err != nil {
+			return nil, err
+		}
+		defer a.Close()
+		var out bytes.Buffer
+		if _, err := a.WriteTo(&out); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string][]byte{}
+		for r := tar.NewReader(&out); ; {
+			h, err := r.Next()
+			if err == io.EOF {
+				return files, nil
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[h.Name], _ = io.ReadAll(r)
+		}
+	}
+	files, err := prepare("arm64", tree(0o755, 0, elf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := translation.Parse(files[translation.Path])
+	if err != nil || f.SHA256 != fmt.Sprintf("%x", sha256.Sum256(elf)) {
+		t.Errorf("%+v, %v", f, err)
+	}
+	if files, err = prepare("", tree(0o755, 0, elf)); err != nil || files[translation.Path] != nil {
+		t.Errorf("an image without translation: %q, %v", files[translation.Path], err)
+	}
+	for want, raw := range map[string][]byte{
+		"no translator":         pack(t),
+		"unsafe owner or mode":  tree(0o777, 0, elf),
+		"unsafe owner":          tree(0o755, 1000, elf),
+		"mode on the":           tree(0o700, 0, elf),
+		"not an x86-64 program": tree(0o755, 0, append([]byte("#!/bin/sh\n"), elf...)),
+	} {
+		if _, err := prepare("arm64", raw); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q, got %v", want, err)
+		}
 	}
 }
 
@@ -193,7 +264,7 @@ func TestCancellationJoinsProducer(t *testing.T) {
 		stopped = true
 		return ctx.Err(), nil
 	}
-	a, err := Prepare(ctx, t.TempDir(), export, Controls{[]byte("agent"), []byte("workload")}, DefaultLimits())
+	a, err := Prepare(ctx, t.TempDir(), export, Controls{Agent: []byte("agent"), Workload: []byte("workload")}, DefaultLimits())
 	if a != nil || !errors.Is(err, context.Canceled) || !stopped {
 		t.Fatalf("cancellation: %v, stopped=%v", err, stopped)
 	}

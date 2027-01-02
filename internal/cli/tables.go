@@ -261,6 +261,9 @@ func writeImages(w io.Writer, imgs []helperipc.ImageInfo, dirs []string) {
 			if im.StoredBytes > 0 {
 				line += fmt.Sprintf(" size=%d", im.StoredBytes)
 			}
+			if im.Programs != "" {
+				line += " programs=" + im.Programs
+			}
 			if im.Boot != "" {
 				line += " boot=" + im.Boot
 			}
@@ -281,7 +284,7 @@ func writeImages(w io.Writer, imgs []helperipc.ImageInfo, dirs []string) {
 		if im.StoredBytes > 0 {
 			size = term.HumanBytes(im.StoredBytes)
 		}
-		t.AddStyled([]string{im.Name, im.Tier, app.Shown(releaseText(im)), size, app.Dash(pol(im.Name))}, []string{"", "", "", "", term.AnsiDim})
+		t.AddStyled([]string{im.Name, app.ImageTier(im), app.Shown(releaseText(im)), size, app.Dash(pol(im.Name))}, []string{"", "", "", "", term.AnsiDim})
 	}
 	t.Print(w)
 	for _, im := range imgs {

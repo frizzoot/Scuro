@@ -569,7 +569,8 @@ about 10 minutes in all. The first start of a Debian VM takes about 25 seconds u
 - GPU VMs and imported disk images do not work. Scuro Desktop has no ARM version. Use the command line or
   `scuro dashboard`.
 - An image, a kernel or a vault backup works only on the architecture that made it. Scuro refuses one from the other architecture
-  before it changes anything.
+  before it changes anything. To run ARM programs on an x86-64 computer, build an image
+  [with programs for ARM](images.md#programs-for-arm-on-an-x86-64-computer) there.
 - A Raspberry Pi has no TPM chip, so [stored secrets](secrets.md) are not encrypted on its disk. Only root and the
   Scuro service can read the file. The virtual TPM of each VM works, so vaults are encrypted.
 - The log of each VM has one line about a TPM error 256 at the start. You can ignore it. On ARM, no

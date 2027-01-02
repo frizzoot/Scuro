@@ -315,7 +315,7 @@ Run tests or an untrusted tool against a clean snapshot of a local Git repositor
       'git diff --cached --binary > ../changes.patch' > "$work/task.sh"
     ```
 
-    Replace the `python3 -m unittest discover -s .` line with the test, linter, or code-change command you want to run. Because `/scratch` is mounted `noexec` in native workloads, invoke scripts through an interpreter (such as `sh` or `python3`) rather than executing files directly from `/scratch`.
+    Replace the `python3 -m unittest discover -s .` line with the test, linter, or code-change command you want to run. A program that your command builds in `/scratch` can run there.
 
 4.  Run the task in a fresh disposable `workbench` VM and copy `changes.patch` back to the host:
 
@@ -340,3 +340,66 @@ Run tests or an untrusted tool against a clean snapshot of a local Git repositor
     ```
 
     If the command made no edits, `$work/changes.patch` is empty and nothing needs to be applied. Delete `$work` when you are finished.
+
+## 5. Test an ARM kernel in an emulated computer
+
+An image [with programs for ARM](images.md#programs-for-arm-on-an-x86-64-computer) uses the x86-64 kernel of the VM. To
+test an ARM kernel, or how an ARM system starts, emulate a complete ARM computer inside a VM. QEMU does this without KVM,
+so the host needs no new package and no change of its settings. The isolation of the VM does not change.
+
+This example uses the `debian` VM from [Getting started](getting-started.md) and starts the ARM kernel of Debian. It is
+experimental. The download is about 130 MB, and the packages need about 500 MB in the vault.
+
+1.  Open a shell in the VM:
+
+    ```sh
+    scuro ssh debian
+    ```
+
+2.  In the VM, install QEMU for ARM and download the kernel and a small shell for ARM. `apt-get` checks the signatures of
+    both:
+
+    ```sh
+    sudo dpkg --add-architecture arm64 && sudo apt-get update &&
+    sudo apt-get install --no-install-recommends qemu-system-arm cpio &&
+    mkdir arm-kernel && cd arm-kernel &&
+    kernel=$(apt-cache depends linux-image-arm64:arm64 | sed -n 's/.*Depends: //p') &&
+    apt-get download "$kernel" busybox-static:arm64 &&
+    for package in *.deb; do dpkg-deb -x "$package" packages; done
+    ```
+
+3.  Make a file system that has only this shell:
+
+    ```sh
+    mkdir -p root/bin root/proc root/sys root/dev &&
+    cp packages/usr/bin/busybox root/bin/ &&
+    printf '%s\n' \
+      '#!/bin/busybox sh' \
+      '/bin/busybox --install -s /bin' \
+      'mount -t proc proc /proc' \
+      'mount -t sysfs sys /sys' \
+      'mount -t devtmpfs dev /dev' \
+      'uname -a' \
+      'exec sh' > root/init &&
+    chmod +x root/init &&
+    (cd root && find . | cpio -o -H newc --quiet | gzip) > root.cpio.gz
+    ```
+
+4.  Start the ARM computer. It has the processor of a Raspberry Pi 5, but not its other hardware:
+
+    ```sh
+    qemu-system-aarch64 -M virt -cpu cortex-a76 -smp 2 -m 1G -nographic -nic none \
+      -kernel packages/boot/vmlinuz-* -initrd root.cpio.gz -append "console=ttyAMA0"
+    ```
+
+    The messages of the kernel end with a line such as `Linux (none) 6.12.117+deb13-arm64 ... aarch64` and a shell.
+    `poweroff -f` stops the ARM computer. If it does not answer, press Ctrl+A and then X.
+
+To test your own kernel, copy its `Image` file into the VM with `scuro cp` and give it to `-kernel`.
+
+**Limits**
+
+- The ARM computer is much slower than the VM, and it uses memory of the VM. For larger tests, give the VM more memory in
+  its [policy](policy.md).
+- Scuro cannot manage the emulated computer. `scuro exec`, `scuro cp` and Live View work only with the VM that runs it.
+- Scuro checks the kernel of the VM at each start. It does not check the kernel that you give to QEMU.

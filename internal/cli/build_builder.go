@@ -23,6 +23,7 @@ import (
 	"scuro/internal/proto"
 	"scuro/internal/roottar"
 	"scuro/internal/term"
+	"scuro/internal/translation"
 )
 
 const (
@@ -32,6 +33,9 @@ const (
 
 	// Exit code reported by builderExportScript when guest tar fails.
 	builderExitProducer = 41
+	// Exit code of builderPrepareScript when the kernel of the builder VM cannot run
+	// programs for another processor.
+	builderExitTranslator = 42
 )
 
 const builderPrepareScript = `set -eu
@@ -40,11 +44,19 @@ source_url="$2"
 packages="$3"
 login_home="$4"
 security_url="$5"
+programs="$6"
+translator="$7"
+registration="$8"
+flags="$9"
+binfmt=/proc/sys/fs/binfmt_misc
+if [ -n "$programs" ] && [ ! -e "$binfmt/register" ]; then
+	mount -t binfmt_misc binfmt_misc "$binfmt" || exit 42
+fi
 export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C.UTF-8
 if ! command -v mmdebstrap >/dev/null 2>&1; then
 	apt-get update -q -o Acquire::Languages=none -o Acquire::Retries=5
-	apt-get install -y -o DPkg::Lock::Timeout=60 -o Acquire::Languages=none -o Acquire::Retries=5 -o Dpkg::Options::=--force-unsafe-io --no-install-recommends mmdebstrap debian-archive-keyring ca-certificates
+	apt-get install -y -o DPkg::Lock::Timeout=60 -o Acquire::Languages=none -o Acquire::Retries=5 -o Dpkg::Options::=--force-unsafe-io --no-install-recommends mmdebstrap arch-test debian-archive-keyring ca-certificates
 fi
 work=/var/tmp/scuro-build
 root="$work/rootfs"
@@ -69,6 +81,31 @@ set -- \
 	--dpkgopt='path-include=/usr/share/doc/*/copyright'
 if [ -r /run/scuro-ca/ca-bundle.pem ]; then
 	set -- "$@" --aptopt='Acquire::https::CAInfo "/run/scuro-ca/ca-bundle.pem"'
+fi
+# Programs for another processor need a translator, here and in the image. Both come
+# from the archive of the image. Debian has the translators for all processors in one
+# package, so the image gets only the one that it needs.
+if [ -n "$programs" ]; then
+	from="$work/translator"
+	mkdir -p "$from/state/lists/partial" "$from/cache/archives/partial"
+	echo "deb [arch=amd64] $source_url $release main" > "$from/sources.list"
+	if [ -n "$security_url" ]; then
+		echo "deb [arch=amd64] $source_url $release-updates main" >> "$from/sources.list"
+		echo "deb [arch=amd64] $security_url $release-security main" >> "$from/sources.list"
+	fi
+	translator_apt() {
+		apt-get -q -o Dir::Etc::SourceList="$from/sources.list" -o Dir::Etc::SourceParts=/dev/null -o Dir::State="$from/state" \
+			-o Dir::State::status=/var/lib/dpkg/status -o Dir::Cache="$from/cache" -o APT::Sandbox::User=root \
+			-o Acquire::Check-Valid-Until=false -o Acquire::Languages=none -o Acquire::Retries=5 "$@"
+	}
+	translator_apt update
+	(cd "$from" && translator_apt download qemu-user)
+	dpkg-deb --fsys-tarfile "$from"/qemu-user_*.deb | tar -C "$from" -xf - "./usr/bin/$translator"
+	rm "$from"/qemu-user_*.deb
+	printf '%s' "$registration$from/usr/bin/$translator$flags" > "$binfmt/register"
+	set -- "$@" --architectures="$programs,amd64" --include=qemu-user:amd64 \
+		--dpkgopt='path-exclude=/usr/bin/qemu-*' --dpkgopt="path-include=/usr/bin/$translator" \
+		--dpkgopt='path-exclude=/usr/libexec/qemu-binfmt/*' --dpkgopt='path-exclude=/usr/share/qemu/*'
 fi
 # With a mirror given, mmdebstrap adds no suites of its own. Name the ones that
 # hold the updates of the release, as a source build does.
@@ -153,13 +190,18 @@ func builderPrepareRequest(r *imagebuild.Resolved) (*proto.ExecRequest, error) {
 	if t, err := time.Parse("20060102T150405Z", r.Spec.Snapshot); err == nil {
 		env = append(env, "SOURCE_DATE_EPOCH="+strconv.FormatInt(t.Unix(), 10))
 	}
+	translate := []string{"", "", "", ""}
+	if programs := r.Spec.Programs(); programs != "" {
+		translate = []string{programs, translation.Program, translation.Registration, translation.Flags}
+		env = append(env, translation.Env)
+	}
 	req := &proto.ExecRequest{
 		Kind: proto.ExecRun,
-		Argv: []string{
+		Argv: append([]string{
 			"/bin/sh", "-eu", "-c", builderPrepareScript, "scuro-builder",
 			r.Spec.Release, r.BuilderSource, strings.Join(r.Spec.Packages, ","), r.Spec.LoginHome,
 			r.BuilderSecuritySource,
-		},
+		}, translate...),
 		Env: env,
 	}
 	if err := req.Validate(); err != nil {
@@ -386,6 +428,9 @@ func runBuilderBuildWith(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath 
 		}
 		if timedOut {
 			return fmt.Errorf("builder prepare timed out after %s", ops.prepareTimeout)
+		}
+		if code == builderExitTranslator {
+			return fmt.Errorf("the kernel of the image debian cannot run programs for %s. Build debian again with the newest kernel, or install the image of this Scuro", r.Spec.Architecture)
 		}
 		if code != 0 {
 			return fmt.Errorf("builder prepare exited with status %d", code)

@@ -167,6 +167,9 @@ var addedOptions = []string{
 	"CONFIG_RTC_CLASS=y", "CONFIG_RTC_INTF_DEV=y", "CONFIG_RTC_DRV_CMOS=y", "CONFIG_RTC_HCTOSYS=n",
 }
 
+// addedCPUOptions are only in the CPU kernel.
+var addedCPUOptions = []string{"CONFIG_BINFMT_MISC=y"}
+
 // The guest kernels for x86-64 have the options of v0.1.0-alpha.1 and the added
 // ones. The order does not count.
 func TestKernelOptionsMatchAlpha1(t *testing.T) {
@@ -180,6 +183,9 @@ func TestKernelOptionsMatchAlpha1(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, want := strings.Fields(string(out)), append(strings.Fields(string(saved)), addedOptions...)
+		if kind == "cpu" {
+			want = append(want, addedCPUOptions...)
+		}
 		for _, o := range got {
 			if !slices.Contains(want, o) {
 				t.Errorf("%s: %s is new", kind, o)

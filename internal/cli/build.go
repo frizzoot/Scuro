@@ -31,6 +31,9 @@ no spec in a terminal and it asks for what is missing.
   -kernel FILE     explicit custom kernel (default: $SCURO_KERNEL, else signed managed gpu with -nvidia, cpu without)
   -backend NAME    builder for an isolated builder VM, mkosi for source builds
   -compress MODE   EROFS compression: lz4 (default), zstd or none. Needs a verified kernel and host tool support.
+  -arch ARCH       processor of the programs in the image: amd64 or arm64 (default: that of
+                   this computer). On an x86-64 computer, the VM can translate programs for
+                   arm64. The image name then ends with -arm64 if you give no -name
   -release R       Debian release, e.g. trixie (default: the mkosi config)
   -snapshot DATE   package archive date, e.g. 20261103T182726Z (default: the mkosi config)
   -package PKG     also install this package from the snapshot (repeatable, adds to the spec)
@@ -122,6 +125,7 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		kernel                     = fs.String("kernel", "", "")
 		backend                    = fs.String("backend", "", "")
 		compress                   = fs.String("compress", "lz4", "")
+		archName                   = fs.String("arch", "", "")
 		release                    = fs.String("release", "", "")
 		snapshot                   = fs.String("snapshot", "", "")
 		nvidia                     = fs.String("nvidia", "", "")
@@ -186,6 +190,9 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["arch"] && *archName != "amd64" && *archName != "arm64" {
+		return errors.New("-arch must be amd64 or arm64")
+	}
 	if *list {
 		if len(positional) > 0 {
 			return errors.New("-list does not take an image name")
@@ -278,6 +285,15 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if set["name"] {
 			spec.Name = *name
 		}
+		if set["arch"] {
+			before := spec.Programs()
+			spec.Architecture = *archName
+			if p := spec.Programs(); p == "" {
+				spec.Architecture = ""
+			} else if p != before && !set["name"] && spec.Name != "" {
+				spec.Name += "-" + p
+			}
+		}
 		if set["kernel"] {
 			spec.Kernel = *kernel
 		}
@@ -312,6 +328,16 @@ func runBuild(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	if programs := spec.Programs(); programs != "" {
+		if spec.System != nil {
+			return fmt.Errorf("an image that installs its system in a vault, such as debian, cannot have programs for %s", programs)
+		}
+		// Only the isolated builder can run its programs.
+		if *backend == "mkosi" || *save || *downloadOnly || *ask {
+			return fmt.Errorf("only the isolated builder makes an image with programs for %s, without -save, -download-only or -i", programs)
+		}
+		*backend = "builder"
+	}
 	useBuilder := *backend == "builder" || (packaged && !*dryRun)
 	interactive := !useBuilder && !packaged && !*asJSON && !*yes && isTerminal(stdin)
 	missing := spec.Name == "" || spec.Kernel == ""

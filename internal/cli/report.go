@@ -203,7 +203,7 @@ func reportSections(r *app.ReportData) []reportSection {
 		if im.Bytes > 0 {
 			size = term.HumanBytes(im.Bytes)
 		}
-		images.Add(c(im.Name), c(app.Dash(im.Tier)), app.Shown(releaseText(im)), size, c(app.Dash(strings.Join(app.ImageUsers(r.VMs, im.Name), ", "))))
+		images.Add(c(im.Name), c(app.ImageTier(im)), app.Shown(releaseText(im)), size, c(app.Dash(strings.Join(app.ImageUsers(r.VMs, im.Name), ", "))))
 	}
 
 	pols := term.NewTable("POLICY", "STATUS", "FILE")

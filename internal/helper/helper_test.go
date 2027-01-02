@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"scuro/internal/arch"
 	"scuro/internal/channelkey"
 	"scuro/internal/chansec"
 	"scuro/internal/helperipc"
@@ -183,6 +184,20 @@ func TestLoadImage(t *testing.T) {
 	if load(dir) == nil {
 		t.Error("symlinked kernel accepted")
 	}
+	// Programs for ARM run only on an x86-64 computer.
+	arm := strings.Replace(goodManifest, `"version":2,`, `"version":2,"programs":"arm64",`, 1)
+	restore := arch.SetHost("amd64")
+	d := t.TempDir()
+	writeImage(t, d, arm)
+	if img, err := LoadImage(d, "base", false, keys); err != nil || img.Programs != "arm64" {
+		t.Errorf("programs for ARM: %+v, %v", img, err)
+	}
+	arch.SetHost("arm64")
+	writeImage(t, d, strings.Replace(arm, `"version":2,`, `"version":2,"architecture":"arm64",`, 1))
+	if err := load(d); err == nil || !strings.Contains(err.Error(), "cannot run programs") {
+		t.Errorf("translated programs on an ARM computer: %v", err)
+	}
+	restore()
 	// Signed, but bad content.
 	for name, m := range map[string]string{
 		"traversal":           strings.Replace(goodManifest, `"root.raw"`, `"../../x"`, 1),
@@ -190,6 +205,8 @@ func TestLoadImage(t *testing.T) {
 		"version 1":           strings.Replace(goodManifest, `"version":2,`, `"version":1,`, 1),
 		"later version":       strings.Replace(goodManifest, `"version":2,"tier":"native"`, `"version":4,"tier":["native"]`, 1),
 		"no kernel sum":       strings.Replace(goodManifest, kernelHash, "", 1),
+		"unknown programs":    strings.Replace(goodManifest, `"version":2,`, `"version":2,"programs":"riscv64",`, 1),
+		"programs of OCI":     strings.Replace(arm, `"tier":"native"`, `"tier":"oci"`, 1),
 		"invalid agent":       strings.Replace(goodManifest, `"version":2,`, `"version":2,"agent_sha256":"not-hex",`, 1),
 		"invalid inventory":   strings.Replace(goodManifest, `"version":2,`, `"version":2,"inventory_sha256":"not-hex",`, 1),
 		"OCI inventory claim": strings.Replace(strings.Replace(goodManifest, `"version":2,`, `"version":2,"inventory_sha256":"`+strings.Repeat("ab", 32)+`",`, 1), `"tier":"native"`, `"tier":"oci"`, 1),

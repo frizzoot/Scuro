@@ -420,6 +420,7 @@ func StartWorkload(w *workload.File) (<-chan syscall.WaitStatus, error) {
 	env := append([]string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + dir}, ProxyEnv...)
 	env = append(env, TrustEnv...)
 	env = append(env, SecretEnv...)
+	env = append(env, translationEnv...)
 	env = append(env, w.Env...)
 	cmd := &exec.Cmd{
 		Path: w.Argv[0], Args: w.Argv, Env: env, Dir: dir,

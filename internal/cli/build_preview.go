@@ -1,16 +1,17 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"time"
 
 	"scuro/internal/app"
+	"scuro/internal/arch"
 	"scuro/internal/helper"
 	"scuro/internal/helperipc"
 	"scuro/internal/imagebuild"
@@ -70,6 +71,7 @@ type previewKernel struct {
 	Architecture string   `json:"architecture"`
 	SHA256       string   `json:"sha256"`
 	EROFSZip     []string `json:"erofs_zip"`
+	Programs     []string `json:"programs"` // other processors, whose programs it can run with a translator
 }
 
 type previewWorkload struct {
@@ -93,19 +95,19 @@ type previewSigning struct {
 }
 
 type buildPreview struct {
-	Name, Backend, Architecture, Release, Snapshot string
-	BackendAvailable, Install                      bool
-	SavesRecipe                                    bool // the build can be repeated from its record
-	SourceDateEpoch                                int64
-	BuilderSource, BuilderSecuritySource           string
-	BuilderPolicy                                  *policy.Policy
-	Packages, Warnings                             []string
-	Kernel                                         previewKernel
-	Compression, Requested                         string
-	kernelUnavailable                              bool
-	Signing                                        previewSigning
-	Workload                                       previewWorkload
-	Policy                                         previewPolicy
+	Name, Backend, Architecture, Programs, Release, Snapshot string
+	BackendAvailable, Install                                bool
+	SavesRecipe                                              bool // the build can be repeated from its record
+	SourceDateEpoch                                          int64
+	BuilderSource, BuilderSecuritySource                     string
+	BuilderPolicy                                            *policy.Policy
+	Packages, Warnings                                       []string
+	Kernel                                                   previewKernel
+	Compression, Requested                                   string
+	kernelUnavailable                                        bool
+	Signing                                                  previewSigning
+	Workload                                                 previewWorkload
+	Policy                                                   previewPolicy
 }
 
 func (p buildPreview) write(out, errOut io.Writer) error {
@@ -118,7 +120,7 @@ func (p buildPreview) write(out, errOut io.Writer) error {
 	}
 	fields := map[string]any{
 		"name": p.Name, "backend": p.Backend, "backend_available": p.BackendAvailable,
-		"architecture": p.Architecture, "install": p.Install, "release": p.Release, "snapshot": p.Snapshot, "source_date_epoch": p.SourceDateEpoch,
+		"architecture": p.Architecture, "programs": p.Programs, "install": p.Install, "release": p.Release, "snapshot": p.Snapshot, "source_date_epoch": p.SourceDateEpoch,
 		"packages": p.Packages, "kernel": p.Kernel, "compression": p.Compression,
 		"compression_requested": p.Requested, "signing": p.Signing, "workload": p.Workload,
 		"policy_preview": p.Policy, "warnings": p.Warnings, "saves_recipe": p.SavesRecipe,
@@ -164,10 +166,10 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 	}
 	s := &r.Spec
 	p := buildPreview{
-		Name: s.Name, Architecture: runtime.GOARCH, Backend: buildBackend(packaged, s), BackendAvailable: !packaged, Install: b.Install,
+		Name: s.Name, Architecture: arch.Host(), Programs: cmp.Or(s.Programs(), arch.Host()), Backend: buildBackend(packaged, s), BackendAvailable: !packaged, Install: b.Install,
 		Release: d.Release, Snapshot: d.Snapshot, SourceDateEpoch: d.SourceDateEpoch,
 		Packages: []string{}, Warnings: []string{}, Requested: b.Compression, Compression: r.PreviewCompression(b.Compression),
-		Kernel: previewKernel{Kind: "custom", EROFSZip: []string{}}, Policy: previewPolicy{plan.action, plan.path, plan.policy},
+		Kernel: previewKernel{Kind: "custom", EROFSZip: []string{}, Programs: []string{}}, Policy: previewPolicy{plan.action, plan.path, plan.policy},
 	}
 	if s.Release != "" {
 		p.Release = s.Release
@@ -198,7 +200,7 @@ func makeBuildPreview(b *imagebuild.Builder, r *imagebuild.Resolved, keyPath str
 	if info := r.KernelInfo(); info != nil {
 		p.Kernel = previewKernel{
 			Kind: info.Kind, Version: info.Version, Release: info.Release, Architecture: info.Architecture,
-			SHA256: info.KernelSHA256, EROFSZip: append([]string{}, info.EROFSZip...),
+			SHA256: info.KernelSHA256, EROFSZip: append([]string{}, info.EROFSZip...), Programs: append([]string{}, info.Programs...),
 		}
 	}
 	if r.BuilderSource != "" {

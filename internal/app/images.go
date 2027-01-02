@@ -52,9 +52,23 @@ type Manifest struct {
 		Agent    string `json:"agent"`
 	} `json:"disk,omitempty"`
 	Architecture string `json:"architecture,omitempty"`
+	Programs     string `json:"programs,omitempty"`
 }
 
 const DefaultImagesDir = helperipc.DefaultImagesDir
+
+// ImageTier is the tier of an image for a table, with the processor of its programs
+// if the VM must translate them.
+func ImageTier(im helperipc.ImageInfo) string {
+	if im.Programs != "" {
+		return im.Tier + ", " + im.Programs
+	}
+	return Dash(im.Tier)
+}
+
+// ProgramsText describes the programs of an image that are not for the processor of
+// the VM.
+func ProgramsText(programs string) string { return programs + ", translated in the VM" }
 
 // PruneCandidates returns the images that cannot start.
 func PruneCandidates(imgs []helperipc.ImageInfo) []string {

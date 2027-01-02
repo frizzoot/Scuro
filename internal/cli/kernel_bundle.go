@@ -223,6 +223,9 @@ func writeKernelReleaseDetails(w io.Writer, info *kernelstore.Info) {
 	if len(info.EROFSZip) > 0 {
 		rows = append(rows, [2]string{"EROFS compression", strings.Join(info.EROFSZip, ", ")})
 	}
+	for _, p := range info.Programs {
+		rows = append(rows, [2]string{"Translation", p + " programs"})
+	}
 	if info.Path != "" {
 		rows = append(rows, [2]string{"File", term.Clean(info.Path)})
 	}

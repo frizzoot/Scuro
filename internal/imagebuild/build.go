@@ -47,8 +47,9 @@ func call(fn func(string, ...any), f string, a []any) {
 
 // Builder builds images from specs.
 type Builder struct {
-	needs Needs  // what the image being built declares (Resolved.Needs)
-	Root  string // Scuro source tree or extracted prebuilt release
+	needs    Needs  // what the image being built declares (Resolved.Needs)
+	programs string // the same for the processor of its programs (Spec.Programs)
+	Root     string // Scuro source tree or extracted prebuilt release
 	// RootTar streams a sanitized tree with numeric guest ownership. When
 	// absent, source builds retain their historical --all-root behavior.
 	RootTar func(io.Writer) error
@@ -188,12 +189,15 @@ type Resolved struct {
 // Resolve expands paths and checks that every input exists and matches its
 // checksum, so a build fails before any slow step.
 func (b *Builder) Resolve(s *Spec) (*Resolved, error) {
-	return b.resolve(s, false)
+	return b.resolve(s, false, false)
 }
 
-func (b *Builder) resolve(s *Spec, kernelPreview bool) (*Resolved, error) {
+func (b *Builder) resolve(s *Spec, portable, kernelPreview bool) (*Resolved, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
+	}
+	if s.Programs() != "" && !portable {
+		return nil, fmt.Errorf("an image with programs for %s needs the isolated builder (-backend builder)", s.Architecture)
 	}
 	if s.NVIDIA != "" && PackagedRoot(b.Root) {
 		return nil, errors.New("building an NVIDIA image uses the GPU tools in a Scuro source checkout. Pass -root DIR")
@@ -620,7 +624,7 @@ func (b *Builder) Assemble(tree, name, kernel string) error {
 	// Importing an image containing a file with this name grants no inventory claim.
 	// OCI imports keep their existing uncompressed format.
 	copy := *b
-	copy.needs = Needs{} // only a spec declares needs
+	copy.needs, copy.programs = Needs{}, "" // only a spec declares these
 	copy.Compression = "none"
 	return copy.assembleInto(tree, name, kernel, nil, "", "", nil)
 }
@@ -728,6 +732,9 @@ func (b *Builder) assembleInto(tree, name, kernel string, inventory []byte, out,
 			return err
 		}
 		fields += "  \"needs\": " + string(needs) + ",\n"
+	}
+	if b.programs != "" {
+		fields += fmt.Sprintf("  \"programs\": \"%s\",\n", b.programs)
 	}
 	manifest := fmt.Sprintf(`{
   "version": 1,

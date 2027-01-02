@@ -66,7 +66,7 @@ func (b Builder) AssembleExport(ctx context.Context, r *Resolved, export roottar
 	if err != nil {
 		return "", err
 	}
-	return b.assembleExport(ctx, r, export, roottar.Controls{Agent: binary, Workload: text}, id)
+	return b.assembleExport(ctx, r, export, roottar.Controls{Agent: binary, Workload: text, Programs: r.Spec.Programs()}, id)
 }
 
 // WorkloadFile is the workload as the builder writes it into an image.
@@ -148,7 +148,7 @@ func (b Builder) assembleExport(ctx context.Context, r *Resolved, export roottar
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	b.needs = r.Needs
+	b.needs, b.programs = r.Needs, controls.Programs
 	// Do not start another tool or sign after a canceled export. Once the
 	// helper has published, its result takes precedence over cancellation.
 	b.Run = exportRunner{ctx, b.Run}

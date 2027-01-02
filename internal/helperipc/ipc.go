@@ -528,6 +528,9 @@ type VMInfo struct {
 	Manifest     string `json:"manifest,omitempty"`
 	KernelSHA256 string `json:"kernel_sha256,omitempty"`
 	Driver       string `json:"driver,omitempty"`
+	// Programs is the processor of the image's programs when it is not that of
+	// the VM, as in ImageInfo. Set by the helper.
+	Programs string `json:"programs,omitempty"`
 	// Spec is the size and rule counts of the VM's policy. The daemon fills
 	// it in; the helper never sets it.
 	Spec *VMSpec `json:"spec,omitempty"`
@@ -647,6 +650,9 @@ type ImageInfo struct {
 	Kernel       string `json:"kernel,omitempty"`
 	KernelSHA256 string `json:"kernel_sha256,omitempty"`
 	AgentSHA256  string `json:"agent_sha256,omitempty"`
+	// Programs is the processor of the image's programs when it is not that of
+	// the VM, such as "arm64". The VM translates them.
+	Programs string `json:"programs,omitempty"`
 	// NeedsVault and NeedsScratch are from the signed manifest: the image's
 	// workload cannot run without a vault or a scratch disk.
 	NeedsVault   bool `json:"needs_vault,omitempty"`
@@ -782,6 +788,7 @@ type StartPlan struct {
 	Release          uint64         `json:"release,omitempty"`
 	Kernel           string         `json:"kernel,omitempty"`
 	KernelSHA256     string         `json:"kernel_sha256,omitempty"`
+	Programs         string         `json:"programs,omitempty"` // as in ImageInfo
 	DriverVolume     string         `json:"driver_volume,omitempty"`
 	ImportedDiskSize uint64         `json:"imported_disk_size_bytes,omitempty"`
 	VaultMiB         int            `json:"vault_mib"`
