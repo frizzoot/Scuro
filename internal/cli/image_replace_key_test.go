@@ -199,6 +199,47 @@ func TestReplaceALostKey(t *testing.T) {
 	}
 }
 
+// The whole key folder is gone. The command shows which keys the host trusts, and
+// makes the folder only after the yes.
+func TestReplaceKeyWithoutTheKeyFolder(t *testing.T) {
+	k, old, imageOK := signerHost(t)
+	home := k.dir
+	k.dir = filepath.Join(home, ".config", "scuro")
+	release, _, err := imagesig.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(k.stores.Keys, helperipc.ReleaseKeyFile), release, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := k.run("", false, &out); err == nil || !strings.Contains(err.Error(), "-old") {
+		t.Fatal("no old key, no message about it:", err)
+	}
+	if got := out.String(); !strings.Contains(got, old) || !strings.Contains(got, "local-ann.pub (debian)") || strings.Contains(got, helperipc.ReleaseKeyFile) {
+		t.Fatal("does not list the keys that can be replaced:", got)
+	}
+	if err := k.run(old, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	no := errors.New("no")
+	k.confirm = func() error { return no }
+	if err := k.run(old, false, &out); !errors.Is(err, no) {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Dir(k.dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("made the folder before the yes:", err)
+	}
+	k.confirm = func() error { return nil }
+	if err := k.run(old, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	checkReplaced(t, k, old, imageOK)
+	if fi, err := os.Stat(k.dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatal("the key folder is open to others:", fi.Mode(), err)
+	}
+}
+
 // A user without a key pair can find only the ID of the release key on the host.
 func TestReplaceKeyRefusesTheReleaseKey(t *testing.T) {
 	k, old, imageOK := signerHost(t)

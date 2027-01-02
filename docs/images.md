@@ -327,11 +327,15 @@ The command makes a new pair and signs the same images, builds and volumes with 
 then trusts the new key for the same names, and no longer trusts the old key. The images,
 their release numbers and the vaults stay as they are, and a VM that runs is not affected. If
 the command stops halfway, run it again. Until it is done, the host trusts both keys.
+If an image was installed or removed after you saw the list, the command changes nothing and
+tells you to run it again.
 
 - **Back up the new private key.** The old pair stays beside it as `image-signing.old-*`.
-- **If you have no `image-signing.pub` either**, give the ID of the old key with `-old`. The
-  message `scuro image key-status -name NAME` shows it. If you already made a new pair with
-  `scuro image keygen`, `-old` puts that pair in place of the old key.
+- **If you have no `image-signing.pub` either**, or the folder `~/.config/scuro` is gone, give
+  the ID of the old key with `-old`. Run `scuro image replace-key` without it to see the keys
+  that this host trusts, with their files and names. Yours is usually in `local-<user>.pub`.
+  If you already made a new pair with `scuro image keygen`, `-old` puts that pair in place of
+  the old key.
   You cannot replace the key of the Scuro releases, `scuro-release.pub`. The command warns you
   if you have no file of the key. Do not replace the key of [another
   builder](#trust-another-builder): this host would refuse the next images from them.

@@ -94,7 +94,7 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 		old = current.ID
 	}
 	if old == "" && next == nil {
-		return errors.New("no signing key in " + k.dir + ". Give the ID of the old key with -old. The keys that this host trusts are in " + k.stores.Keys)
+		return k.noKey(out)
 	}
 	use, err := k.stores.Uses(old)
 	if err != nil {
@@ -128,6 +128,9 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 		return err
 	}
 
+	if err := makeDir(k.dir); err != nil { // it can be lost together with the key
+		return err
+	}
 	swap := true
 	switch {
 	case next != nil: // an interrupted replacement goes on with its key
@@ -149,6 +152,10 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 	if err := publishLocalKey(k.old(old, ".pub"), imagesig.MarshalPublic(oldPub), 0o644); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
+	// The host must not trust a new key that a power failure can take away.
+	if err := syncDir(k.dir); err != nil {
+		return err
+	}
 	r := helper.KeyReplacement{Old: old, New: imagesig.MarshalPublic(next.Public()), Signatures: map[string][]byte{}}
 	for _, item := range use.Items {
 		r.Signatures[item.ID()] = item.Sign(next)
@@ -165,6 +172,39 @@ func (k keyReplacer) run(old string, dry bool, out io.Writer) error {
 	}
 	k.report(next.Public(), out)
 	return nil
+}
+
+// noKey lists the keys that this host trusts, for a user who has no file of the
+// old one.
+func (k keyReplacer) noKey(out io.Writer) error {
+	grants, err := k.stores.Grants()
+	if err != nil {
+		return err
+	}
+	var rows [][2]string
+	for _, g := range grants {
+		if (helper.KeyUse{Grants: []helper.KeyGrant{g}}).Replaceable() == nil {
+			rows = append(rows, [2]string{"Key", g.Key.ID}, trustedIn(g))
+		}
+	}
+	term.UIRows(out, rows...)
+	return errors.New("no signing key in " + k.dir + ". Give the ID of the old key with -old")
+}
+
+// makeDir makes dir and its missing parents, so that they survive a power
+// failure.
+func makeDir(dir string) error {
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	parent := filepath.Dir(dir)
+	if err := makeDir(parent); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return syncDir(parent)
 }
 
 // current is the public key of the user, and whether its private key is there.
@@ -256,18 +296,23 @@ func (k keyReplacer) report(next imagesig.PublicKey, out io.Writer) {
 	term.UINote(out, "Back up the new private key off this machine. Vault backups from before need the old public key.")
 }
 
+// trustedIn is the row for a file that trusts a key.
+func trustedIn(g helper.KeyGrant) [2]string {
+	names := "all names"
+	if len(g.Key.Scope) > 0 {
+		names = strings.Join(g.Key.Scope, " ")
+	}
+	if g.Key.VolumeOnly {
+		names += ", volumes only"
+	}
+	return [2]string{"Trusted In", g.File + " (" + names + ")"}
+}
+
 // writeKeyUse lists what a key signed on this host.
 func writeKeyUse(out io.Writer, id string, use helper.KeyUse) {
 	rows := [][2]string{{"Old Key", id}}
 	for _, g := range use.Grants {
-		names := "all names"
-		if len(g.Key.Scope) > 0 {
-			names = strings.Join(g.Key.Scope, " ")
-		}
-		if g.Key.VolumeOnly {
-			names += ", volumes only"
-		}
-		rows = append(rows, [2]string{"Trusted In", g.File + " (" + names + ")"})
+		rows = append(rows, trustedIn(g))
 	}
 	for _, kind := range [][2]string{{helper.SignedImage, "Images"}, {helper.SignedBuild, "Kept for Vaults"}, {helper.SignedVolume, "Volumes"}} {
 		var names []string
