@@ -26,13 +26,34 @@ import (
 
 var helperPath = helperipc.HostProgram("scuro-helper")
 
+// sudoPath is a variable for tests only.
+var sudoPath = "/usr/bin/sudo"
+
 const (
-	sshPath  = "/usr/bin/ssh"
-	sudoPath = "/usr/bin/sudo"
+	sshPath = "/usr/bin/ssh"
 	// Bound transport padding and entries the tar reader might skip, too.
 	// The publisher separately bounds each artifact. No image-sized allocation.
 	maxTransfer = int64(65 << 30)
 )
+
+// authorize lets sudo ask for the password now, before a step that runs with
+// sudo -n. sudo -v also asks a user whose commands need no password, when any
+// rule of that user would need one. Such a user can have no password at all, as
+// in a cloud image, so a command goes first.
+func authorize(ctx context.Context) error {
+	quiet := exec.CommandContext(ctx, sudoPath, "-n", "--", "/usr/bin/true")
+	quiet.WaitDelay = 2 * time.Second
+	if quiet.Run() == nil {
+		return nil
+	}
+	ask := exec.CommandContext(ctx, sudoPath, "-v")
+	ask.WaitDelay = 2 * time.Second
+	ask.Stdin, ask.Stdout, ask.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := ask.Run(); err != nil {
+		return fmt.Errorf("password check failed: %w", err)
+	}
+	return nil
+}
 
 func arguments(args []string) (remote, name string, err error) {
 	if len(args) < 1 || len(args) > 2 {
@@ -152,11 +173,8 @@ func transfer(ctx context.Context, args []string, update, dry bool, approve func
 	fmt.Println("Publishing asks for a password")
 	// Keep sudo in the terminal's foreground group so its password prompt can
 	// read /dev/tty. SSH alone uses an owned background process group.
-	auth := exec.CommandContext(ctx, sudoPath, "-v")
-	auth.WaitDelay = 2 * time.Second
-	auth.Stdin, auth.Stdout, auth.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := auth.Run(); err != nil {
-		return fmt.Errorf("password check failed: %w", err)
+	if err := authorize(ctx); err != nil {
+		return err
 	}
 	pub := exec.CommandContext(ctx, sudoPath, append([]string{"-n", "--", publisher, "publish-image", "-name", name}, selection...)...)
 	pub.WaitDelay = 2 * time.Second

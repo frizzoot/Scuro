@@ -549,8 +549,11 @@ func installedDiskSum(path string, stderr io.Writer) (string, error) {
 		return "", err
 	}
 	run := imagebuild.ExecRunner{Out: stderr, Err: stderr}
-	if err := run.Run(imagebuild.Cmd{Argv: []string{"sudo", "-v"}}); err != nil {
-		return "", fmt.Errorf("the installed disk is readable by root only and sudo failed: %w", err)
+	// sudo -v can ask a user whose commands need no password.
+	if exec.Command("sudo", "-n", "true").Run() != nil {
+		if err := run.Run(imagebuild.Cmd{Argv: []string{"sudo", "-v"}}); err != nil {
+			return "", fmt.Errorf("the installed disk is readable by root only and sudo failed: %w", err)
+		}
 	}
 	b := app.UIBusy("Hashing %s", filepath.Base(path))
 	defer b.Stop()
