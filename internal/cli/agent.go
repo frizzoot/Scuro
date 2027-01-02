@@ -234,7 +234,7 @@ func agentImage(op string, args []string, stdin io.Reader, stdout, stderr io.Wri
 			edit = append(edit, "-init", *initName)
 		}
 	}
-	uiProgress(stdout, "Changing the copy. Sudo asks for a password")
+	uiProgress(stdout, "Changing the copy. Sudo may ask for a password")
 	if err := run(edit...); err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func agentImage(op string, args []string, stdin io.Reader, stdout, stderr io.Wri
 	if err != nil {
 		return err
 	}
-	uiProgress(stdout, "Installing release %d. Sudo asks for a password", release)
+	uiProgress(stdout, "Installing release %d. Sudo may ask for a password", release)
 	say := func(f string, a ...any) { term.UINote(stdout, f, a...) }
 	if err := installDiskImage(run, say, name, work, sum, text, sig, release, true); err != nil {
 		return err

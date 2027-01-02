@@ -429,7 +429,7 @@ func runImport(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	run := func(argv ...string) error {
 		return imagebuild.ExecRunner{Out: stdout, Err: stderr}.Run(imagebuild.Cmd{Argv: argv, Sudo: true})
 	}
-	say("installing into %s (sudo asks for a password)", filepath.Join(app.DefaultImagesDir, vmName))
+	say("installing into %s (sudo may ask for a password)", filepath.Join(app.DefaultImagesDir, vmName))
 	if err := installDiskImage(run, say, vmName, raw, sum, manifestText, sig, release, false); err != nil {
 		return err
 	}

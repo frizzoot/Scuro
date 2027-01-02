@@ -772,6 +772,49 @@ func TestNewVMSettingsRowNamesMissingKey(t *testing.T) {
 	if v, note, _ := m.nvValue(nvSettings); v != "Not Ready" || !strings.Contains(note, "SSH key needed") {
 		t.Fatalf("Settings row without a key: %q, %q", v, note)
 	}
+	if a := press(m, "y"); a != nil || !strings.Contains(m.status, "SSH key needed") {
+		t.Fatalf("start without a key: %+v %q", a, m.status)
+	}
+	// A kept vault has the keys of its first start.
+	m.nv.host, m.nv.hostManual = "restored", true
+	m.stor.Vaults = []helperipc.VaultInfo{{Name: "restored", MiB: m.nv.vaultMiB}}
+	m.nv.reuseVault = true
+	if v, note, _ := m.nvValue(nvSettings); v != "Valid" {
+		t.Fatalf("Settings row with a kept vault: %q, %q", v, note)
+	}
+	if v, note, _ := m.nvValue(nvLogin); v != "On" || note != nvVaultKeys {
+		t.Fatalf("Host SSH with a kept vault: %q, %q", v, note)
+	}
+	// Access is closed, so the page repeats the warning above the actions.
+	// Create and Start is the default, also if Create and Connect was before.
+	m.nv.sel = nvActions
+	if page := plainRender(m); !strings.Contains(page, nvVaultKeys) || strings.Index(page, "[ Create and Start ]") > strings.Index(page, "[ Create and Connect ]") {
+		t.Fatalf("the page of a kept vault:\n%s", page)
+	}
+	if got := m.nvActs()[m.nvActIndex()]; got != nvActStart {
+		t.Fatalf("the default action of a kept vault: %+v", got)
+	}
+	if hint := m.keyHint(80); !strings.Contains(hint, "y Start") {
+		t.Fatalf("80-column footer of a kept vault: %q", hint)
+	}
+	m.key(dashKey{code: keyRight})
+	if got := m.nvActs()[m.nvActIndex()]; got != nvActConnect {
+		t.Fatalf("the next action of a kept vault: %+v", got)
+	}
+	m.key(dashKey{code: keyLeft})
+	writeDebianKey(t, home)
+	m.nv.keysAt = time.Time{}
+	if got := m.nvActs()[m.nvActIndex()]; got != nvActConnect || strings.Contains(plainRender(m), nvVaultKeys) {
+		t.Fatalf("the default action with a key: %+v", got)
+	}
+	if err := os.RemoveAll(filepath.Join(home, ".ssh")); err != nil {
+		t.Fatal(err)
+	}
+	m.nv.keysAt = time.Time{}
+	if a := m.key(dashKey{code: keyEnter}); a == nil || a.Connect || a.Req.Op != opNewVMStart || !a.Req.ReuseVault || len(a.Req.LoginKeys) != 0 || !strings.Contains(a.Done, nvVaultKeys) {
+		t.Fatalf("start with a kept vault: %+v %q", a, m.status)
+	}
+	m.mode, m.busy, m.stor.Vaults, m.nv.reuseVault = modeLaunch, "", nil, false
 	writeDebianKey(t, home)
 	m.nv.keysAt = time.Time{}
 	if v, _, _ := m.nvValue(nvSettings); v != "Valid" {

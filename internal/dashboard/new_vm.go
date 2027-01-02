@@ -72,7 +72,7 @@ type nvForm struct {
 	keysAt            time.Time    // when hasKeys was read
 	hasKeys           bool         // ~/.ssh offered a login key at keysAt
 	open              map[int]bool // the groups opened with Enter
-	act               int          // the selected action of the action line
+	act               rune         // the key of the selected action, or 0: the first one
 	actX              [][2]int     // the columns of each action, as last drawn
 	lines             []int        // the item on each line of the form, -1 for none, as last drawn
 	scan              bool         // read the policy files once the images are read
@@ -94,6 +94,21 @@ func (m *dashModel) nvHasLoginKey() bool {
 		m.nv.keysAt, m.nv.hasKeys = m.clockNow(), len(loginKeys()) > 0
 	}
 	return m.nv.hasKeys
+}
+
+// nvKeepsVault reports whether the VM gets the vault of an earlier VM. Its
+// installed system has the login keys of its first start, so the VM can start
+// without a key on this host.
+func (m *dashModel) nvKeepsVault() bool { return m.nv.reuseVault && m.nv.vaultMiB > 0 }
+
+// nvVaultKeys is the note for such a VM on a host without a key.
+const nvVaultKeys = "No SSH key in ~/.ssh. SSH works only with a key that the vault accepts"
+
+// nvVaultLogin reports whether nvVaultKeys applies: the login over SSH
+// probably fails, although the VM and its vault work.
+func (m *dashModel) nvVaultLogin() bool {
+	im, ok := m.nvImageInfo()
+	return ok && im.NeedsLogin && m.nvHostLogin() && m.nvKeepsVault() && !m.nvHasLoginKey()
 }
 
 // nvSourcesOnly is the Internet choice of the image's sources alone.
@@ -657,7 +672,7 @@ func (m *dashModel) nvBlocker() string {
 		return "A VM with the hostname " + term.Clean(host) + " exists. Choose another hostname"
 	case m.keptStorage(host) == "disk":
 		return "An imported disk of an earlier VM has the hostname " + term.Clean(host) + ". Choose another hostname"
-	case m.keptStorage(host) == "vault" && !(f.reuseVault && f.vaultMiB > 0):
+	case m.keptStorage(host) == "vault" && !m.nvKeepsVault():
 		return "A vault of an earlier VM has the hostname " + term.Clean(host) + ". Set Reuse Vault to Yes, or choose another hostname"
 	case f.image == "":
 		return "Choose the image"
@@ -685,7 +700,7 @@ func (m *dashModel) nvBlocker() string {
 		return "The image keeps its system in a vault. Choose a vault size"
 	case im.NeedsScratch && f.scratch == 0:
 		return "The image needs a scratch disk. Choose a scratch size"
-	case im.NeedsLogin && m.nvHostLogin() && !m.nvHasLoginKey():
+	case im.NeedsLogin && m.nvHostLogin() && !m.nvKeepsVault() && !m.nvHasLoginKey():
 		return "SSH key needed. The image takes a key from ~/.ssh for login, and there is none"
 	}
 	return ""
@@ -824,6 +839,9 @@ func (m *dashModel) nvValue(row int) (value, note, style string) {
 		return "Not Allowed", "The image installs from " + strings.Join(missing, ", ") + ". Enter allows it on port 443, read-only", term.AnsiYellow
 	case nvLogin:
 		if m.nvHostLogin() {
+			if m.nvVaultLogin() {
+				return "On", nvVaultKeys, term.AnsiYellow
+			}
 			return "On", "Port 22 is open to this host", ""
 		}
 		if hasImage && im.NeedsLogin {
@@ -988,6 +1006,12 @@ func (m *dashModel) newVMScreen(w, room int) []string {
 			}
 		}
 	}
+	if m.nvVaultLogin() {
+		// Here and not only in Access, which is closed at first.
+		for _, t := range wrapText(nvVaultKeys+". A failed SSH login does not mean that the vault is damaged.", w-2) {
+			add(m.fit([]seg{{"  " + t, term.AnsiYellow}}, w, false, ""), -1)
+		}
+	}
 	add("", -1)
 	add(m.nvActsLine(w), nvActions)
 	if why := m.nvConnectWhy(); why != "" && m.nvBlocker() == "" {
@@ -1072,7 +1096,7 @@ func (m *dashModel) newVMKey(k dashKey) *app.DashAction {
 			if k.code == keyRight {
 				step = 1
 			}
-			m.nv.act = min(max(m.nv.act+step, 0), len(m.nvActs())-1)
+			m.nvPickAct(m.nvActIndex() + step)
 		case nvIsGroup(m.nv.sel):
 			m.nvToggle(m.nv.sel, k.code == keyRight)
 		case k.code == keyLeft && nvGroupOf(m.nv.sel) >= 0:
@@ -1140,8 +1164,7 @@ func (m *dashModel) nvChange() *app.DashAction {
 		return nil
 	}
 	if f.sel == nvActions {
-		acts := m.nvActs()
-		return m.nvActKey(acts[min(max(f.act, 0), len(acts)-1)])
+		return m.nvActKey(m.nvActs()[m.nvActIndex()])
 	}
 	switch f.sel {
 	case nvLabel:
@@ -1713,7 +1736,7 @@ func (m *dashModel) nvSave(start, connect bool) *app.DashAction {
 		m.say(why+". Press p to check again, or s to save it stopped", true)
 		return nil
 	}
-	if !start && m.nv.reuseVault && m.nv.vaultMiB > 0 {
+	if !start && m.nvKeepsVault() {
 		m.say("A kept vault is attached by Create and Start only", true)
 		return nil
 	}
@@ -1726,20 +1749,28 @@ func (m *dashModel) nvSave(start, connect bool) *app.DashAction {
 	im, _ := m.nvImageInfo()
 	hostLogin := im.NeedsLogin && m.nvHostLogin()
 	m.nv.keysAt, m.nv.hasKeys = m.clockNow(), len(keys) > 0
-	if hostLogin && len(keys) == 0 {
+	noKey := hostLogin && len(keys) == 0
+	if noKey && !m.nvKeepsVault() {
 		m.say("SSH key needed. The image takes a key from ~/.ssh for login, and there is none. Make a key, then try again", true)
 		return nil
 	}
 	host, label := m.nvHost(), m.nv.label
 	shown := app.LabelAndHost(label, host)
+	inProject := ""
+	if m.nv.project != "" {
+		inProject = " in " + term.Clean(m.nv.projectName)
+	}
 	// Saved first, then in the project, then started: see runNewVM.
 	a := app.DashAction{Req: helperipc.Request{Op: opNewVM, Policy: string(data), Image: m.nv.image, Label: label, LoginKeys: keys},
-		Local: true, Project: m.nv.project, Busy: "saving " + shown, Done: "Saved " + shown + ", stopped"}
+		Local: true, Project: m.nv.project, Busy: "saving " + shown, Done: "Saved " + shown + ", stopped" + inProject}
 	if start {
-		a.Req.Op, a.Busy, a.Done = opNewVMStart, "starting "+shown, "Started "+shown
-		a.Req.ReuseVault = m.nv.reuseVault && m.nv.vaultMiB > 0
+		a.Req.Op, a.Busy, a.Done = opNewVMStart, "starting "+shown, "Started "+shown+inProject
+		a.Req.ReuseVault = m.nvKeepsVault()
 		a.Connect = connect
-		if hostLogin && !connect {
+		switch {
+		case noKey:
+			a.Done += ". " + nvVaultKeys
+		case hostLogin && !connect:
 			a.Done += ". Its console shows the first start. Log in over SSH when it is ready"
 		}
 	}
@@ -1747,9 +1778,6 @@ func (m *dashModel) nvSave(start, connect bool) *app.DashAction {
 		// Written once the VM is saved. A file that cannot be written is
 		// reported on its own.
 		a.Argv = []string{host + ".json", string(data), ""}
-	}
-	if m.nv.project != "" {
-		a.Done += " in " + term.Clean(m.nv.projectName)
 	}
 	m.mode = modeList
 	return m.start(&a)

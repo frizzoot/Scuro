@@ -29,7 +29,7 @@ func TestCreateRefusesALoginImageWithoutAnSSHKey(t *testing.T) {
 	old := app.DaemonSocket
 	app.DaemonSocket = sock
 	t.Cleanup(func() { app.DaemonSocket = old; l.Close(); os.RemoveAll(dir) })
-	started := make(chan struct{}, 1)
+	started := make(chan helperipc.Request, 4)
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -42,9 +42,14 @@ func TestCreateRefusesALoginImageWithoutAnSSHKey(t *testing.T) {
 				switch req.Op {
 				case helperipc.OpImages:
 					resp.Images = []helperipc.ImageInfo{{Name: "debian", NeedsLogin: true}}
-				case helperipc.OpStart, helperipc.OpCreate, helperipc.OpStartSaved:
-					started <- struct{}{}
-					resp.Error = "test: start must not be asked"
+				case helperipc.OpStartPlan:
+					resp.StartPlan = &helperipc.StartPlan{Name: "deb", Image: "debian", VaultMiB: 8192, ExistingVaultMiB: 8192}
+				case helperipc.OpStart:
+					started <- req
+					resp.VMs = []helperipc.VMInfo{{Name: "deb", Image: "debian", State: helperipc.StateRunning, Instance: "b0b0"}}
+				case helperipc.OpCreate, helperipc.OpStartSaved:
+					started <- req
+					resp.Error = "test: only one step saves and starts"
 				}
 				proto.WriteMax(c, daemon.TypeResponse, resp, helperipc.MaxFrame)
 			}
@@ -71,10 +76,21 @@ func TestCreateRefusesALoginImageWithoutAnSSHKey(t *testing.T) {
 	default:
 	}
 
-	// A kept vault has its keys already.
+	// A kept vault has its keys already, so the VM starts.
+	out.Reset()
 	errb.Reset()
-	createCmd([]string{"-start", "-reuse-vault", "-hostname", "deb", "-from", pol, "-image", "debian", "Debian"}, &out, &errb)
-	if !strings.Contains(errb.String(), "the existing vault already accepts") || !strings.Contains(errb.String(), "start plan") {
-		t.Errorf("with a kept vault:\n%s", errb.String())
+	if rc := createCmd([]string{"-start", "-reuse-vault", "-hostname", "deb", "-from", pol, "-image", "debian", "Debian"}, &out, &errb); rc != 0 {
+		t.Fatalf("with a kept vault: rc %d\n%s%s", rc, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "the existing vault already accepts") || !strings.Contains(out.String(), "Started deb") {
+		t.Errorf("with a kept vault:\n%s%s", out.String(), errb.String())
+	}
+	select {
+	case req := <-started:
+		if req.Op != helperipc.OpStart || !req.ReuseVault || len(req.LoginKeys) != 0 {
+			t.Errorf("the start: %+v", req)
+		}
+	default:
+		t.Error("the daemon was not asked to start the VM")
 	}
 }

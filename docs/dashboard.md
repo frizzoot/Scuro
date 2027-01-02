@@ -181,7 +181,7 @@ The settings are in groups: **Policy**, **Resources**, **Storage**, **Network**,
 
 Under the groups, the form says what stays after a stop. Then come the actions:
 
-- **Create and Connect** (`c`): save the VM, start it, then log in over SSH in this terminal. When the session ends, the dashboard comes back to Machines, and the VM keeps running. If the policy gives this host no SSH port, or if no `ssh` client is installed, the form does not have this action and shows the reason. It comes first only when the policy opens port 22 or 2222 to this host. If the policy opens only another port, SSH possibly does not use it. **Create and Start** then comes first. Ctrl-C while the session waits cancels the login, and the VM continues to run. After a failed login, press `o` to try again.
+- **Create and Connect** (`c`): save the VM, start it, then log in over SSH in this terminal. When the session ends, the dashboard comes back to Machines, and the VM keeps running. If the policy gives this host no SSH port, or if no `ssh` client is installed, the form does not have this action and shows the reason. It comes first only when the policy opens port 22 or 2222 to this host. If the policy opens only another port, SSH possibly does not use it. **Create and Start** then comes first. It also comes first if the VM reuses a vault and this host has no SSH key in `~/.ssh`. The vault accepts only the keys from its first start, so a login from this host probably fails, although the VM and its vault work. Ctrl-C while the session waits cancels the login, and the VM continues to run. After a failed login, press `o` to try again.
 - **Create and Start** (`y`): save the VM and start it, then show its console.
 - **Save Stopped** (`s`): save the VM and do not start it.
 

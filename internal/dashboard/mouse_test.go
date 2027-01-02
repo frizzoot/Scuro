@@ -117,7 +117,7 @@ func TestMouseSelectsNewVMSettings(t *testing.T) {
 		t.Fatalf("setting %d selected, want Memory", m.nv.sel)
 	}
 	click(m, nvScreenRow(m, nvActions), "Create and Start")
-	if m.nv.sel != nvActions || m.nvActs()[m.nv.act] != nvActStart {
+	if m.nv.sel != nvActions || m.nvActs()[m.nvActIndex()] != nvActStart {
 		t.Fatalf("Create and Start not selected: %d %d", m.nv.sel, m.nv.act)
 	}
 	if a := click(m, nvScreenRow(m, nvActions), "Create and Start"); a == nil || a.Req.Op != opNewVMStart || a.Connect {
